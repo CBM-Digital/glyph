@@ -1,0 +1,40 @@
+#include "platform/SDLSession.h"
+
+#include <emscripten.h>
+
+namespace {
+std::unique_ptr<glyph::platform::SDLSession> session;
+
+void frame() {
+  try {
+    if (session->frame()) return;
+  } catch (const std::exception& error) {
+    EM_ASM({ Module.reportError(UTF8ToString($0)); }, error.what());
+  }
+  emscripten_cancel_main_loop();
+  session.reset();
+  EM_ASM({ Module.finished(); });
+}
+} // namespace
+
+extern "C" EMSCRIPTEN_KEEPALIVE int glyph_start(const char* entry, const char* profilePath) {
+  try {
+    glyph::runtime::RuntimeShell shell;
+    shell.setProfile(std::make_shared<glyph::profile::ProfileStore>(profilePath, [] {
+      EM_ASM({ Module.saveProgress(); });
+    }));
+    shell.loadGameBundle(std::make_shared<glyph::assets::FilesystemAssetSource>("/game"), entry);
+    session = std::make_unique<glyph::platform::SDLSession>(std::move(shell), glyph::platform::SDLAppOptions{});
+    session->initialize();
+    emscripten_set_main_loop(frame, 0, false);
+    return 1;
+  } catch (const std::exception& error) {
+    session.reset();
+    EM_ASM({ Module.reportError(UTF8ToString($0) + ": " + UTF8ToString($1)); }, entry, error.what());
+    return 0;
+  }
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void glyph_background(int hidden) {
+  if (session) session->setBackgrounded(hidden != 0);
+}

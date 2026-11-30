@@ -1,0 +1,23 @@
+#pragma once
+
+#include "platform/SDLDesktopApp.h"
+#include "runtime/RuntimeShell.h"
+
+namespace glyph::platform {
+
+// Owns SDL resources across frames. The caller supplies the frame clock.
+class SDLSession {
+public:
+  SDLSession(runtime::RuntimeShell shell, SDLAppOptions options);
+  ~SDLSession();
+  void initialize();
+  bool frame();
+  void setBackgrounded(bool paused);
+  bool backgrounded() const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+} // namespace glyph::platform

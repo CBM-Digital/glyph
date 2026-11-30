@@ -1,0 +1,26 @@
+name: Browser player
+
+on: [push, pull_request]
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.23
+      - run: emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/web --target glyph_web
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.58.0 Pillow
+      - run: python -m playwright install --with-deps chromium firefox webkit
+      - run: command -v google-chrome || python -m playwright install chrome
+      - run: python tests/web/smoke.py build/web/player chromium firefox webkit chrome-mobile
+      - run: python tools/package_web.py examples/arcade index.glyph arcade build/web/player/games/arcade
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyph-browser-arcade
+          path: build/web/player/

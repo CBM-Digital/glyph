@@ -95,7 +95,8 @@ script::Value decode(const std::string& text, StringInterner& names) {
   if (program.size()!=1) throw script::RuntimeError("profile must contain one data value");
   return literal(program.front());
 }
-ProfileStore::ProfileStore(std::filesystem::path path) : path_(std::move(path)) {
+ProfileStore::ProfileStore(std::filesystem::path path, std::function<void()> onWrite)
+    : path_(std::move(path)), onWrite_(std::move(onWrite)) {
   if (path_.empty()) return;
   if (!std::filesystem::exists(path_) && !std::filesystem::exists(path_.string()+".bak")) return;
   if (!load(path_)) {
@@ -153,7 +154,9 @@ bool ProfileStore::flush() {
     if (!write(temp) || !replaceFile(temp,path_)) throw std::runtime_error("atomic replacement failed");
     const auto backup=path_.string()+".bak";
     if (!write(backup+".tmp") || !replaceFile(backup+".tmp",backup)) throw std::runtime_error("backup failed");
-    error_.clear(); return true;
+    error_.clear();
+    if (onWrite_) onWrite_();
+    return true;
   } catch(const std::exception&) { error_="Progress could not be saved"; return false; }
 }
 bool ProfileStore::complete(const script::Value& result,StringInterner& names) {

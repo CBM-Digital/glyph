@@ -1,4 +1,4 @@
-#include "platform/SDLDesktopApp.h"
+#include "platform/SDLSession.h"
 
 #include "audio/AudioSystem.h"
 #include "render/DrawCommand.h"
@@ -6,6 +6,9 @@
 #include "script/Error.h"
 
 #include <SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #if GLYPH_HAS_SDL_IMAGE
 #include <SDL_image.h>
 #endif
@@ -115,7 +118,10 @@ void applySceneWindow(SDLState& sdl, const game::GameHost& host) {
   const int width = static_cast<int>(host.definition().logicalSize.x);
   const int height = static_cast<int>(host.definition().logicalSize.y);
   SDL_SetWindowTitle(sdl.window, host.definition().title.c_str());
-  // Keep the player's chosen window size across cabinet navigation.
+#ifdef __EMSCRIPTEN__
+  SDL_SetWindowSize(sdl.window, width, height);
+  EM_ASM({ Module.sceneChanged(UTF8ToString($0), $1, $2); }, host.definition().title.c_str(), width, height);
+#endif
   SDL_RenderSetLogicalSize(sdl.renderer, width, height);
 }
 
@@ -354,6 +360,22 @@ void queueAudio(SDL_AudioDeviceID device, const AudioAsset& asset, float volume,
   SDL_QueueAudio(device, scaled.data(), static_cast<Uint32>(scaled.size() * sizeof(float)));
 }
 
+#if GLYPH_HAS_SDL_MIXER
+// The mixer uses signed 16-bit stereo at the synthesis rate.
+Mix_Chunk* mixerSamples(const AudioAsset& asset) {
+  const auto bytes = asset.samples.size() * sizeof(Sint16);
+  auto* pcm = static_cast<Sint16*>(SDL_malloc(bytes));
+  if (!pcm) throw std::bad_alloc();
+  std::transform(asset.samples.begin(), asset.samples.end(), pcm, [](float sample) {
+    return static_cast<Sint16>(std::clamp(sample, -1.0f, 1.0f) * 32767);
+  });
+  auto* chunk = Mix_QuickLoad_RAW(reinterpret_cast<Uint8*>(pcm), static_cast<Uint32>(bytes));
+  if (chunk) chunk->allocated = 1;
+  else SDL_free(pcm);
+  return chunk;
+}
+#endif
+
 void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
   for (const auto& asset : shell.host().assets().assets()) {
     const auto path = shell.assetPath(asset.path);
@@ -366,7 +388,7 @@ void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
       break;
     case assets::AssetType::Sound:
 #if GLYPH_HAS_SDL_MIXER
-      if (path.extension() != ".tone") {
+      if (sdl.mixerOpen && path.extension() != ".tone") {
         sdl.chunks[asset.name] = Mix_LoadWAV(path.string().c_str());
         if (sdl.chunks[asset.name]) {
           break;
@@ -384,7 +406,7 @@ void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
       break;
     case assets::AssetType::Music:
 #if GLYPH_HAS_SDL_MIXER
-      if (path.extension() != ".tone" && path.extension() != ".music") {
+      if (sdl.mixerOpen && path.extension() != ".tone" && path.extension() != ".music") {
         sdl.music[asset.name] = Mix_LoadMUS(path.string().c_str());
         if (sdl.music[asset.name]) {
           break;
@@ -404,6 +426,15 @@ void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
     case assets::AssetType::Unknown:
       break;
     }
+#if GLYPH_HAS_SDL_MIXER
+    if (sdl.mixerOpen) {
+      auto samples = sdl.audio.find(asset.name);
+      if (samples != sdl.audio.end()) {
+        sdl.chunks[asset.name] = mixerSamples(samples->second);
+        sdl.audio.erase(samples);
+      }
+    }
+#endif
   }
 }
 
@@ -484,6 +515,7 @@ void processAudio(SDLState& sdl, game::GameHost& host) {
   const bool muted=mute.kind==script::ValueKind::Bool && mute.boolean;
 #if GLYPH_HAS_SDL_MIXER
   if(muted) Mix_Volume(-1,0);
+  Mix_Volume(0, muted ? 0 : static_cast<int>(sdl.musicVolume * MIX_MAX_VOLUME));
   Mix_VolumeMusic(muted?0:static_cast<int>(sdl.musicVolume*MIX_MAX_VOLUME));
 #endif
   for (const auto& command : host.audio().commands()) {
@@ -500,8 +532,15 @@ void processAudio(SDLState& sdl, game::GameHost& host) {
     case audio::AudioCommandType::PlayMusic: {
 #if GLYPH_HAS_SDL_MIXER
       if (command.type == audio::AudioCommandType::PlayMusic) {
+        Mix_HaltChannel(0);
+        sdl.musicVolume = std::clamp(command.volume, 0.0f, 1.0f);
+        if (auto chunk = sdl.chunks.find(command.asset); chunk != sdl.chunks.end() && chunk->second) {
+          Mix_HaltMusic();
+          Mix_Volume(0, muted ? 0 : static_cast<int>(sdl.musicVolume * MIX_MAX_VOLUME));
+          Mix_PlayChannel(0, chunk->second, -1);
+          break;
+        }
         if (auto music = sdl.music.find(command.asset); music != sdl.music.end() && music->second) {
-          sdl.musicVolume=command.volume;
           Mix_VolumeMusic(static_cast<int>(std::clamp((muted?0.0f:command.volume), 0.0f, 1.0f) * MIX_MAX_VOLUME));
           Mix_PlayMusic(music->second, -1);
           break;
@@ -517,10 +556,12 @@ void processAudio(SDLState& sdl, game::GameHost& host) {
     case audio::AudioCommandType::StopMusic:
 #if GLYPH_HAS_SDL_MIXER
       Mix_HaltMusic();
+      Mix_HaltChannel(0);
 #endif
-      SDL_ClearQueuedAudio(sdl.audioDevice);
+      if (sdl.audioDevice) SDL_ClearQueuedAudio(sdl.audioDevice);
       break;
     case audio::AudioCommandType::SetMusicVolume:
+      sdl.musicVolume = std::clamp(command.volume, 0.0f, 1.0f);
 #if GLYPH_HAS_SDL_MIXER
       Mix_VolumeMusic(static_cast<int>(std::clamp((muted?0.0f:command.volume), 0.0f, 1.0f) * MIX_MAX_VOLUME));
 #endif
@@ -1184,20 +1225,46 @@ void cleanup(SDLState& sdl) {
 
 } // namespace
 
-int runSDLAppWithShell(runtime::RuntimeShell shell, int maxFrames, const SDLAppOptions& options) {
-  SDL_SetMainReady();
-  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
-    std::cerr << "SDL_Init failed: " << SDL_GetError() << '\n';
-    return 1;
-  }
+struct SDLSession::Impl {
+  runtime::RuntimeShell shell;
+  SDLAppOptions options;
+  Impl(runtime::RuntimeShell value, SDLAppOptions appOptions)
+      : shell(std::move(value)), options(appOptions) {}
 
   SDLState sdl;
-  if(const char* overridePath=std::getenv("GLYPH_PROFILE_PATH")) {
-    shell.setProfile(std::make_shared<profile::ProfileStore>(overridePath));
-  } else if(char* pref=SDL_GetPrefPath("Glyph","Arcade")) {
-    shell.setProfile(std::make_shared<profile::ProfileStore>(std::filesystem::path(pref)/"profile.glyphdata"));
-    SDL_free(pref);
+  Uint64 last = 0;
+  double frequency = 0;
+  std::string reloadPath;
+  std::filesystem::path reloadFile;
+  std::optional<std::filesystem::file_time_type> lastWriteTime;
+  double reloadPollSeconds = 0;
+
+  void initialize();
+  void watchScene();
+  void pollReload(double dt);
+  bool frame();
+};
+
+SDLSession::SDLSession(runtime::RuntimeShell shell, SDLAppOptions options)
+    : impl_(std::make_unique<Impl>(std::move(shell), options)) {}
+
+SDLSession::~SDLSession() { cleanup(impl_->sdl); }
+
+void SDLSession::initialize() { impl_->initialize(); }
+bool SDLSession::frame() { return impl_->frame(); }
+bool SDLSession::backgrounded() const { return impl_->sdl.backgrounded; }
+
+void SDLSession::setBackgrounded(bool paused) {
+  setLifecyclePaused(impl_->sdl, impl_->shell, paused);
+  impl_->last = SDL_GetPerformanceCounter();
+}
+
+void SDLSession::Impl::initialize() {
+  SDL_SetMainReady();
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
+    throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
   }
+
   for(int i=0;i<SDL_NumJoysticks();++i) if(SDL_IsGameController(i)) { sdl.controller=SDL_GameControllerOpen(i); break; }
 #if GLYPH_HAS_SDL_IMAGE
   const int imageFlags = IMG_INIT_PNG | IMG_INIT_JPG;
@@ -1212,18 +1279,25 @@ int runSDLAppWithShell(runtime::RuntimeShell shell, int maxFrames, const SDLAppO
   }
 #endif
 #if GLYPH_HAS_SDL_MIXER
-  if (Mix_OpenAudio(48000, MIX_DEFAULT_FORMAT, 2, 2048) != 0) {
+  if (Mix_OpenAudioDevice(48000, AUDIO_S16SYS, 2, 2048, nullptr, 0) != 0) {
     std::cerr << "warning: SDL_mixer initialization failed; using queued WAV/tone audio: " << Mix_GetError()
               << '\n';
   } else {
     sdl.mixerOpen = true;
+    Mix_ReserveChannels(1); // Channel zero loops synthesized music.
   }
 #endif
 
   const auto& initialHost = shell.host();
   const int width = static_cast<int>(initialHost.definition().logicalSize.x);
   const int height = static_cast<int>(initialHost.definition().logicalSize.y);
+#ifdef __EMSCRIPTEN__
+  // Draw at the game's logical resolution. CSS scales the canvas to the viewport.
+  Uint32 windowFlags = SDL_WINDOW_SHOWN;
+  SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
+#else
   Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
   if (options.resizableWindow) {
     windowFlags |= SDL_WINDOW_RESIZABLE;
   }
@@ -1233,17 +1307,19 @@ int runSDLAppWithShell(runtime::RuntimeShell shell, int maxFrames, const SDLAppO
   sdl.window = SDL_CreateWindow(initialHost.definition().title.c_str(), SDL_WINDOWPOS_CENTERED,
                                 SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (sdl.window) {
+#ifdef __EMSCRIPTEN__
+    sdl.renderer = SDL_CreateRenderer(sdl.window, -1, SDL_RENDERER_SOFTWARE);
+#else
     sdl.renderer = SDL_CreateRenderer(sdl.window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!sdl.renderer) {
       sdl.renderer = SDL_CreateRenderer(sdl.window, -1, SDL_RENDERER_SOFTWARE);
     }
+#endif
   }
   if (!sdl.window || !sdl.renderer) {
-    std::cerr << "SDL window/renderer creation failed: " << SDL_GetError() << '\n';
-    cleanup(sdl);
-    return 1;
+    throw std::runtime_error(std::string("SDL window/renderer creation failed: ") + SDL_GetError());
   }
-  SDL_RenderSetLogicalSize(sdl.renderer, width, height);
+  applySceneWindow(sdl, initialHost);
   SDL_SetRenderDrawBlendMode(sdl.renderer, SDL_BLENDMODE_BLEND);
 
   SDL_AudioSpec desired {};
@@ -1272,115 +1348,125 @@ int runSDLAppWithShell(runtime::RuntimeShell shell, int maxFrames, const SDLAppO
   }
 
   loadSDLAssets(sdl, shell);
-  std::string reloadPath = shell.currentScenePath();
-  std::filesystem::path reloadFile = shell.currentSceneFile();
-  std::optional<std::filesystem::file_time_type> lastWriteTime =
-      shell.assetSource().lastWriteTime(reloadPath);
-  double reloadPollSeconds = 0.0;
+  if (options.hotReload) watchScene();
+  last = SDL_GetPerformanceCounter();
+  frequency = static_cast<double>(SDL_GetPerformanceFrequency());
+}
 
-  bool running = true;
-  Uint64 last = SDL_GetPerformanceCounter();
-  const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
-  int frames = 0;
+void SDLSession::Impl::watchScene() {
+  reloadPath = shell.currentScenePath();
+  reloadFile = shell.currentSceneFile();
+  lastWriteTime = shell.assetSource().lastWriteTime(reloadPath);
+}
 
-  while (running) {
-    const Uint64 now = SDL_GetPerformanceCounter();
-    const double dt = static_cast<double>(now - last) / frequency;
-    last = now;
-
-    shell.beginFrame();
-    SDL_Event event;
-    while (SDL_PollEvent(&event)) {
-      consumeEvent(sdl, shell, event, running);
-    }
-
-    if (sdl.backgrounded) {
-      shell.endFrame();
-      SDL_Delay(50);
-      continue;
-    }
-
-    if (options.hotReload) {
-      reloadPollSeconds += dt;
-    }
-    if (options.hotReload && reloadPollSeconds >= 0.25) {
-      reloadPollSeconds = 0.0;
-      if (auto writeTime = shell.assetSource().lastWriteTime(reloadPath)) {
-        if (writeTime != lastWriteTime) {
-          lastWriteTime = writeTime;
-          try {
-            const auto source = shell.assetSource().readText(reloadPath);
-            if (!source) {
-              throw script::RuntimeError("unable to open " + reloadPath);
-            }
-            const auto result = shell.host().reloadSourcePreservingState(*source, reloadPath);
-            if (result.success) {
-              shell.clearStatusError();
-              clearLoadedAssets(sdl);
-              loadSDLAssets(sdl, shell);
-              SDL_SetWindowTitle(sdl.window, shell.host().definition().title.c_str());
-              SDL_RenderSetLogicalSize(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
-                                       static_cast<int>(shell.host().definition().logicalSize.y));
-              std::cerr << "reloaded " << reloadFile.string() << '\n';
-            } else {
-              shell.setStatusError(result.error);
-              std::cerr << "reload failed: " << shell.statusError() << '\n';
-            }
-          } catch (const script::ScriptError& error) {
-            shell.setStatusError(error.what());
+void SDLSession::Impl::pollReload(double dt) {
+  reloadPollSeconds += dt;
+  if (reloadPollSeconds >= 0.25) {
+    reloadPollSeconds = 0.0;
+    if (auto writeTime = shell.assetSource().lastWriteTime(reloadPath)) {
+      if (writeTime != lastWriteTime) {
+        lastWriteTime = writeTime;
+        try {
+          const auto source = shell.assetSource().readText(reloadPath);
+          if (!source) {
+            throw script::RuntimeError("unable to open " + reloadPath);
+          }
+          const auto result = shell.host().reloadSourcePreservingState(*source, reloadPath);
+          if (result.success) {
+            shell.clearStatusError();
+            clearLoadedAssets(sdl);
+            loadSDLAssets(sdl, shell);
+            SDL_SetWindowTitle(sdl.window, shell.host().definition().title.c_str());
+            SDL_RenderSetLogicalSize(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
+                                     static_cast<int>(shell.host().definition().logicalSize.y));
+            std::cerr << "reloaded " << reloadFile.string() << '\n';
+          } else {
+            shell.setStatusError(result.error);
             std::cerr << "reload failed: " << shell.statusError() << '\n';
           }
+        } catch (const script::ScriptError& error) {
+          shell.setStatusError(error.what());
+          std::cerr << "reload failed: " << shell.statusError() << '\n';
         }
       }
     }
+  }
+}
 
-    if(sdl.userPaused) shell.input().clear();
-    shell.tick(std::min(dt, 0.25));
-    processAudio(sdl, shell.host());
-    try {
-      const std::string previousStatusError = shell.statusError();
-      if (shell.processNavigation()) {
-        clearControls(sdl,shell);
-        activateScene(sdl, shell);
-        reloadPath = shell.currentScenePath();
-        reloadFile = shell.currentSceneFile();
-        lastWriteTime = shell.assetSource().lastWriteTime(reloadPath);
-        std::cerr << "activated scene " << reloadFile.string() << '\n';
-      } else if (!shell.statusError().empty() && shell.statusError() != previousStatusError) {
-        std::cerr << "navigation failed: " << shell.statusError() << '\n';
-      }
-    } catch (const script::ScriptError& error) {
-      shell.setStatusError(error.what());
-      std::cerr << "navigation failed: " << shell.statusError() << '\n';
-    }
-    const auto commands = shell.renderView();
-    renderCommands(sdl, shell.host().vm().interner(), commands);
-    drawReloadErrorOverlay(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
-                           shell.statusError());
-    if(sdl.userPaused) {
-      SDL_SetRenderDrawColor(sdl.renderer,9,18,31,230);
-      SDL_FRect panel{75,75,330,224}; SDL_RenderFillRectF(sdl.renderer,&panel);
-      const auto label=[&](const char* value,float x,float y,int size){
-        render::DrawCommand cmd{}; cmd.type=render::DrawCommandType::Text; cmd.font=shell.host().vm().interner().intern(":main");
-        cmd.text=value; cmd.x=x; cmd.y=y; cmd.scale=size; cmd.color="#f3f4ef";
-        renderCommands(sdl,shell.host().vm().interner(),{cmd});
-      };
-      label("PAUSED",170,99,24);
-      label("Resume   /   A or Enter",111,159,16);
-      label("Arcade   /   B or Backspace",111,201,16);
-      label("Quit       /   Y or Q",111,243,16);
-    }
-    if(!shell.profile().error().empty()) drawReloadErrorOverlay(sdl.renderer,width,shell.profile().error());
-    SDL_RenderPresent(sdl.renderer);
-    shell.endFrame();
+bool SDLSession::Impl::frame() {
+  bool running = true;
+  const Uint64 now = SDL_GetPerformanceCounter();
+  const double dt = static_cast<double>(now - last) / frequency;
+  last = now;
 
-    ++frames;
-    if (maxFrames >= 0 && frames >= maxFrames) {
-      running = false;
-    }
+  shell.beginFrame();
+  SDL_Event event;
+  while (SDL_PollEvent(&event)) {
+    consumeEvent(sdl, shell, event, running);
   }
 
-  cleanup(sdl);
+  if (sdl.backgrounded) {
+    shell.endFrame();
+    return running;
+  }
+
+  if (options.hotReload) pollReload(dt);
+
+  if(sdl.userPaused) shell.input().clear();
+  shell.tick(std::min(dt, 0.25));
+  processAudio(sdl, shell.host());
+  try {
+    const std::string previousStatusError = shell.statusError();
+    if (shell.processNavigation()) {
+      clearControls(sdl,shell);
+      activateScene(sdl, shell);
+      if (options.hotReload) watchScene();
+      std::cerr << "activated scene " << shell.currentScenePath() << '\n';
+    } else if (!shell.statusError().empty() && shell.statusError() != previousStatusError) {
+      std::cerr << "navigation failed: " << shell.statusError() << '\n';
+    }
+  } catch (const script::ScriptError& error) {
+    shell.setStatusError(error.what());
+    std::cerr << "navigation failed: " << shell.statusError() << '\n';
+  }
+  const auto commands = shell.renderView();
+  renderCommands(sdl, shell.host().vm().interner(), commands);
+  drawReloadErrorOverlay(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
+                         shell.statusError());
+  if(sdl.userPaused) {
+    SDL_SetRenderDrawColor(sdl.renderer,9,18,31,230);
+    SDL_FRect panel{75,75,330,224}; SDL_RenderFillRectF(sdl.renderer,&panel);
+    const auto label=[&](const char* value,float x,float y,int size){
+      render::DrawCommand cmd{}; cmd.type=render::DrawCommandType::Text; cmd.font=shell.host().vm().interner().intern(":main");
+      cmd.text=value; cmd.x=x; cmd.y=y; cmd.scale=size; cmd.color="#f3f4ef";
+      renderCommands(sdl,shell.host().vm().interner(),{cmd});
+    };
+    label("PAUSED",170,99,24);
+    label("Resume   /   A or Enter",111,159,16);
+    label("Arcade   /   B or Backspace",111,201,16);
+    label("Quit       /   Y or Q",111,243,16);
+  }
+  if(!shell.profile().error().empty()) drawReloadErrorOverlay(sdl.renderer,static_cast<int>(shell.host().definition().logicalSize.x),shell.profile().error());
+  SDL_RenderPresent(sdl.renderer);
+  shell.endFrame();
+  return running;
+}
+
+#ifndef __EMSCRIPTEN__
+int runSDLAppWithShell(runtime::RuntimeShell shell, int maxFrames, const SDLAppOptions& options) {
+  if(const char* overridePath=std::getenv("GLYPH_PROFILE_PATH")) {
+    shell.setProfile(std::make_shared<profile::ProfileStore>(overridePath));
+  } else if(char* pref=SDL_GetPrefPath("Glyph","Arcade")) {
+    shell.setProfile(std::make_shared<profile::ProfileStore>(std::filesystem::path(pref)/"profile.glyphdata"));
+    SDL_free(pref);
+  }
+  SDLSession session(std::move(shell), options);
+  session.initialize();
+  int frames = 0;
+  while (session.frame()) {
+    if (session.backgrounded()) SDL_Delay(50);
+    else if (maxFrames >= 0 && ++frames >= maxFrames) break;
+  }
   return 0;
 }
 
@@ -1408,5 +1494,7 @@ int runSDLDesktop(const std::string& gameFile, int maxFrames) {
   options.resizableWindow = true;
   return runSDLApp(gameFile, maxFrames, options);
 }
+
+#endif
 
 } // namespace glyph::platform

@@ -1,6 +1,7 @@
 #pragma once
 #include "script/Value.h"
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <string>
 
@@ -10,7 +11,7 @@ std::string encode(const script::Value&, const StringInterner&);
 script::Value decode(const std::string&, StringInterner&);
 class ProfileStore {
 public:
-  explicit ProfileStore(std::filesystem::path path = {});
+  explicit ProfileStore(std::filesystem::path path = {}, std::function<void()> onWrite = {});
   script::Value get(const std::string& key, const script::Value& fallback, StringInterner&) const;
   bool set(const std::string& key, const script::Value&, const StringInterner&);
   bool complete(const script::Value& result, StringInterner&);
@@ -21,6 +22,7 @@ private:
   std::filesystem::path path_;
   std::map<std::string, std::string> entries_;
   std::string error_;
+  std::function<void()> onWrite_;
   bool writable_ = true;
 };
 }

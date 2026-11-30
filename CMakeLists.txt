@@ -17,8 +17,10 @@ else()
   set(GLYPH_TARGET_ANDROID OFF)
 endif()
 
-find_package(PkgConfig QUIET)
-if(PkgConfig_FOUND)
+if(NOT EMSCRIPTEN)
+  find_package(PkgConfig QUIET)
+endif()
+if(NOT EMSCRIPTEN AND PkgConfig_FOUND)
   pkg_check_modules(SDL2 QUIET sdl2)
   pkg_check_modules(SDL2_IMAGE QUIET SDL2_image)
   pkg_check_modules(SDL2_TTF QUIET SDL2_ttf)
@@ -26,7 +28,7 @@ if(PkgConfig_FOUND)
 endif()
 
 option(GLYPH_REQUIRE_MEDIA "Fail configuration if a production media backend is missing" OFF)
-if(NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
+if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   # vcpkg and native Windows installations expose CMake targets, not pkg-config.
   foreach(component SDL2 SDL2_image SDL2_ttf SDL2_mixer)
     find_package(${component} CONFIG QUIET)
@@ -80,7 +82,23 @@ else()
   target_compile_options(glyph_script PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-if(NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
+if(EMSCRIPTEN)
+  add_executable(glyph_web src/platform/WebApp.cpp src/platform/SDLDesktopApp.cpp)
+  target_link_libraries(glyph_web PRIVATE glyph_script)
+  target_compile_options(glyph_script PUBLIC -fexceptions)
+  set(glyph_ports -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sUSE_SDL_TTF=2 -sUSE_SDL_MIXER=2
+      -sSDL2_IMAGE_FORMATS=png,jpg -sSDL2_MIXER_FORMATS=ogg)
+  target_compile_options(glyph_web PRIVATE ${glyph_ports})
+  target_compile_definitions(glyph_web PRIVATE GLYPH_HAS_SDL_IMAGE=1 GLYPH_HAS_SDL_TTF=1 GLYPH_HAS_SDL_MIXER=1)
+  target_link_options(glyph_web PRIVATE ${glyph_ports} -fexceptions --no-entry -lidbfs.js
+      -sMODULARIZE -sEXPORT_NAME=createGlyph -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH
+      -sSTACK_SIZE=1048576 -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,ccall)
+  set_target_properties(glyph_web PROPERTIES OUTPUT_NAME glyph SUFFIX ".js"
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/player")
+  configure_file(platform/web/index.html player/index.html COPYONLY)
+endif()
+
+if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   add_executable(glyph src/app/Main.cpp)
   target_link_libraries(glyph PRIVATE glyph_script)
 
@@ -626,7 +644,7 @@ if(GLYPH_TARGET_IOS)
   endif()
 endif()
 
-if(NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID AND SDL2_FOUND)
+if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID AND SDL2_FOUND)
   install(TARGETS glyph RUNTIME DESTINATION .)
   install(FILES examples/arcade/demo.glyph DESTINATION arcade)
   install(DIRECTORY examples/arcade/assets/original examples/arcade/assets/fonts examples/arcade/assets/audio DESTINATION arcade/assets)

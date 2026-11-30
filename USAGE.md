@@ -228,6 +228,54 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
   build/glyph --desktop examples/arcade/index.glyph --frames 3
 ```
 
+## Browser player
+
+Build the player once with CMake, Ninja, and Emscripten 4.0.23. From the Glyph repository, with an emsdk installation available, run these commands.
+
+```sh
+/path/to/emsdk/emsdk install 4.0.23
+/path/to/emsdk/emsdk activate 4.0.23
+source /path/to/emsdk/emsdk_env.sh
+emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/web --target glyph_web
+```
+
+The player files are `build/web/player/index.html`, `glyph.js`, and `glyph.wasm`. To add a game, use Python 3 with the bundle root, entry relative to that root, stable game ID, and destination. The packager copies the game files and lists them in `game.json`.
+
+```sh
+python3 tools/package_web.py examples/arcade index.glyph arcade build/web/player/games/arcade
+python3 tools/package_web.py examples/sprite-audio game.glyph sprite-audio build/web/player/games/sprite
+python3 -m http.server 8000 --directory build/web/player
+```
+
+Open the [arcade](http://localhost:8000/) or [sprite-audio](http://localhost:8000/index.html?game=games/sprite/game.json). Deploy the player directory to a static HTTP host that serves `.wasm` as `application/wasm`. Manifest paths are relative to the page, and the listed files are relative to the manifest.
+
+To swap in a nested entry, keep the arcade bundle root so the scene can still load its shared `../assets` directory.
+
+```sh
+python3 tools/package_web.py examples/arcade comet-courier/game.glyph comet build/web/player/games/featured
+# Later, replace the game at the same URL.
+python3 tools/package_web.py examples/sprite-audio game.glyph sprite-audio build/web/player/games/featured
+```
+
+Reload [the featured game](http://localhost:8000/index.html?game=games/featured/game.json) after each command. Only files in the current manifest are loaded. Reuse the game ID across releases to keep progress on the same origin. Choose a different ID for independent records. When browser storage is unavailable, the player displays a notice and keeps progress for the current session.
+
+Click, tap, or press a key to enable audio. Switching away pauses the game. On return, use Resume in the pause menu. Quit ends the session and displays Replay.
+
+Run the browser checks against an existing player build with the following commands in a Python virtual environment.
+
+```sh
+python -m pip install playwright==1.58.0 Pillow
+python -m playwright install chromium firefox webkit
+python tests/web/smoke.py build/web/player chromium firefox webkit
+```
+
+With Google Chrome installed, run the mobile emulation checks. They use iPhone 13 and Pixel 7 screen sizes, pixel ratios, and touch input. Each check starts with suspended audio, taps to unlock it, measures synthesized audio output, rotates the viewport, and taps an arcade cabinet.
+
+```sh
+python tests/web/smoke.py build/web/player chrome-mobile
+```
+
 ## Platform Notes
 
 The engine code stays on the SDL path for desktop and mobile. macOS, Windows, Linux, iOS, and Android should use the same game/runtime primitives; platform packaging is still a separate build-system task.
@@ -238,4 +286,4 @@ iOS and Android should build SDL2, SDL_image, SDL_ttf, and SDL_mixer for the tar
 
 ## Current Limits
 
-The SDL target now supports windowed rendering, input, PNG, TTF, WAV/mixer-backed sound, live reload, and scene-stack navigation. Packaged release bundles, persistent storage, and mobile app templates are still future work.
+The SDL target now supports windowed rendering, input, PNG, TTF, WAV/mixer-backed sound, live reload, and scene-stack navigation. The browser target loads static game bundles and saves per-game progress in IndexedDB.
