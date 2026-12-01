@@ -1,0 +1,22 @@
+(game seasonal-light
+  :title "Seasonal Light"
+  :size [320 180]
+  :assets {:daylight "daylight.png" :pine "pine.png"}
+  :initial {} :update update :view view)
+
+(defn update [dt state] state)
+
+(defn world []
+  (group
+    (clear "#bbdcff")
+    (rect :x 0 :y 116 :w 320 :h 64 :color "#93c47d")
+    (for [x [18 83 145 211 272]]
+      (sprite :image :pine :x x :y 80 :scale 2))))
+
+(defn view [state]
+  (let [now (time/now)
+        quarter (+ (* 4 (:hour now)) (/ (:minute now) 15))
+        light (color/sample :daylight quarter (- (:month now) 1))]
+    (group
+      (color-filter :tint light (world))
+      (text :x 8 :y 8 :size 12 :color "#fff" :value "MENU"))))

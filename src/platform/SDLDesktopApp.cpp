@@ -61,6 +61,9 @@ struct TextureAsset {
   SDL_Texture* texture = nullptr;
   int w = 0;
   int h = 0;
+  std::vector<Uint32> pixels;
+  SDL_Texture* filtered = nullptr;
+  render::ColorFilter cachedFilter;
 };
 
 struct GlyphTexture {
@@ -152,8 +155,14 @@ Color parseColor(const std::string& value) {
   return Color{};
 }
 
-void setColor(SDL_Renderer* renderer, const std::string& value) {
-  const Color color = parseColor(value);
+Color filteredColor(const std::string& value, const render::ColorFilter& filter) {
+  Color color = parseColor(value);
+  auto rgb = filter.apply(color.r, color.g, color.b);
+  return Color{rgb[0], rgb[1], rgb[2], color.a};
+}
+
+void setColor(SDL_Renderer* renderer, const std::string& value, const render::ColorFilter& filter) {
+  const Color color = filteredColor(value, filter);
   SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
 }
 
@@ -214,12 +223,33 @@ std::optional<std::vector<Uint32>> loadPPM(const std::filesystem::path& path, in
   return pixels;
 }
 
-TextureAsset textureFromPixels(SDL_Renderer* renderer, const std::vector<Uint32>& pixels, int width, int height) {
-  SDL_Texture* texture =
-      SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, width, height);
-  SDL_UpdateTexture(texture, nullptr, pixels.data(), width * static_cast<int>(sizeof(Uint32)));
+TextureAsset textureFromPixels(SDL_Renderer* renderer, std::vector<Uint32> pixels, int width, int height) {
+  auto* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, width, height);
+  if (!texture || SDL_UpdateTexture(texture, nullptr, pixels.data(), width * sizeof(Uint32)) < 0) {
+    SDL_DestroyTexture(texture);
+    throw script::RuntimeError(std::string("unable to upload sprite texture: ") + SDL_GetError());
+  }
   SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-  return TextureAsset{texture, width, height};
+  return TextureAsset{texture, width, height, std::move(pixels)};
+}
+
+SDL_Texture* filteredTexture(SDL_Renderer* renderer, TextureAsset& asset, const render::ColorFilter& filter) {
+  if (filter.isTint()) {
+    const auto rgb = filter.apply(255, 255, 255);
+    SDL_SetTextureColorMod(asset.texture, rgb[0], rgb[1], rgb[2]);
+    return asset.texture;
+  }
+  if (asset.filtered && asset.cachedFilter == filter) return asset.filtered;
+  std::vector<Uint32> shifted(asset.pixels.size());
+  std::transform(asset.pixels.begin(), asset.pixels.end(), shifted.begin(), [&](Uint32 pixel) {
+    const auto rgb = filter.apply((pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255);
+    return (pixel & 0xff000000u) | (Uint32(rgb[0]) << 16) | (Uint32(rgb[1]) << 8) | rgb[2];
+  });
+  auto variant = textureFromPixels(renderer, std::move(shifted), asset.w, asset.h);
+  SDL_DestroyTexture(asset.filtered);
+  asset.filtered = variant.texture;
+  asset.cachedFilter = filter;
+  return asset.filtered;
 }
 
 TextureAsset makeFallbackTexture(SDL_Renderer* renderer, StringId name) {
@@ -245,28 +275,29 @@ TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& pa
   int w = 0;
   int h = 0;
 #if GLYPH_HAS_SDL_IMAGE
-  SDL_Surface* imageSurface = IMG_Load(path.string().c_str());
-  if (imageSurface) {
-    SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, imageSurface);
-    TextureAsset out{texture, imageSurface->w, imageSurface->h};
-    SDL_FreeSurface(imageSurface);
-    if (texture) {
-      SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-      return out;
-    }
-  }
+  SDL_Surface* surface = IMG_Load(path.string().c_str());
+#else
+  SDL_Surface* surface = nullptr;
 #endif
-  if (auto ppm = loadPPM(path, w, h)) {
-    return textureFromPixels(renderer, *ppm, w, h);
+  if (!surface) {
+    if (auto ppm = loadPPM(path, w, h))
+      return textureFromPixels(renderer, std::move(*ppm), w, h);
+    surface = SDL_LoadBMP(path.string().c_str());
   }
-
-  SDL_Surface* surface = SDL_LoadBMP(path.string().c_str());
   if (surface) {
-    SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
-    TextureAsset out{texture, surface->w, surface->h};
+    SDL_Surface* argb = SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_ARGB8888, 0);
     SDL_FreeSurface(surface);
-    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-    return out;
+    if (argb) {
+      w = argb->w;
+      h = argb->h;
+      std::vector<Uint32> pixels(static_cast<std::size_t>(w) * h);
+      for (int y = 0; y < h; ++y)
+        std::memcpy(pixels.data() + static_cast<std::size_t>(y) * w,
+                    static_cast<Uint8*>(argb->pixels) + static_cast<std::size_t>(y) * argb->pitch,
+                    w * sizeof(Uint32));
+      SDL_FreeSurface(argb);
+      return textureFromPixels(renderer, std::move(pixels), w, h);
+    }
   }
 
   std::cerr << "warning: using fallback texture for " << path << '\n';
@@ -440,6 +471,7 @@ void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
 
 void clearLoadedAssets(SDLState& sdl) {
   for (auto& [_, texture] : sdl.textures) {
+    SDL_DestroyTexture(texture.filtered);
     if (texture.texture) {
       SDL_DestroyTexture(texture.texture);
     }
@@ -734,7 +766,7 @@ std::array<std::string_view, 7> glyphFor(char c) {
 }
 
 void drawText(SDL_Renderer* renderer, const Transform& transform, const render::DrawCommand& command) {
-  setColor(renderer, command.color.empty() ? "#fff" : command.color);
+  setColor(renderer, command.color.empty() ? "#fff" : command.color, command.filter);
   const float pixel = std::max(1.0f, static_cast<float>(command.scale) / 8.0f);
   float cursor = static_cast<float>(command.x);
   for (char raw : command.text) {
@@ -781,7 +813,7 @@ bool drawTTFText(SDLState& sdl, const Transform& transform, const render::DrawCo
     return false;
   }
 
-  const Color color = parseColor(command.color.empty() ? "#fff" : command.color);
+  const Color color = filteredColor(command.color.empty() ? "#fff" : command.color, command.filter);
   const int size = static_cast<int>(std::max(8.0, command.scale));
   TTF_Font* font = ttfFont(found->second, size);
   if (!font) {
@@ -838,7 +870,7 @@ void drawReloadErrorOverlay(SDL_Renderer* renderer, int width, const std::string
 }
 
 void drawCircle(SDL_Renderer* renderer, const Transform& transform, const render::DrawCommand& command) {
-  setColor(renderer, command.color.empty() ? "#fff" : command.color);
+  setColor(renderer, command.color.empty() ? "#fff" : command.color, command.filter);
   const SDL_FPoint center = apply(transform, static_cast<float>(command.x), static_cast<float>(command.y));
   const int radius = static_cast<int>(std::abs(command.r * transform.a));
   for (int y = -radius; y <= radius; ++y) {
@@ -913,11 +945,11 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
     Transform current = stack.back();
     switch (command.type) {
     case render::DrawCommandType::Clear:
-      setColor(sdl.renderer, command.color.empty() ? "#000" : command.color);
+      setColor(sdl.renderer, command.color.empty() ? "#000" : command.color, command.filter);
       SDL_RenderClear(sdl.renderer);
       break;
     case render::DrawCommandType::Rect: {
-      setColor(sdl.renderer, command.color.empty() ? "#fff" : command.color);
+      setColor(sdl.renderer, command.color.empty() ? "#fff" : command.color, command.filter);
       const SDL_FPoint p = apply(current, static_cast<float>(command.x), static_cast<float>(command.y));
       SDL_FRect rect{p.x, p.y, static_cast<float>(command.w * current.a), static_cast<float>(command.h * current.d)};
       SDL_RenderFillRectF(sdl.renderer, &rect);
@@ -927,7 +959,7 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
       drawCircle(sdl.renderer, current, command);
       break;
     case render::DrawCommandType::Line: {
-      setColor(sdl.renderer, command.color.empty() ? "#fff" : command.color);
+      setColor(sdl.renderer, command.color.empty() ? "#fff" : command.color, command.filter);
       const SDL_FPoint a = apply(current, static_cast<float>(command.x1), static_cast<float>(command.y1));
       const SDL_FPoint b = apply(current, static_cast<float>(command.x2), static_cast<float>(command.y2));
       drawLine(sdl.renderer, a, b, static_cast<float>(command.width * std::abs(current.a)));
@@ -977,7 +1009,8 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
         if (command.flipY) {
           flip = static_cast<SDL_RendererFlip>(flip | SDL_FLIP_VERTICAL);
         }
-        SDL_RenderCopyExF(sdl.renderer, found->second.texture, &src, &dst, command.rotation, &pivot,
+        auto* texture = filteredTexture(sdl.renderer, found->second, command.filter);
+        SDL_RenderCopyExF(sdl.renderer, texture, &src, &dst, command.rotation, &pivot,
                           flip);
       }
       break;

@@ -314,6 +314,10 @@ std::unique_ptr<RuntimeShell::Scene> RuntimeShell::loadSceneFile(const std::stri
   if (!source) {
     throw script::RuntimeError("unable to open " + scenePath);
   }
+  scene->host.setAssetReader([source = assetSource_, scenePath](const std::string& path) {
+    auto location = resolveVirtualPath(scenePath, path);
+    return location ? source->readBytes(*location) : std::nullopt;
+  });
   scene->host.setProfile(profile_.get());
   scene->host.loadSource(*source, scenePath);
   return scene;

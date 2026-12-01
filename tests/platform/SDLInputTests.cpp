@@ -2,6 +2,44 @@
 #include "platform/SDLDesktopApp.cpp"
 #include <stdexcept>
 using namespace glyph;
+
+static void testSceneLighting(platform::SDLState& sdl) {
+  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "examples/seasonal-light/game.glyph");
+  auto& vm = shell.host().vm();
+  const auto demo = shell.renderView();
+  if (demo.size() != 8 || demo.back().filter != render::ColorFilter{})
+    throw std::runtime_error("seasonal lighting must leave the menu outside its scope");
+
+  const auto sample = vm.evalSource("(color/sample :daylight 48.9 -10)");
+  if (sample.text != "#eae0fe") throw std::runtime_error("map coordinates round down and clamp");
+  const auto image = vm.interner().intern(":pine");
+  sdl.textures[image] = platform::textureFromPixels(sdl.renderer, {0xffffffff, 0x00ffffff}, 2, 1);
+  const auto tree = vm.evalSource(R"(
+    (group
+      (clear "#000")
+      (color-filter :tint (color/sample :daylight 0 0)
+        (camera (sprite :image :pine :x 0 :y 0))
+        (sprite :image :pine :x 2 :y 0))
+      (color-filter :brightness -0.5 (sprite :image :pine :x 4 :y 0))
+      (color-filter :contrast 0 (color-filter :hue 180 (rect :x 6 :y 0 :w 1 :h 1 :color "#f00")))
+      (color-filter :hue 180 (rect :x 7 :y 0 :w 1 :h 1 :color "#f00"))
+      (sprite :image :pine :x 8 :y 0)
+      (color-filter :brightness 0.25 (rect :x 9 :y 0 :w 1 :h 1 :color "#000"))
+      (color-filter :contrast 2 (rect :x 10 :y 0 :w 1 :h 1 :color "#aaa"))))");
+  render::RenderCompiler compiler(vm.interner(), &shell.host().assets());
+  platform::renderCommands(sdl, vm.interner(), compiler.compile(tree));
+  SDL_Rect area{0, 0, 11, 1};
+  std::array<Uint32, 11> pixels{};
+  if (SDL_RenderReadPixels(sdl.renderer, &area, SDL_PIXELFORMAT_ARGB8888, pixels.data(), sizeof(pixels)) < 0)
+    throw std::runtime_error(SDL_GetError());
+  const std::array<Uint32, 11> expected{0x303f6e, 0, 0x303f6e, 0, 0x808080, 0, 0x808080,
+                                       0x006d6d, 0xffffff, 0x404040, 0xd5d5d5};
+  for (std::size_t i = 0; i < pixels.size(); ++i)
+    if ((pixels[i] & 0xffffff) != expected[i])
+      throw std::runtime_error("wrong filtered pixel at " + std::to_string(i));
+  platform::clearLoadedAssets(sdl);
+}
+
 int main(){try {
  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/comet-courier/game.glyph");
  platform::SDLState sdl;bool running=true;
@@ -36,6 +74,7 @@ int main(){try {
  sdl.renderer=SDL_CreateRenderer(sdl.window,-1,SDL_RENDERER_SOFTWARE);
  check(sdl.renderer!=nullptr,"logical renderer initializes");
  SDL_RenderSetLogicalSize(sdl.renderer,480,360);
+ testSceneLighting(sdl);
  runtime::RuntimeShell ski(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/ski-slalom/game.glyph");
  platform::clearControls(sdl,ski);sdl.userPaused=false;sdl.backgrounded=false;
  const auto touch=[&](Uint32 type,SDL_FingerID finger,float x,float y){SDL_Event e{};e.type=type;e.tfinger.fingerId=finger;e.tfinger.x=x/480;e.tfinger.y=y/360;platform::consumeEvent(sdl,ski,e,running);};

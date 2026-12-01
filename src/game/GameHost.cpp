@@ -1,6 +1,8 @@
 #include "game/GameHost.h"
 
 #include "script/Error.h"
+#include "assets/ColorMap.h"
+#include "assets/AssetSource.h"
 
 #include <string>
 
@@ -13,6 +15,35 @@ double vectorNumber(const script::Value& vector, std::size_t index, std::string_
     throw script::RuntimeError(std::string(field) + " must be a numeric vector");
   }
   return (*vector.vector)[index].number;
+}
+
+// Each candidate VM owns its cache, so a failed hot reload cannot replace live maps.
+void installColorSampler(script::VM& vm, GameHost::AssetReader reader) {
+  using namespace script;
+  auto sample = [reader = std::move(reader), maps = std::unordered_map<StringId, assets::ColorMap>{}]
+      (VM& vm, const std::vector<Value>& args) mutable {
+    if (args[0].kind != ValueKind::Keyword || args[1].kind != ValueKind::Number ||
+        args[2].kind != ValueKind::Number)
+      throw RuntimeError("color/sample expects an image keyword and two coordinates");
+    const auto image = args[0].id;
+    auto entry = maps.find(image);
+    if (entry == maps.end()) {
+      const auto game = vm.globals()->lookup(vm.interner().intern("__game__"));
+      if (!game || game->kind != ValueKind::Map) throw RuntimeError("color/sample requires a game declaration");
+      const auto manifest = game->map->find(vm.interner().intern(":assets"));
+      if (manifest == game->map->end()) throw RuntimeError("color/sample requires an asset manifest");
+      assets::AssetManager assets;
+      assets.loadManifest(manifest->second, vm.interner());
+      const auto* asset = assets.info(image);
+      if (!asset || asset->type != assets::AssetType::Texture)
+        throw RuntimeError("color/sample expects a declared texture");
+      const auto bytes = reader(asset->path);
+      if (!bytes) throw RuntimeError("unable to read color map: " + asset->path);
+      entry = maps.emplace(image, assets::ColorMap::decode(*bytes, asset->path)).first;
+    }
+    return Value::stringValue(entry->second.sample(args[1].number, args[2].number));
+  };
+  vm.defineGlobal("color/sample", Value::nativeValue(vm.interner().intern("color/sample"), std::move(sample), 3, 3));
 }
 
 } // namespace
@@ -68,6 +99,14 @@ ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std:
 
 GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::string file) {
   LoadedScript loaded;
+  auto reader = assetReader_;
+  if (!reader) {
+    auto root = std::filesystem::absolute(file).parent_path();
+    reader = [source = assets::FilesystemAssetSource(root)](const std::string& path) {
+      return source.readBytes(path);
+    };
+  }
+  installColorSampler(loaded.vm, std::move(reader));
   loaded.vm.setProfile(profile_);
   loaded.vm.setInputSystem(&input_);
   loaded.vm.setAudioSystem(&audio_);

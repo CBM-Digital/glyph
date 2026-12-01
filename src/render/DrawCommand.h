@@ -2,6 +2,7 @@
 
 #include "assets/AssetManager.h"
 #include "core/Types.h"
+#include "render/ColorFilter.h"
 
 #include <string>
 
@@ -52,6 +53,7 @@ struct DrawCommand {
   bool flipY = false;
   assets::SourceRect sourceRect {};
 
+  ColorFilter filter;
   std::string color;
   std::string text;
 };

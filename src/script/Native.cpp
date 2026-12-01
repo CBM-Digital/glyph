@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <ctime>
 #include <functional>
 #include <random>
 #include "profile/ProfileStore.h"
@@ -828,6 +829,32 @@ void define(VM& vm, std::string_view name, NativeFn fn, int minArgs = 0, int max
 } // namespace
 
 void registerCoreNatives(VM& vm) {
+  define(vm, "time/now", [](VM& vm, const std::vector<Value>&) {
+    const auto epoch = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    if (localtime_s(&local, &epoch) != 0)
+#else
+    if (!localtime_r(&epoch, &local))
+#endif
+      throw RuntimeError("unable to read local calendar time");
+    std::map<StringId, Value> fields;
+    const auto put = [&](const char* key, double n) {
+      fields.emplace(vm.interner().intern(key), Value::numberValue(n));
+    };
+    put(":epoch", static_cast<double>(epoch));
+    put(":year", local.tm_year + 1900);
+    put(":month", local.tm_mon + 1);
+    put(":day", local.tm_mday);
+    put(":day-of-year", local.tm_yday + 1);
+    put(":hour", local.tm_hour);
+    put(":minute", local.tm_min);
+    put(":second", local.tm_sec);
+    return Value::mapValue(std::move(fields));
+  }, 0, 0);
+  define(vm, "color-filter", [](VM& vm, const std::vector<Value>& args) {
+    return nativeParentRenderNode(vm, args, ":color-filter");
+  });
   define(vm, "+", arithmeticAdd, 0, -1);
   define(vm, "-", arithmeticSub, 1, -1);
   define(vm, "*", arithmeticMul, 0, -1);

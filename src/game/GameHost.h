@@ -9,6 +9,9 @@
 #include "render/RenderCompiler.h"
 #include "script/VM.h"
 
+#include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +33,8 @@ public:
   ReloadResult reloadSourcePreservingState(std::string_view source, std::string file = "<game>");
   void reset();
   void setProfile(profile::ProfileStore* profile) { profile_ = profile; vm_.setProfile(profile); }
+  using AssetReader = std::function<std::optional<std::vector<std::uint8_t>>(const std::string&)>;
+  void setAssetReader(AssetReader reader) { assetReader_ = std::move(reader); }
   void setPaused(bool paused);
 
   void tick(double deltaSeconds);
@@ -61,6 +66,7 @@ private:
                                     StringInterner& newInterner) const;
   [[noreturn]] void fail(std::string_view message) const;
 
+  AssetReader assetReader_;
   profile::ProfileStore* profile_ = nullptr;
   script::VM vm_;
   input::InputSystem input_;

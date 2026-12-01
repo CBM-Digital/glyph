@@ -3,6 +3,7 @@
 #include "script/Parser.h"
 #include "script/VM.h"
 
+#include <ctime>
 #include <cstdlib>
 #include <cmath>
 #include <iostream>
@@ -246,10 +247,26 @@ void testRandomAndCollisionStdLib() {
   require((*value.vector)[9].boolean, "point-in-circle?");
 }
 
+void testLocalClock() {
+  glyph::script::VM vm;
+  const auto before = std::time(nullptr);
+  const auto now = vm.evalSource("(time/now)");
+  const auto after = std::time(nullptr);
+  const auto field = [&](const char* key) { return now.map->at(vm.interner().intern(key)).number; };
+  const auto epoch = static_cast<std::time_t>(field(":epoch"));
+  require(epoch >= before && epoch <= after, "epoch is current Unix time in seconds");
+  const auto local = *std::localtime(&epoch);
+  require(field(":year") == local.tm_year + 1900 && field(":month") == local.tm_mon + 1 &&
+          field(":day") == local.tm_mday && field(":day-of-year") == local.tm_yday + 1 &&
+          field(":hour") == local.tm_hour && field(":minute") == local.tm_min &&
+          field(":second") == local.tm_sec, "calendar fields match the device timezone at that instant");
+}
+
 } // namespace
 
 int main() {
   try {
+    testLocalClock();
     testLexer();
     testParser();
     testInterpreterAcceptance();

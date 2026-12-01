@@ -287,3 +287,22 @@ iOS and Android should build SDL2, SDL_image, SDL_ttf, and SDL_mixer for the tar
 ## Current Limits
 
 The SDL target now supports windowed rendering, input, PNG, TTF, WAV/mixer-backed sound, live reload, and scene-stack navigation. The browser target loads static game bundles and saves per-game progress in IndexedDB.
+
+## Local time and scene lighting
+
+`(time/now)` reads the device clock once and returns a map with local `:year`, `:month` (1–12), `:day` (1–31), `:day-of-year` (1–366), `:hour` (0–23), `:minute`, and `:second`. The same map contains `:epoch`, whole seconds since the Unix epoch. Use the update function's `dt` for elapsed game time.
+
+Declare a PNG or BMP in the scene's asset manifest. `(color/sample :daylight x y)` returns a `"#rrggbb"` string from that bitmap. Coordinates are pixels from the top left. Fractional coordinates round down and out-of-range coordinates clamp to the nearest edge. Sampling uses RGB and ignores alpha. The first call decodes the bitmap, and later calls reuse it until the scene reloads.
+
+```clojure
+;; The map has 24 columns (hours) and 12 rows (months).
+(let [now (time/now)
+      light (color/sample :daylight (:hour now) (- (:month now) 1))]
+  (group
+    (color-filter :tint light (world state))
+    (menu state)))
+```
+
+`color-filter` accepts one or more children, including a single sprite, a camera or a whole view. It rotates hue (`:hue`, degrees), scales contrast around mid-gray (`:contrast`, 1 by default, 0 for flat gray), adds brightness (`:brightness`, −1 to 1, default 0), then multiplies RGB by `:tint` (`"#rgb"` or `"#rrggbb"`, default white). Filters compose from the innermost child outward and preserve sprite transparency. Siblings outside the filter keep their own colors.
+
+Run `glyph --desktop examples/seasonal-light/game.glyph` to see a 96-column daylight map sampled by quarter-hour and month. The sky, ground and five trees share the sampled tint while the menu label stays white.

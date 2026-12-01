@@ -64,10 +64,12 @@ add_library(glyph_script
   src/script/Native.cpp
   src/script/VM.cpp
   src/assets/AssetSource.cpp
+  src/assets/ColorMap.cpp
   src/assets/AssetManager.cpp
   src/audio/AudioSystem.cpp
   src/input/InputSystem.cpp
   src/profile/ProfileStore.cpp
+  src/render/ColorFilter.cpp
   src/render/RenderCompiler.cpp
   src/render/Renderer.cpp
   src/game/GameHost.cpp
@@ -75,6 +77,7 @@ add_library(glyph_script
 )
 
 target_include_directories(glyph_script PUBLIC src)
+target_include_directories(glyph_script SYSTEM PRIVATE src/third_party)
 
 if(MSVC)
   target_compile_options(glyph_script PRIVATE /W4)
@@ -117,8 +120,13 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
       ${SDL2_TTF_LIBRARY_DIRS}
       ${SDL2_MIXER_LIBRARY_DIRS}
     )
+    # Glyph has its own console main and calls SDL_SetMainReady at startup.
+    set(glyph_sdl_libraries ${SDL2_LIBRARIES})
+    if(WIN32 AND TARGET SDL2::SDL2)
+      set(glyph_sdl_libraries SDL2::SDL2)
+    endif()
     target_link_libraries(glyph PRIVATE
-      ${SDL2_LIBRARIES}
+      ${glyph_sdl_libraries}
       ${SDL2_IMAGE_LIBRARIES}
       ${SDL2_TTF_LIBRARIES}
       ${SDL2_MIXER_LIBRARIES}

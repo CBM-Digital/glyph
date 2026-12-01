@@ -99,6 +99,34 @@ private:
   std::unordered_map<std::string, std::string> files_;
 };
 
+void testPackagedColorMap() {
+  // A bottom-up, 24-bit BMP with one pixel per row. Each row has a padding byte.
+  const unsigned char bmp[] = {
+    'B','M',62,0,0,0, 0,0,0,0, 54,0,0,0,
+    40,0,0,0, 1,0,0,0, 2,0,0,0, 1,0,24,0, 0,0,0,0, 8,0,0,0,
+    0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0,
+    0x33,0x22,0x11,0, 0xcc,0xbb,0xaa,0
+  };
+  const std::string scene = R"(
+    (game light :title "Light" :size [32 32] :assets {:map "../assets/light.bmp"}
+      :initial initial :update update :view view)
+    (def initial (color/sample :map -1 -2))
+    (defn update [dt state] (color/sample :map 90 12))
+    (defn view [state] (clear state)))";
+  auto source = std::make_shared<MemoryAssetSource>(std::unordered_map<std::string,std::string>{
+    {"scenes/light.glyph", scene},
+    {"assets/light.bmp", std::string(reinterpret_cast<const char*>(bmp), sizeof(bmp))}
+  });
+  glyph::runtime::RuntimeShell shell(source, "scenes/light.glyph");
+  require(shell.renderView().at(0).color == "#aabbcc", "initial state samples the top edge of a packaged BMP");
+  shell.tick(glyph::game::GameHost::fixedDt);
+  require(shell.renderView().at(0).color == "#112233", "update samples the bottom edge");
+  auto failed = shell.host().reloadSourcePreservingState(scene + "(color/sample :missing 0 0)");
+  require(!failed.success, "reload reports a missing color map");
+  shell.tick(glyph::game::GameHost::fixedDt);
+  require(shell.renderView().at(0).color == "#112233", "failed reload preserves the active sampler");
+}
+
 void testRuntimeShellLoadsFramesInputAndNavigation() {
   const auto root = runtimeTestRoot();
   writeRuntimeFixture(root);
@@ -253,6 +281,7 @@ void testRuntimeShellKeepsScenePausedAcrossNavigation() {
 
 int main() {
   try {
+    testPackagedColorMap();
     testRuntimeShellLoadsFramesInputAndNavigation();
     testRuntimeShellLoadsFromAbstractAssetSource();
     testRuntimeShellPauseResume();

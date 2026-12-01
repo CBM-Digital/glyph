@@ -44,6 +44,16 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
   if (nodeIs(node, ":empty")) {
     return;
   }
+  if (nodeIs(node, ":color-filter")) {
+    const auto filter = ColorFilter::fromOptions(stringField(node, ":tint", "#fff"),
+        numberField(node, ":hue", 0), numberField(node, ":contrast", 1),
+        numberField(node, ":brightness", 0));
+    const auto first = commands.size();
+    for (const auto& child : childrenField(node)) compileNode(child, commands);
+    for (auto i = first; i < commands.size(); ++i)
+      commands[i].filter = filter.after(commands[i].filter);
+    return;
+  }
   if (nodeIs(node, ":group") || nodeIs(node, ":layer")) {
     for (const auto& child : childrenField(node)) {
       compileNode(child, commands);
