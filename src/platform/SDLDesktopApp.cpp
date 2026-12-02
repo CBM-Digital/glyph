@@ -90,6 +90,7 @@ struct AudioAsset {
 struct SDLState {
   SDL_Window* window = nullptr;
   SDL_Renderer* renderer = nullptr;
+  Color clearColor{0, 0, 0, 255};
   SDL_AudioDeviceID audioDevice = 0;
   SDL_AudioSpec audioSpec {};
   std::optional<SDL_FingerID> activeFinger;
@@ -945,7 +946,8 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
     Transform current = stack.back();
     switch (command.type) {
     case render::DrawCommandType::Clear:
-      setColor(sdl.renderer, command.color.empty() ? "#000" : command.color, command.filter);
+      sdl.clearColor = filteredColor(command.color.empty() ? "#000" : command.color, command.filter);
+      SDL_SetRenderDrawColor(sdl.renderer, sdl.clearColor.r, sdl.clearColor.g, sdl.clearColor.b, sdl.clearColor.a);
       SDL_RenderClear(sdl.renderer);
       break;
     case render::DrawCommandType::Rect: {
@@ -1047,6 +1049,44 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
       break;
     }
   }
+}
+
+// Paint pillar/letterboxes in backing pixels after every scene draw. In
+// particular, fractional Metal viewports can leave partial GPU tiles in the
+// margins even after the initial render-pass clear.
+void finishLetterbox(SDLState& sdl) {
+  SDL_Renderer* renderer = sdl.renderer;
+  int width, height, logicalW, logicalH;
+  if (SDL_GetRendererOutputSize(renderer, &width, &height) != 0) return;
+  SDL_RenderGetLogicalSize(renderer, &logicalW, &logicalH);
+  if (!logicalW || !logicalH || Sint64(width) * logicalH == Sint64(height) * logicalW) return;
+
+  // SDL2 and its SDL3 compatibility layer expose scaled viewports differently.
+  // Compute SDL's centered fit using backing pixels; temporarily remove the
+  // logical presentation so margin coordinates address the entire framebuffer.
+  float sx, sy;
+  SDL_RenderGetScale(renderer, &sx, &sy);
+  if (sx * logicalW >= width - .001f && sy * logicalH >= height - .001f) return;
+  int sceneW = width, sceneH = height;
+  if (SDL_RenderGetIntegerScale(renderer)) {
+    const int scale = std::max(1, std::min(width / logicalW, height / logicalH));
+    sceneW = logicalW * scale;
+    sceneH = logicalH * scale;
+  } else if (Sint64(width) * logicalH > Sint64(height) * logicalW) {
+    sceneW = static_cast<int>(Sint64(height) * logicalW / logicalH);
+  } else {
+    sceneH = static_cast<int>(Sint64(width) * logicalH / logicalW);
+  }
+  SDL_Rect scene{(width - sceneW) / 2, (height - sceneH) / 2, sceneW, sceneH};
+  SDL_RenderSetLogicalSize(renderer, 0, 0);
+  SDL_SetRenderDrawColor(renderer, sdl.clearColor.r, sdl.clearColor.g, sdl.clearColor.b, 255);
+  const SDL_Rect margins[] = {
+    {0, 0, scene.x, height}, {scene.x + scene.w, 0, width - scene.x - scene.w, height},
+    {scene.x, 0, scene.w, scene.y}, {scene.x, scene.y + scene.h, scene.w, height - scene.y - scene.h},
+  };
+  for (const SDL_Rect& margin : margins)
+    if (margin.w > 0 && margin.h > 0) SDL_RenderFillRect(renderer, &margin);
+  SDL_RenderSetLogicalSize(renderer, logicalW, logicalH);
 }
 
 Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y) {
@@ -1469,6 +1509,7 @@ bool SDLSession::Impl::frame() {
     label("Quit       /   Y or Q",111,243,16);
   }
   if(!shell.profile().error().empty()) drawReloadErrorOverlay(sdl.renderer,static_cast<int>(shell.host().definition().logicalSize.x),shell.profile().error());
+  finishLetterbox(sdl);
   SDL_RenderPresent(sdl.renderer);
   shell.endFrame();
   return running;

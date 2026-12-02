@@ -72,6 +72,49 @@ static void testLetterboxedFinger(platform::SDLState& sdl, runtime::RuntimeShell
   SDL_RenderSetLogicalSize(sdl.renderer, 480, 360);
 }
 
+static void testFractionalLetterbox(int width, int height) {
+  SDL_Surface* image = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_ARGB8888);
+  if (!image) throw std::runtime_error(SDL_GetError());
+  platform::SDLState sdl;
+  sdl.renderer = SDL_CreateSoftwareRenderer(image);
+  if (!sdl.renderer) throw std::runtime_error(SDL_GetError());
+
+  // A stale backing surface must not leak its previous contents into the bars.
+  SDL_SetRenderDrawColor(sdl.renderer, 255, 0, 255, 255);
+  SDL_RenderClear(sdl.renderer);
+  SDL_RenderSetLogicalSize(sdl.renderer, 320, 180);
+  float beforeX, beforeY;
+  SDL_RenderGetScale(sdl.renderer, &beforeX, &beforeY);
+  SDL_SetRenderDrawColor(sdl.renderer, 255, 255, 255, 255);
+  SDL_Rect board{0, 0, 320, 180};
+  SDL_RenderFillRect(sdl.renderer, &board);
+  sdl.clearColor = {48, 71, 60, 255};
+  platform::finishLetterbox(sdl);
+  SDL_RenderPresent(sdl.renderer);
+
+  float scaleX, scaleY;
+  SDL_RenderGetScale(sdl.renderer, &scaleX, &scaleY);
+  if (scaleX != beforeX || scaleY != beforeY)
+    throw std::runtime_error("painting letterbox changed scene scale");
+  const int w = std::min(width, height * 320 / 180);
+  const int h = std::min(height, width * 180 / 320);
+  SDL_Rect viewport{(width - w) / 2, (height - h) / 2, w, h};
+  const Uint32 matte = SDL_MapRGBA(image->format, 48, 71, 60, 255);
+  const Uint32 white = SDL_MapRGBA(image->format, 255, 255, 255, 255);
+  const auto* pixels = static_cast<Uint32*>(image->pixels);
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      SDL_Point point{x, y};
+      if (!SDL_PointInRect(&point, &viewport) && pixels[y * image->pitch / 4 + x] != matte)
+        throw std::runtime_error("letterbox retained pixels outside the scene");
+    }
+  }
+  if (pixels[(height / 2) * image->pitch / 4 + width / 2] != white)
+    throw std::runtime_error("letterbox painting covered the game");
+  SDL_DestroyRenderer(sdl.renderer);
+  SDL_FreeSurface(image);
+}
+
 int main(){try {
  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/comet-courier/game.glyph");
  platform::SDLState sdl;bool running=true;
@@ -108,6 +151,8 @@ int main(){try {
  SDL_RenderSetLogicalSize(sdl.renderer,480,360);
  testSceneLighting(sdl);
  testLetterboxedFinger(sdl,shell);
+ testFractionalLetterbox(844,390);
+ testFractionalLetterbox(390,844);
  runtime::RuntimeShell ski(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/ski-slalom/game.glyph");
  platform::clearControls(sdl,ski);sdl.userPaused=false;sdl.backgrounded=false;
  const auto touch=[&](Uint32 type,SDL_FingerID finger,float x,float y){SDL_Event e{};e.type=type;e.tfinger.fingerId=finger;e.tfinger.x=x/480;e.tfinger.y=y/360;platform::consumeEvent(sdl,ski,e,running);};
