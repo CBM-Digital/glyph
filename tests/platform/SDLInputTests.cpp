@@ -40,6 +40,38 @@ static void testSceneLighting(platform::SDLState& sdl) {
   platform::clearLoadedAssets(sdl);
 }
 
+// SDL_RenderSetLogicalSize adjusts normalized SDL_TouchFingerEvent coordinates
+// before they reach the app. A non-square viewport must preserve that mapping.
+static void testLetterboxedFinger(platform::SDLState& sdl, runtime::RuntimeShell& shell) {
+  sdl.userPaused = false;
+  platform::updatePause(sdl, shell);
+  SDL_SetWindowSize(sdl.window, 844, 390);
+  SDL_RenderSetLogicalSize(sdl.renderer, 320, 180);
+  bool running = true;
+  SDL_Event touch{};
+  touch.tfinger.fingerId = 19;
+  touch.type = SDL_FINGERDOWN;
+  touch.tfinger.x = 56.0f / 320;
+  touch.tfinger.y = 45.0f / 180;
+  platform::consumeEvent(sdl, shell, touch, running);
+  auto expect = [&](float x, float y) {
+    const auto position = shell.input().pointerPosition();
+    if (std::abs(position.x - x) > 0.01f || std::abs(position.y - y) > 0.01f)
+      throw std::runtime_error("finger mapped outside its visible logical target");
+  };
+  expect(56, 45);
+  touch.type = SDL_FINGERMOTION;
+  touch.tfinger.x = 240.0f / 320;
+  platform::consumeEvent(sdl, shell, touch, running);
+  expect(240, 45);
+  touch.type = SDL_FINGERUP;
+  touch.tfinger.x = 264.0f / 320;
+  platform::consumeEvent(sdl, shell, touch, running);
+  expect(264, 45);
+  SDL_SetWindowSize(sdl.window, 480, 360);
+  SDL_RenderSetLogicalSize(sdl.renderer, 480, 360);
+}
+
 int main(){try {
  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/comet-courier/game.glyph");
  platform::SDLState sdl;bool running=true;
@@ -75,6 +107,7 @@ int main(){try {
  check(sdl.renderer!=nullptr,"logical renderer initializes");
  SDL_RenderSetLogicalSize(sdl.renderer,480,360);
  testSceneLighting(sdl);
+ testLetterboxedFinger(sdl,shell);
  runtime::RuntimeShell ski(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/ski-slalom/game.glyph");
  platform::clearControls(sdl,ski);sdl.userPaused=false;sdl.backgrounded=false;
  const auto touch=[&](Uint32 type,SDL_FingerID finger,float x,float y){SDL_Event e{};e.type=type;e.tfinger.fingerId=finger;e.tfinger.x=x/480;e.tfinger.y=y/360;platform::consumeEvent(sdl,ski,e,running);};

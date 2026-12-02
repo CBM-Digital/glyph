@@ -1050,23 +1050,12 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
 }
 
 Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y) {
-#if SDL_VERSION_ATLEAST(2, 0, 18)
-  int windowWidth = 0;
-  int windowHeight = 0;
-  SDL_GetWindowSize(sdl.window, &windowWidth, &windowHeight);
-
-  const int windowX = static_cast<int>(std::round(x * static_cast<float>(windowWidth)));
-  const int windowY = static_cast<int>(std::round(y * static_cast<float>(windowHeight)));
-  float logicalX = 0.0f;
-  float logicalY = 0.0f;
-  SDL_RenderWindowToLogical(sdl.renderer, windowX, windowY, &logicalX, &logicalY);
-  return Vec2{logicalX, logicalY};
-#else
-  int logicalWidth = 0;
-  int logicalHeight = 0;
-  SDL_RenderGetLogicalSize(sdl.renderer, &logicalWidth, &logicalHeight);
-  return Vec2{x * static_cast<float>(logicalWidth), y * static_cast<float>(logicalHeight)};
-#endif
+  // SDL's logical renderer already remaps finger events into the normalized
+  // viewport before SDL_PollEvent. Applying the window transform again moves
+  // off-center touches whenever the display and scene have different aspects.
+  int width = 0, height = 0;
+  SDL_RenderGetLogicalSize(sdl.renderer, &width, &height);
+  return Vec2{x * width, y * height};
 }
 
 void setSwipeFromPointerRelease(runtime::RuntimeShell& shell, Vec2 pos) {
