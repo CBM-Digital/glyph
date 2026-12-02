@@ -64,6 +64,19 @@ def tap(page, x, y, touch=False):
         page.mouse.click(px, py, delay=80)
 
 
+def check_backing_size(page, logical_width, logical_height):
+    # The 2D fallback draws the double-density atlas once. WebGL draws into
+    # every available device pixel, including after a viewport rotation.
+    page.wait_for_function("""([width, height]) => {
+        const rect = canvas.getBoundingClientRect();
+        const density = canvas.getContext("2d")
+            ? Math.min(devicePixelRatio, 2 * width / rect.width, 2 * height / rect.height)
+            : devicePixelRatio;
+        return canvas.width === Math.round(rect.width * density) &&
+               canvas.height === Math.round(rect.height * density);
+    }""", arg=[logical_width, logical_height])
+
+
 def check_audio(page):
     # Sample the actual SDL output buffer after the mixer callback.
     page.evaluate("""() => {
@@ -188,6 +201,7 @@ def mobile_smoke(directory, url):
             })
             state, x, y = startup["result"]["value"]
             assert state == "suspended", f"{device} audio started {state} before the first tap"
+            check_backing_size(page, 360, 640)
             page.touchscreen.tap(x, y)
             page.wait_for_function("player.SDL2.audioContext.state === 'running'")
             check_audio(page)
@@ -202,6 +216,7 @@ def mobile_smoke(directory, url):
                 "screenOrientation": {"type": "landscapePrimary", "angle": 90},
             })
             page.wait_for_function("matchMedia('(orientation: landscape)').matches")
+            check_backing_size(page, 480, 360)
             tap(page, 350, 145, touch=True)
             wait_for_game(page, "Alpine Rush")
             context.close()

@@ -8,6 +8,7 @@
 #include <SDL.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include <emscripten/html5.h>
 #endif
 #if GLYPH_HAS_SDL_IMAGE
 #include <SDL_image.h>
@@ -90,6 +91,9 @@ struct AudioAsset {
 struct SDLState {
   SDL_Window* window = nullptr;
   SDL_Renderer* renderer = nullptr;
+#ifdef __EMSCRIPTEN__
+  bool softwareSurface = false;
+#endif
   Color clearColor{0, 0, 0, 255};
   SDL_AudioDeviceID audioDevice = 0;
   SDL_AudioSpec audioSpec {};
@@ -118,13 +122,33 @@ struct SDLState {
 #endif
 };
 
+#ifdef __EMSCRIPTEN__
+void fitWebSurface(SDLState& sdl, int logicalWidth, int logicalHeight) {
+  // The host page controls the displayed size. Render directly into its device
+  // pixels so a sprite drawn at half scale can retain its original texels.
+  double cssWidth = 0, cssHeight = 0;
+  if (emscripten_get_element_css_size("#canvas", &cssWidth, &cssHeight) != EMSCRIPTEN_RESULT_SUCCESS ||
+      cssWidth <= 0 || cssHeight <= 0) return;
+  double density = emscripten_get_device_pixel_ratio();
+  // A CPU framebuffer can still show texels from double-density art. Avoid
+  // drawing those same texels dozens of times on large Retina displays.
+  if (sdl.softwareSurface) density = std::min({density, 2 * logicalWidth / cssWidth,
+                                               2 * logicalHeight / cssHeight});
+  const int width = std::max(1, static_cast<int>(std::lround(cssWidth * density)));
+  const int height = std::max(1, static_cast<int>(std::lround(cssHeight * density)));
+  int currentWidth, currentHeight;
+  SDL_GetWindowSize(sdl.window, &currentWidth, &currentHeight);
+  if (width != currentWidth || height != currentHeight) SDL_SetWindowSize(sdl.window, width, height);
+}
+#endif
+
 void applySceneWindow(SDLState& sdl, const game::GameHost& host) {
   const int width = static_cast<int>(host.definition().logicalSize.x);
   const int height = static_cast<int>(host.definition().logicalSize.y);
   SDL_SetWindowTitle(sdl.window, host.definition().title.c_str());
 #ifdef __EMSCRIPTEN__
-  SDL_SetWindowSize(sdl.window, width, height);
   EM_ASM({ Module.sceneChanged(UTF8ToString($0), $1, $2); }, host.definition().title.c_str(), width, height);
+  fitWebSurface(sdl, width, height);
 #endif
   SDL_RenderSetLogicalSize(sdl.renderer, width, height);
 }
@@ -1116,6 +1140,9 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
   case SDL_QUIT:
     running = false;
     break;
+  // The browser host supplies visibility and focus with glyph_background().
+  // SDL also posts synthetic window transitions while attaching WebGL.
+#ifndef __EMSCRIPTEN__
   case SDL_APP_WILLENTERBACKGROUND:
   case SDL_APP_DIDENTERBACKGROUND:
     setLifecyclePaused(sdl, shell, true);
@@ -1132,6 +1159,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
       setLifecyclePaused(sdl, shell, false);
     }
     break;
+#endif
   case SDL_KEYDOWN:
   case SDL_KEYUP: {
     const bool down=event.type==SDL_KEYDOWN;
@@ -1354,7 +1382,7 @@ void SDLSession::Impl::initialize() {
   const int width = static_cast<int>(initialHost.definition().logicalSize.x);
   const int height = static_cast<int>(initialHost.definition().logicalSize.y);
 #ifdef __EMSCRIPTEN__
-  // Draw at the game's logical resolution. CSS scales the canvas to the viewport.
+  // SDL window dimensions are already in device pixels on the web.
   Uint32 windowFlags = SDL_WINDOW_SHOWN;
   SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
 #else
@@ -1370,13 +1398,15 @@ void SDLSession::Impl::initialize() {
                                 SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (sdl.window) {
 #ifdef __EMSCRIPTEN__
-    sdl.renderer = SDL_CreateRenderer(sdl.window, -1, SDL_RENDERER_SOFTWARE);
-#else
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+#endif
     sdl.renderer = SDL_CreateRenderer(sdl.window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!sdl.renderer) {
       sdl.renderer = SDL_CreateRenderer(sdl.window, -1, SDL_RENDERER_SOFTWARE);
-    }
+#ifdef __EMSCRIPTEN__
+      sdl.softwareSurface = true;
 #endif
+    }
   }
   if (!sdl.window || !sdl.renderer) {
     throw std::runtime_error(std::string("SDL window/renderer creation failed: ") + SDL_GetError());
@@ -1456,6 +1486,10 @@ void SDLSession::Impl::pollReload(double dt) {
 }
 
 bool SDLSession::Impl::frame() {
+#ifdef __EMSCRIPTEN__
+  const auto logical = shell.host().definition().logicalSize;
+  fitWebSurface(sdl, static_cast<int>(logical.x), static_cast<int>(logical.y));
+#endif
   bool running = true;
   const Uint64 now = SDL_GetPerformanceCounter();
   const double dt = static_cast<double>(now - last) / frequency;
