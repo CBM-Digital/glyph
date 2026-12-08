@@ -4,6 +4,8 @@
 #include "script/Env.h"
 #include "script/Value.h"
 
+#include <functional>
+#include <optional>
 #include <memory>
 #include <random>
 #include <cstdint>
@@ -43,7 +45,8 @@ public:
   std::mt19937 randomState() const { return random_; }
   void restoreRandom(const std::mt19937& state) { random_ = state; }
 
-  Value evalSource(std::string_view source, std::string file = "<input>");
+  using SourceReader = std::function<std::optional<std::string>(const std::string&)>;
+  Value evalSource(std::string_view source, std::string file = "<input>", const SourceReader& read = {});
   Value evalProgram(const std::vector<AstPtr>& program);
   Value eval(const AstPtr& node, const std::shared_ptr<Env>& env);
   Value call(Value callee, const std::vector<Value>& args);

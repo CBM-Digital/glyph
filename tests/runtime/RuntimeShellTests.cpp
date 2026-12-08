@@ -1,6 +1,7 @@
 #include "runtime/RuntimeShell.h"
 #include "script/Error.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <cstdint>
 #include <filesystem>
@@ -98,6 +99,82 @@ public:
 private:
   std::unordered_map<std::string, std::string> files_;
 };
+
+void testIncludes() {
+  using Files = std::unordered_map<std::string, std::string>;
+  auto files = std::make_shared<MemoryAssetSource>(Files{
+    {"scenes/game.glyph", R"(
+      (game demo :title "Demo" :size [32 32] :initial initial :update step :view view)
+      (def n 1)
+      (include "parts/setup.glyph")
+      (include "./shared.glyph")
+      (def initial (+ n offset))
+      (defn view [s] empty))"},
+    {"scenes/parts/setup.glyph", R"(
+      (include "../shared.glyph")
+      (def offset n)
+      (defn step [dt s] (+ s n)))"},
+    {"scenes/shared.glyph", "(def n (+ n 1))"}
+  });
+  glyph::runtime::RuntimeShell shell(files, "scenes/game.glyph");
+  require(shell.host().state().number == 4, "nested includes run in order once per normalized path");
+  shell.tick(glyph::game::GameHost::fixedDt);
+  require(shell.host().state().number == 6, "included functions share the scene globals");
+
+  for (const auto& [code, message] : Files{
+      {"(include 123)", "literal"}, {"(include \"/bad.glyph\")", "invalid"},
+      {"(include \"../../bad.glyph\")", "invalid"}, {"(include \"./game.glyph\")", "cycle"},
+      {"(include \"missing.glyph\")", "scenes/missing.glyph"}}) {
+    auto bad = std::make_shared<MemoryAssetSource>(Files{{"scenes/game.glyph", code}});
+    try {
+      glyph::runtime::RuntimeShell invalid(bad, "scenes/game.glyph");
+      require(false, "expected failure for " + code);
+    } catch (const glyph::script::ScriptError& error) {
+      require(std::string(error.what()).find(message) != std::string::npos, error.what());
+    }
+  }
+}
+
+void testIncludeReload() {
+  auto root = runtimeTestRoot();
+  auto entry = root / "game.glyph";
+  auto part = root / "part.glyph";
+  auto leaf = root / "leaf.glyph";
+  auto stamp = std::filesystem::file_time_type::clock::now();
+  auto edit = [&](const auto& path, const std::string& code) {
+    writeFile(path, code);
+    stamp += std::chrono::seconds(2);
+    std::filesystem::last_write_time(path, stamp);
+  };
+  edit(entry, R"(
+    (game demo :title "Demo" :size [32 32] :initial initial :update step :view view)
+    (def initial 0)
+    (include "part.glyph")
+    (defn step [dt s] (+ s amount))
+    (defn view [s] empty))");
+  edit(part, "(include \"leaf.glyph\")");
+  edit(leaf, "(def amount 1)");
+  glyph::runtime::RuntimeShell shell(entry);
+  auto tick = [&] { shell.tick(glyph::game::GameHost::fixedDt); return shell.host().state().number; };
+  require(tick() == 1 && !shell.reloadIfChanged(), "unchanged sources stay live");
+  edit(leaf, "(def amount 2)");
+  require(shell.reloadIfChanged().value().success && tick() == 3, "leaf reload preserves state");
+  edit(leaf, "(");
+  auto failed = shell.reloadIfChanged().value();
+  require(!failed.success && failed.error.find("leaf.glyph") != std::string::npos && tick() == 5,
+          "broken leaf reports its path and keeps the previous VM");
+  require(!shell.reloadIfChanged(), "failed edit is only reported once");
+  edit(part, "(include \"new.glyph\")");
+  require(!shell.reloadIfChanged().value().success, "new missing dependency fails safely");
+  edit(root / "new.glyph", "(def amount 3)");
+  require(shell.reloadIfChanged().value().success && tick() == 8, "creating dependency retries reload");
+  std::filesystem::remove(leaf);
+  require(!shell.reloadIfChanged(), "removed include leaves watch list");
+  std::filesystem::remove(part);
+  require(!shell.reloadIfChanged().value().success && tick() == 11, "deleting dependency keeps live VM");
+  edit(part, "(def amount 4)");
+  require(shell.reloadIfChanged().value().success && tick() == 15, "restoring dependency recovers");
+}
 
 void testPackagedColorMap() {
   // A bottom-up, 24-bit BMP with one pixel per row. Each row has a padding byte.
@@ -281,6 +358,8 @@ void testRuntimeShellKeepsScenePausedAcrossNavigation() {
 
 int main() {
   try {
+    testIncludes();
+    testIncludeReload();
     testPackagedColorMap();
     testRuntimeShellLoadsFramesInputAndNavigation();
     testRuntimeShellLoadsFromAbstractAssetSource();

@@ -108,7 +108,8 @@ AstPtr Parser::parseList(const Token& start) {
   auto out = node(AstKind::List, start);
   while (!check(TokenType::RightParen)) {
     if (atEnd()) {
-      throw ParseError("unterminated list");
+      throw ParseError("unterminated list at " + file_ + ":" + std::to_string(start.line) +
+                       ":" + std::to_string(start.column));
     }
     out->children.push_back(parseExpression());
   }
@@ -120,7 +121,8 @@ AstPtr Parser::parseVector(const Token& start) {
   auto out = node(AstKind::Vector, start);
   while (!check(TokenType::RightBracket)) {
     if (atEnd()) {
-      throw ParseError("unterminated vector");
+      throw ParseError("unterminated vector at " + file_ + ":" + std::to_string(start.line) +
+                       ":" + std::to_string(start.column));
     }
     out->children.push_back(parseExpression());
   }
@@ -132,11 +134,13 @@ AstPtr Parser::parseMap(const Token& start) {
   auto out = node(AstKind::Map, start);
   while (!check(TokenType::RightBrace)) {
     if (atEnd()) {
-      throw ParseError("unterminated map");
+      throw ParseError("unterminated map at " + file_ + ":" + std::to_string(start.line) +
+                       ":" + std::to_string(start.column));
     }
     auto key = parseExpression();
     if (check(TokenType::RightBrace)) {
-      throw ParseError("map literal has an odd number of forms");
+      throw ParseError("map literal has an odd number of forms at " + file_ + ":" + std::to_string(start.line) +
+                       ":" + std::to_string(start.column));
     }
     auto value = parseExpression();
     out->entries.emplace_back(key, value);

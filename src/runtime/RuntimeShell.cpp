@@ -13,7 +13,7 @@ namespace {
 
 std::filesystem::path canonicalSceneRoot(const std::filesystem::path& gameFile) {
   std::error_code ec;
-  auto root = std::filesystem::weakly_canonical(gameFile.parent_path(), ec);
+  auto root = std::filesystem::weakly_canonical(std::filesystem::absolute(gameFile).parent_path(), ec);
   return ec ? std::filesystem::absolute(gameFile.parent_path()) : root;
 }
 
@@ -310,17 +310,49 @@ std::unique_ptr<RuntimeShell::Scene> RuntimeShell::loadSceneFile(const std::stri
     scene->file = std::filesystem::path(scenePath);
   }
 
-  auto source = assetSource_->readText(scenePath);
-  if (!source) {
-    throw script::RuntimeError("unable to open " + scenePath);
-  }
   scene->host.setAssetReader([source = assetSource_, scenePath](const std::string& path) {
     auto location = resolveVirtualPath(scenePath, path);
     return location ? source->readBytes(*location) : std::nullopt;
   });
   scene->host.setProfile(profile_.get());
-  scene->host.loadSource(*source, scenePath);
+  loadSources(*scene, false);
   return scene;
+}
+
+game::ReloadResult RuntimeShell::loadSources(Scene& scene, bool reload) const {
+  SourceTimes observed;
+  auto read = [&](const std::string& path) {
+    observed[path] = assetSource_->lastWriteTime(path);
+    return assetSource_->readText(path);
+  };
+  auto source = read(scene.path);
+  game::ReloadResult result{true, {}};
+  if (!source) {
+    if (!reload) throw script::RuntimeError("unable to open " + scene.path);
+    result = {false, "unable to open " + scene.path};
+  } else if (reload) {
+    result = scene.host.reloadSourcePreservingState(*source, scene.path, read);
+  } else {
+    scene.host.loadSource(*source, scene.path, read);
+  }
+  // On failure keep watching both the live graph and any newly missing file.
+  if (!result.success) observed.merge(scene.sources);
+  scene.sources = std::move(observed);
+  return result;
+}
+
+std::optional<game::ReloadResult> RuntimeShell::reloadIfChanged() {
+  auto& scene = currentScene();
+  bool changed = false;
+  for (auto& [path, previous] : scene.sources) {
+    auto current = assetSource_->lastWriteTime(path);
+    if (current != previous) {
+      previous = current;
+      changed = true;
+    }
+  }
+  if (!changed) return std::nullopt;
+  return loadSources(scene, true);
 }
 
 StringId RuntimeShell::internAction(std::string_view action) {

@@ -5,6 +5,8 @@
 #include "script/Native.h"
 #include "script/Parser.h"
 
+#include <filesystem>
+#include <unordered_set>
 #include <sstream>
 #include <cstdlib>
 
@@ -40,17 +42,72 @@ std::uint32_t VM::randomIndex(std::uint32_t bound) {
   return value % bound;
 }
 
-Value VM::evalSource(std::string_view source, std::string file) {
-  Lexer lexer(source);
-  auto tokens = lexer.lex();
-  Parser parser(tokens, interner_, std::move(file));
-  return evalProgram(parser.parseProgram());
+namespace {
+
+// Expand parsed top-level forms before evaluation. Each file keeps its own spans,
+// while all forms share the same interner and global environment.
+struct SourceLoader {
+  StringInterner& interner;
+  const VM::SourceReader& read;
+  std::unordered_set<std::string> active;
+  std::unordered_set<std::string> loaded;
+  std::vector<AstPtr> program;
+
+  void append(std::string_view source, const std::string& file) {
+    active.insert(file);
+    std::vector<Token> tokens;
+    try {
+      tokens = Lexer(source).lex();
+    } catch (const ParseError& error) {
+      throw ParseError(file + ": " + error.what());
+    }
+    auto forms = Parser(std::move(tokens), interner, file).parseProgram();
+    for (const auto& form : forms) {
+      const auto& args = form->children;
+      if (form->kind != AstKind::List || args.empty() || args[0]->kind != AstKind::Symbol ||
+          args[0]->text != "include") {
+        program.push_back(form);
+        continue;
+      }
+      const auto where = file + ":" + std::to_string(form->span.line) + ": ";
+      if (args.size() != 2 || args[1]->kind != AstKind::String)
+        throw ParseError(where + "include expects one literal .glyph path");
+      const auto& name = args[1]->text;
+      const std::filesystem::path target(name);
+      const auto path = (std::filesystem::path(file).parent_path() / target).lexically_normal();
+      if (name.find_first_of("\\:") != std::string::npos || name.find(char(0)) != std::string::npos ||
+          target.has_root_path() || path.extension() != ".glyph" || *path.begin() == "..")
+        throw ParseError(where + "invalid include path: " + name);
+      const auto key = path.generic_string();
+      if (active.contains(key)) throw ParseError(where + "include cycle through " + key);
+      if (loaded.contains(key)) continue;
+      if (!read) throw ParseError(where + "include requires a file source");
+      if (active.size() >= 128) throw ParseError(where + "include nesting too deep");
+      const auto text = read(key);
+      if (!text) throw ParseError(where + "unable to open " + key);
+      append(*text, key);
+    }
+    active.erase(file);
+    loaded.insert(file);
+  }
+};
+
+} // namespace
+
+Value VM::evalSource(std::string_view source, std::string file, const SourceReader& read) {
+  SourceLoader loader{interner_, read, {}, {}, {}};
+  loader.append(source, file);
+  return evalProgram(loader.program);
 }
 
 Value VM::evalProgram(const std::vector<AstPtr>& program) {
   Value result = Value::nil();
   for (const auto& expr : program) {
-    result = eval(expr, globals_);
+    try {
+      result = eval(expr, globals_);
+    } catch (const RuntimeError& error) {
+      throw RuntimeError(expr->span.file + ":" + std::to_string(expr->span.line) + ": " + error.what());
+    }
   }
   return result;
 }

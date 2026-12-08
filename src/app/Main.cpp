@@ -1,4 +1,5 @@
 #include "game/GameHost.h"
+#include "assets/AssetSource.h"
 #include "render/DrawCommand.h"
 #include "script/Error.h"
 #include "script/VM.h"
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -161,19 +163,19 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  std::ostringstream source;
-  std::string file = "<stdin>";
-
-  if (argc > 1) {
-    file = argv[1];
-    source << readFile(file);
-  } else {
-    source << std::cin.rdbuf();
-  }
-
   try {
     glyph::script::VM vm;
-    const auto value = vm.evalSource(source.str(), file);
+    glyph::script::Value value;
+    if (argc > 1) {
+      const auto entry = std::filesystem::absolute(argv[1]);
+      glyph::assets::FilesystemAssetSource files(entry.parent_path());
+      value = vm.evalSource(readFile(argv[1]), entry.filename().generic_string(),
+                            [&](const std::string& path) { return files.readText(path); });
+    } else {
+      std::ostringstream source;
+      source << std::cin.rdbuf();
+      value = vm.evalSource(source.str(), "<stdin>");
+    }
     std::cout << glyph::script::valueToString(value, vm.interner()) << '\n';
   } catch (const glyph::script::ScriptError& error) {
     std::cerr << error.what() << '\n';

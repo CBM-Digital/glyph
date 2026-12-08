@@ -74,9 +74,30 @@ For smoke tests, `--frames` closes the SDL window after a fixed number of render
 build/glyph --desktop examples/arcade/index.glyph --frames 180
 ```
 
+## Multi-file source
+
+Use a top-level `include` to load definitions into the same game or script.
+
+```clojure
+;; game.glyph
+(game demo :title "Demo" :size [320 180] :initial initial :update step :view view)
+(def initial 0)
+(include "scenes/counter.glyph")
+(defn view [s] (clear "#213340"))
+```
+
+```clojure
+;; scenes/counter.glyph
+(defn step [dt s] (+ s 1))
+```
+
+Run `build/glyph --desktop game.glyph` or `build/glyph --run game.glyph --frames 2`. Plain script files also support includes. Each literal `.glyph` path resolves relative to the file containing it. Use forward slashes and stay inside the bundle root, normally the entry file’s directory. Asset paths remain relative to the scene entry.
+
+Glyph loads each normalized path once, in order at its first include. Nested includes work, cycles are errors, and all files share globals. Ship the included files with the entry, preserving their paths.
+
 ## Live Reload
 
-The SDL desktop target watches the running `.glyph` file for changes. Edit and save the file while the window is open; Glyph reloads the script automatically.
+The SDL desktop target watches the active scene and all its included files. Saving any of them reloads the scene. Fixing a syntax error or restoring a missing include triggers another attempt automatically.
 
 On successful reload:
 

@@ -1324,13 +1324,9 @@ struct SDLSession::Impl {
   SDLState sdl;
   Uint64 last = 0;
   double frequency = 0;
-  std::string reloadPath;
-  std::filesystem::path reloadFile;
-  std::optional<std::filesystem::file_time_type> lastWriteTime;
   double reloadPollSeconds = 0;
 
   void initialize();
-  void watchScene();
   void pollReload(double dt);
   bool frame();
 };
@@ -1440,48 +1436,28 @@ void SDLSession::Impl::initialize() {
   }
 
   loadSDLAssets(sdl, shell);
-  if (options.hotReload) watchScene();
   last = SDL_GetPerformanceCounter();
   frequency = static_cast<double>(SDL_GetPerformanceFrequency());
 }
 
-void SDLSession::Impl::watchScene() {
-  reloadPath = shell.currentScenePath();
-  reloadFile = shell.currentSceneFile();
-  lastWriteTime = shell.assetSource().lastWriteTime(reloadPath);
-}
-
 void SDLSession::Impl::pollReload(double dt) {
   reloadPollSeconds += dt;
-  if (reloadPollSeconds >= 0.25) {
-    reloadPollSeconds = 0.0;
-    if (auto writeTime = shell.assetSource().lastWriteTime(reloadPath)) {
-      if (writeTime != lastWriteTime) {
-        lastWriteTime = writeTime;
-        try {
-          const auto source = shell.assetSource().readText(reloadPath);
-          if (!source) {
-            throw script::RuntimeError("unable to open " + reloadPath);
-          }
-          const auto result = shell.host().reloadSourcePreservingState(*source, reloadPath);
-          if (result.success) {
-            shell.clearStatusError();
-            clearLoadedAssets(sdl);
-            loadSDLAssets(sdl, shell);
-            SDL_SetWindowTitle(sdl.window, shell.host().definition().title.c_str());
-            SDL_RenderSetLogicalSize(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
-                                     static_cast<int>(shell.host().definition().logicalSize.y));
-            std::cerr << "reloaded " << reloadFile.string() << '\n';
-          } else {
-            shell.setStatusError(result.error);
-            std::cerr << "reload failed: " << shell.statusError() << '\n';
-          }
-        } catch (const script::ScriptError& error) {
-          shell.setStatusError(error.what());
-          std::cerr << "reload failed: " << shell.statusError() << '\n';
-        }
-      }
-    }
+  if (reloadPollSeconds < 0.25) return;
+  reloadPollSeconds = 0.0;
+  try {
+    const auto result = shell.reloadIfChanged();
+    if (!result) return;
+    if (!result->success) throw script::RuntimeError(result->error);
+    shell.clearStatusError();
+    clearLoadedAssets(sdl);
+    loadSDLAssets(sdl, shell);
+    SDL_SetWindowTitle(sdl.window, shell.host().definition().title.c_str());
+    SDL_RenderSetLogicalSize(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
+                             static_cast<int>(shell.host().definition().logicalSize.y));
+    std::cerr << "reloaded " << shell.currentSceneFile().string() << '\n';
+  } catch (const script::ScriptError& error) {
+    shell.setStatusError(error.what());
+    std::cerr << "reload failed: " << shell.statusError() << '\n';
   }
 }
 
@@ -1516,7 +1492,6 @@ bool SDLSession::Impl::frame() {
     if (shell.processNavigation()) {
       clearControls(sdl,shell);
       activateScene(sdl, shell);
-      if (options.hotReload) watchScene();
       std::cerr << "activated scene " << shell.currentScenePath() << '\n';
     } else if (!shell.statusError().empty() && shell.statusError() != previousStatusError) {
       std::cerr << "navigation failed: " << shell.statusError() << '\n';

@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace glyph::runtime {
@@ -45,6 +46,7 @@ public:
   void setSwipe(input::SwipeDirection direction);
 
   bool processNavigation();
+  std::optional<game::ReloadResult> reloadIfChanged();
 
   game::GameHost& host();
   const game::GameHost& host() const;
@@ -66,13 +68,16 @@ public:
   void clearStatusError();
 
 private:
+  using SourceTimes = std::unordered_map<std::string, std::optional<std::filesystem::file_time_type>>;
   struct Scene {
+    SourceTimes sources;
     game::GameHost host;
     std::string path;
     std::filesystem::path file;
     std::string statusError;
   };
 
+  game::ReloadResult loadSources(Scene& scene, bool reload) const;
   Scene& currentScene();
   const Scene& currentScene() const;
   std::unique_ptr<Scene> loadSceneFile(const std::string& scenePath) const;

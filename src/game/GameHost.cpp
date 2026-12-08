@@ -55,8 +55,9 @@ GameHost::GameHost() {
   audio_.setAssetManager(&assets_);
 }
 
-void GameHost::loadSource(std::string_view source, std::string file) {
-  LoadedScript loaded = compileSource(source, std::move(file));
+void GameHost::loadSource(std::string_view source, std::string file,
+                          const script::VM::SourceReader& read) {
+  LoadedScript loaded = compileSource(source, std::move(file), read);
   vm_ = std::move(loaded.vm);
   vm_.setInputSystem(&input_);
   vm_.setAudioSystem(&audio_);
@@ -72,9 +73,10 @@ void GameHost::loadSource(std::string_view source, std::string file) {
   lastReloadError_.clear();
 }
 
-ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std::string file) {
+ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std::string file,
+                                                   const script::VM::SourceReader& read) {
   try {
-    LoadedScript loaded = compileSource(source, std::move(file));
+    LoadedScript loaded = compileSource(source, std::move(file), read);
     script::Value preservedState = remapStateForReload(instance_.state, vm_.interner(), loaded.vm.interner());
 
     const auto randomState = vm_.randomState();
@@ -97,7 +99,8 @@ ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std:
   }
 }
 
-GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::string file) {
+GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::string file,
+                                               const script::VM::SourceReader& read) {
   LoadedScript loaded;
   auto reader = assetReader_;
   if (!reader) {
@@ -111,7 +114,14 @@ GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::str
   loaded.vm.setInputSystem(&input_);
   loaded.vm.setAudioSystem(&audio_);
   loaded.vm.setNavigationSystem(&navigation_);
-  loaded.vm.evalSource(source, std::move(file));
+  if (read || file.starts_with("<")) {
+    loaded.vm.evalSource(source, std::move(file), read);
+  } else {
+    const auto entry = std::filesystem::absolute(file);
+    assets::FilesystemAssetSource files(entry.parent_path());
+    loaded.vm.evalSource(source, entry.filename().generic_string(),
+                         [&](const std::string& path) { return files.readText(path); });
+  }
 
   const auto metadata = loaded.vm.globals()->lookup(loaded.vm.interner().intern("__game__"));
   if (!metadata || metadata->kind != script::ValueKind::Map) {

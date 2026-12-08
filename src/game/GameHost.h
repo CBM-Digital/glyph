@@ -29,8 +29,10 @@ public:
 
   GameHost();
 
-  void loadSource(std::string_view source, std::string file = "<game>");
-  ReloadResult reloadSourcePreservingState(std::string_view source, std::string file = "<game>");
+  void loadSource(std::string_view source, std::string file = "<game>",
+                  const script::VM::SourceReader& read = {});
+  ReloadResult reloadSourcePreservingState(std::string_view source, std::string file = "<game>",
+                                           const script::VM::SourceReader& read = {});
   void reset();
   void setProfile(profile::ProfileStore* profile) { profile_ = profile; vm_.setProfile(profile); }
   using AssetReader = std::function<std::optional<std::vector<std::uint8_t>>(const std::string&)>;
@@ -58,7 +60,8 @@ private:
     assets::AssetManager assets;
   };
 
-  LoadedScript compileSource(std::string_view source, std::string file);
+  LoadedScript compileSource(std::string_view source, std::string file,
+                             const script::VM::SourceReader& read);
   script::Value metadataField(script::VM& vm, const script::Value& metadata, std::string_view key);
   script::Value resolveMetadataValue(script::VM& vm, const script::Value& value, std::string_view fieldName);
   GameDefinition extractDefinition(script::VM& vm, const script::Value& metadata);
