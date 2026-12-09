@@ -88,7 +88,86 @@ struct AudioAsset {
   std::vector<float> samples;
 };
 
+Color parseColor(const std::string& value);
+
+struct Light {
+  float x, y, radius;
+  Uint8 red, green, blue, alpha;
+  bool operator==(const Light&) const = default;
+};
+
+struct LightingCache {
+  SDL_Texture* radial = nullptr;
+  SDL_Texture* map = nullptr;
+  int width = 0, height = 0;
+  bool fallback = false;
+  std::string ambient;
+  std::vector<Light> lights;
+
+  bool prepare(SDL_Renderer* renderer, int w, int h) {
+    if (!radial) {
+      std::array<Uint32, 64 * 64> pixels{};
+      for (int y = 0; y < 64; ++y) {
+        for (int x = 0; x < 64; ++x) {
+          const double t = std::max(0., 1 - std::hypot(x - 31.5, y - 31.5) / 31.5);
+          pixels[y * 64 + x] = (Uint32(255 * t * t) << 24) | 0xffffff;
+        }
+      }
+      radial = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 64, 64);
+      if (!radial || SDL_UpdateTexture(radial, nullptr, pixels.data(), 64 * sizeof(Uint32)) < 0) {
+        SDL_DestroyTexture(radial);
+        radial = nullptr;
+        return false;
+      }
+      SDL_RendererInfo info{};
+      fallback = SDL_GetRendererInfo(renderer, &info) < 0 || !(info.flags & SDL_RENDERER_ACCELERATED)
+                 || !SDL_RenderTargetSupported(renderer);
+      if (SDL_SetTextureBlendMode(radial, SDL_BLENDMODE_ADD) < 0) {
+        SDL_SetTextureBlendMode(radial, SDL_BLENDMODE_BLEND);
+        fallback = true;
+      }
+    }
+    if (fallback || w <= 0 || h <= 0) return false;
+    if (map && width == w && height == h) return true;
+    SDL_DestroyTexture(map);
+    width = w;
+    height = h;
+    ambient.clear();
+    map = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
+                            (w + 1) / 2, (h + 1) / 2);
+    if (!map || SDL_SetTextureBlendMode(map, SDL_BLENDMODE_MOD) < 0 ||
+        SDL_SetTextureScaleMode(map, SDL_ScaleModeLinear) < 0) fallback = true;
+    return !fallback;
+  }
+
+  bool draw(SDL_Renderer* renderer, const Light& light, float sx, float sy, float gain) {
+    if (!radial) return false;
+    SDL_FRect dst{(light.x - light.radius) * sx, (light.y - light.radius) * sy,
+                  2 * light.radius * sx, 2 * light.radius * sy};
+    return SDL_SetTextureColorMod(radial, light.red, light.green, light.blue) == 0 &&
+           SDL_SetTextureAlphaMod(radial, Uint8(light.alpha * gain)) == 0 &&
+           SDL_RenderCopyF(renderer, radial, nullptr, &dst) == 0;
+  }
+
+  bool composite(SDL_Renderer* renderer, const std::string& tint, const std::vector<Light>& points) {
+    if (ambient != tint || lights != points) {
+      if (SDL_SetRenderTarget(renderer, map) < 0) return false;
+      const auto color = parseColor(tint);
+      bool ok = SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255) == 0 &&
+                SDL_RenderClear(renderer) == 0;
+      const float sx = ((width + 1) / 2) / float(width);
+      const float sy = ((height + 1) / 2) / float(height);
+      for (const auto& light : points) ok = ok && draw(renderer, light, sx, sy, 1);
+      if (SDL_SetRenderTarget(renderer, nullptr) < 0 || !ok) return false;
+      ambient = tint;
+      lights = points;
+    }
+    return SDL_RenderCopy(renderer, map, nullptr, nullptr) == 0;
+  }
+};
+
 struct SDLState {
+  LightingCache lighting;
   SDL_Window* window = nullptr;
   SDL_Renderer* renderer = nullptr;
 #ifdef __EMSCRIPTEN__
@@ -966,9 +1045,68 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
   std::vector<Transform> stack;
   stack.push_back(Transform{});
 
-  for (const auto& command : commands) {
+  auto& cache = sdl.lighting;
+  int width = 0, height = 0;
+  const render::DrawCommand* lighting = nullptr;
+  std::vector<Light> points;
+  bool useMap = false;
+  bool drawn = false;
+  for (const auto& source : commands) {
+    using Type = render::DrawCommandType;
+    if (source.type == Type::BeginLighting) {
+      lighting = &source;
+      points.clear();
+      SDL_RenderGetLogicalSize(sdl.renderer, &width, &height);
+      useMap = cache.prepare(sdl.renderer, width, height) && !drawn;
+      continue;
+    }
+    if (source.type == Type::EndLighting) {
+      if (useMap && !cache.composite(sdl.renderer, lighting->color, points)) {
+        // Replay the world with ambient tint if a target fails mid-frame.
+        cache.fallback = true;
+        if (SDL_GetRenderTarget(sdl.renderer) && SDL_SetRenderTarget(sdl.renderer, nullptr) < 0)
+          throw script::RuntimeError(SDL_GetError());
+        renderCommands(sdl, interner, commands);
+        return;
+      }
+      if (!useMap)
+        for (const auto& point : points) cache.draw(sdl.renderer, point, 1, 1, 0.35f);
+      drawn = true;
+      lighting = nullptr;
+      continue;
+    }
+    if (source.type == Type::PointLight || source.type == Type::Glow) {
+      const auto& t = stack.back();
+      const auto pos = apply(t, source.x, source.y);
+      const float radius = source.r * std::hypot(t.a, t.b);
+      const auto color = filteredColor(source.color, source.filter);
+      Light light{pos.x, pos.y, radius, color.r, color.g, color.b, Uint8(source.intensity * 255)};
+      if (source.type == Type::Glow) {
+        cache.prepare(sdl.renderer, 0, 0);
+        cache.draw(sdl.renderer, light, 1, 1, 1);
+        drawn = true;
+      } else if (width <= 0 || (pos.x + radius > 0 && pos.x - radius < width &&
+                                pos.y + radius > 0 && pos.y - radius < height)) {
+        points.push_back(light);
+      }
+      continue;
+    }
+    if (source.type == Type::Clear) drawn = false;
+    else if (source.type == Type::Rect || source.type == Type::Circle || source.type == Type::Line ||
+             source.type == Type::Sprite || source.type == Type::Text) drawn = true;
+    std::optional<render::DrawCommand> tinted;
+    if (lighting && !useMap) {
+      tinted = source;
+      tinted->filter = lighting->filter.after(source.filter);
+    }
+    const auto& command = tinted ? *tinted : source;
     Transform current = stack.back();
     switch (command.type) {
+    case Type::BeginLighting:
+    case Type::EndLighting:
+    case Type::Glow:
+    case Type::PointLight:
+      break; // Handled before applying the ambient filter.
     case render::DrawCommandType::Clear:
       sdl.clearColor = filteredColor(command.color.empty() ? "#000" : command.color, command.filter);
       SDL_SetRenderDrawColor(sdl.renderer, sdl.clearColor.r, sdl.clearColor.g, sdl.clearColor.b, sdl.clearColor.a);
@@ -1137,6 +1275,14 @@ void setSwipeFromPointerRelease(runtime::RuntimeShell& shell, Vec2 pos) {
 
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running) {
   switch (event.type) {
+  case SDL_RENDER_TARGETS_RESET:
+    sdl.lighting.ambient.clear();
+    break;
+  case SDL_RENDER_DEVICE_RESET:
+    SDL_DestroyTexture(sdl.lighting.radial);
+    SDL_DestroyTexture(sdl.lighting.map);
+    sdl.lighting = {};
+    break;
   case SDL_QUIT:
     running = false;
     break;

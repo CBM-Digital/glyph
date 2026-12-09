@@ -18,8 +18,8 @@ public:
   std::vector<DrawCommand> compile(const script::Value& root) const;
 
 private:
-  void compileNode(const script::Value& node, std::vector<DrawCommand>& commands) const;
-  void compileNodeMap(const script::Value& node, std::vector<DrawCommand>& commands) const;
+  void compileNode(const script::Value& node, std::vector<DrawCommand>& commands, bool inLighting = false) const;
+  void compileNodeMap(const script::Value& node, std::vector<DrawCommand>& commands, bool inLighting = false) const;
   DrawCommand compileClear(const script::Value& node) const;
   DrawCommand compileRect(const script::Value& node) const;
   DrawCommand compileCircle(const script::Value& node) const;

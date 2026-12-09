@@ -18,6 +18,10 @@ enum class DrawCommandType {
   PushTransform,
   PopTransform,
   PushCamera,
+  BeginLighting,
+  EndLighting,
+  PointLight,
+  Glow,
   PopCamera
 };
 
@@ -28,6 +32,7 @@ struct DrawCommand {
   double y = 0.0;
   double w = 0.0;
   double h = 0.0;
+  double intensity = 1.0;
   double r = 0.0;
   double x1 = 0.0;
   double y1 = 0.0;

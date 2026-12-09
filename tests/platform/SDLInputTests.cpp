@@ -37,6 +37,38 @@ static void testSceneLighting(platform::SDLState& sdl) {
   for (std::size_t i = 0; i < pixels.size(); ++i)
     if ((pixels[i] & 0xffffff) != expected[i])
       throw std::runtime_error("wrong filtered pixel at " + std::to_string(i));
+  const auto lights = compiler.compile(vm.evalSource(R"(
+    (group
+      (lighting :ambient "#333"
+        (clear "#fff")
+        (camera :x 20 (point-light :x 60 :y 30 :radius 24 :color "#f80")))
+      (glow :x 110 :y 30 :radius 12 :color "#00f")
+      (rect :x 150 :y 30 :w 2 :h 2 :color "#fff")))"));
+  auto pixel = [&](int x) {
+    SDL_Rect location{x, 30, 1, 1};
+    Uint32 value{};
+    if (SDL_RenderReadPixels(sdl.renderer, &location, SDL_PIXELFORMAT_ARGB8888, &value, 4) < 0)
+      throw std::runtime_error(SDL_GetError());
+    return value & 0xffffff;
+  };
+  auto verify = [&] {
+    platform::renderCommands(sdl, vm.interner(), lights);
+    if (pixel(40) <= 0x503333 || pixel(80) != 0x333333 || pixel(110) <= 0x333355 ||
+        pixel(150) != 0xffffff) throw std::runtime_error("lighting scope or falloff failed");
+  };
+  verify();
+  if (!sdl.lighting.fallback) throw std::runtime_error("software renderer should use halos");
+  // Exercise the same target pass on the dummy driver, including cache reuse.
+  sdl.lighting.fallback = false;
+  verify();
+  verify();
+  if (!sdl.lighting.map || sdl.lighting.fallback || sdl.lighting.lights.size() != 1)
+    throw std::runtime_error("lightmap was not populated");
+  const auto off = compiler.compile(vm.evalSource(R"(
+    (lighting :ambient "#333" (clear "#fff")
+      (point-light :x 40 :y 30 :radius 24 :intensity 0)))"));
+  platform::renderCommands(sdl, vm.interner(), off);
+  if (pixel(40) != 0x333333) throw std::runtime_error("stale light after switch-off");
   platform::clearLoadedAssets(sdl);
 }
 

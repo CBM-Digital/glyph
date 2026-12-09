@@ -502,6 +502,11 @@ public:
     for (const auto& command : commands) {
       const Transform current = stack.back();
       switch (command.type) {
+      case glyph::render::DrawCommandType::BeginLighting:
+      case glyph::render::DrawCommandType::EndLighting:
+      case glyph::render::DrawCommandType::Glow:
+      case glyph::render::DrawCommandType::PointLight:
+        throw std::runtime_error("Lighting scenes require the SDL platform pixel tests");
       case glyph::render::DrawCommandType::Clear:
         setColor(renderer_, command.color.empty() ? "#000" : command.color);
         SDL_RenderClear(renderer_);

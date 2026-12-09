@@ -1032,6 +1032,15 @@ void registerCoreNatives(VM& vm) {
   define(vm, "text", [](VM& vm, const std::vector<Value>& args) {
     return nativeRenderOptionsOnly(vm, args, ":text");
   }, 0, -1);
+  define(vm, "lighting", [](VM& vm, const std::vector<Value>& args) {
+    return nativeParentRenderNode(vm, args, ":lighting");
+  }, 0, -1);
+  define(vm, "point-light", [](VM& vm, const std::vector<Value>& args) {
+    return nativeRenderOptionsOnly(vm, args, ":point-light");
+  }, 0, -1);
+  define(vm, "glow", [](VM& vm, const std::vector<Value>& args) {
+    return nativeRenderOptionsOnly(vm, args, ":glow");
+  }, 0, -1);
   define(vm, "camera", [](VM& vm, const std::vector<Value>& args) {
     return nativeParentRenderNode(vm, args, ":camera");
   }, 0, -1);

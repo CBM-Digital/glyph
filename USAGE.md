@@ -327,3 +327,24 @@ Declare a PNG or BMP in the scene's asset manifest. `(color/sample :daylight x y
 `color-filter` accepts one or more children, including a single sprite, a camera or a whole view. It rotates hue (`:hue`, degrees), scales contrast around mid-gray (`:contrast`, 1 by default, 0 for flat gray), adds brightness (`:brightness`, −1 to 1, default 0), then multiplies RGB by `:tint` (`"#rgb"` or `"#rrggbb"`, default white). Filters compose from the innermost child outward and preserve sprite transparency. Siblings outside the filter keep their own colors.
 
 Run `glyph --desktop examples/seasonal-light/game.glyph` to see a 96-column daylight map sampled by quarter-hour and month. The sky, ground and five trees share the sampled tint while the menu label stays white.
+
+### Lamps and glow
+
+Put the world and its clear inside a single lighting group. Draw the HUD afterwards.
+Use a sampled daylight colour as ambient to combine lamps with the seasonal clock.
+
+```clojure
+(defn view [state]
+  (let [power (if (:lamp-on state) 1 0)]
+    (group
+      (lighting :ambient "#384467"
+        (clear "#aec288")
+        (rect :x 0 :y 104 :w 320 :h 12 :color "#dec399")
+        (rect :x 158 :y 80 :w 4 :h 30 :color "#735034")
+        (point-light :x 160 :y 80 :radius 56 :color "#ffcb81" :intensity power))
+      (glow :x 160 :y 80 :radius 12 :color "#ffda8c" :intensity power))))
+```
+
+- `lighting` defaults to ambient `"#555"`. Groups cannot nest. A point light affects the whole group regardless of its position in draw order.
+- `point-light` and `glow` take a centre (`:x`, `:y`), a positive `:radius` in logical units, optional `:color` (white by default) and `:intensity` from 0 to 1 (default 1). Both follow cameras and transforms. Glow draws a soft halo in place and works on its own.
+- The accelerated renderer caches a half-resolution lightmap until the lights, ambient colour or logical viewport change. Software renderers, devices without compatible render targets and groups drawn over earlier artwork use ambient tint and soft halos automatically. Light crosses scenery without casting shadows.

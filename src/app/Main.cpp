@@ -49,6 +49,10 @@ std::string commandName(glyph::render::DrawCommandType type) {
     return "pop-transform";
   case glyph::render::DrawCommandType::PushCamera:
     return "push-camera";
+  case glyph::render::DrawCommandType::BeginLighting: return "lighting";
+  case glyph::render::DrawCommandType::EndLighting: return "end-lighting";
+  case glyph::render::DrawCommandType::PointLight: return "point-light";
+  case glyph::render::DrawCommandType::Glow: return "glow";
   case glyph::render::DrawCommandType::PopCamera:
     return "pop-camera";
   }

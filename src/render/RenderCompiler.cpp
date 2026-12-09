@@ -24,24 +24,52 @@ std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) cons
   return commands;
 }
 
-void RenderCompiler::compileNode(const script::Value& node, std::vector<DrawCommand>& commands) const {
+void RenderCompiler::compileNode(const script::Value& node, std::vector<DrawCommand>& commands, bool inLighting) const {
   if (node.kind == script::ValueKind::Nil) {
     return;
   }
   if (node.kind == script::ValueKind::Vector) {
     for (const auto& child : *node.vector) {
-      compileNode(child, commands);
+      compileNode(child, commands, inLighting);
     }
     return;
   }
   if (node.kind != script::ValueKind::Map) {
     fail("render node must be nil, vector, or map");
   }
-  compileNodeMap(node, commands);
+  compileNodeMap(node, commands, inLighting);
 }
 
-void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawCommand>& commands) const {
+void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawCommand>& commands, bool inLighting) const {
   if (nodeIs(node, ":empty")) {
+    return;
+  }
+  if (nodeIs(node, ":lighting")) {
+    if (inLighting) fail("lighting groups cannot nest");
+    DrawCommand begin;
+    begin.type = DrawCommandType::BeginLighting;
+    begin.color = stringField(node, ":ambient", "#555");
+    begin.filter = ColorFilter::fromOptions(begin.color, 0, 1, 0);
+    commands.push_back(begin);
+    for (const auto& child : childrenField(node)) compileNode(child, commands, true);
+    commands.push_back(DrawCommand{.type = DrawCommandType::EndLighting});
+    return;
+  }
+  if (nodeIs(node, ":point-light") || nodeIs(node, ":glow")) {
+    const bool point = nodeIs(node, ":point-light");
+    if (point && !inLighting) fail("point-light requires lighting");
+    DrawCommand light;
+    light.type = point ? DrawCommandType::PointLight : DrawCommandType::Glow;
+    light.x = numberField(node, ":x");
+    light.y = numberField(node, ":y");
+    light.r = numberField(node, ":radius");
+    light.intensity = numberField(node, ":intensity", 1);
+    light.color = stringField(node, ":color", "#fff");
+    ColorFilter::fromOptions(light.color, 0, 1, 0);
+    if (!std::isfinite(light.x) || !std::isfinite(light.y) || !std::isfinite(light.r) ||
+        light.r <= 0 || !std::isfinite(light.intensity) || light.intensity < 0 || light.intensity > 1)
+      fail("lights require finite coordinates, positive radius and intensity in [0,1]");
+    if (light.intensity > 0) commands.push_back(light);
     return;
   }
   if (nodeIs(node, ":color-filter")) {
@@ -49,14 +77,14 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
         numberField(node, ":hue", 0), numberField(node, ":contrast", 1),
         numberField(node, ":brightness", 0));
     const auto first = commands.size();
-    for (const auto& child : childrenField(node)) compileNode(child, commands);
+    for (const auto& child : childrenField(node)) compileNode(child, commands, inLighting);
     for (auto i = first; i < commands.size(); ++i)
       commands[i].filter = filter.after(commands[i].filter);
     return;
   }
   if (nodeIs(node, ":group") || nodeIs(node, ":layer")) {
     for (const auto& child : childrenField(node)) {
-      compileNode(child, commands);
+      compileNode(child, commands, inLighting);
     }
     return;
   }
@@ -87,7 +115,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
   if (nodeIs(node, ":camera")) {
     commands.push_back(compileCamera(node));
     for (const auto& child : childrenField(node)) {
-      compileNode(child, commands);
+      compileNode(child, commands, inLighting);
     }
     commands.push_back(DrawCommand{.type = DrawCommandType::PopCamera});
     return;
@@ -95,7 +123,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
   if (nodeIs(node, ":transform")) {
     commands.push_back(compileTransform(node));
     for (const auto& child : childrenField(node)) {
-      compileNode(child, commands);
+      compileNode(child, commands, inLighting);
     }
     commands.push_back(DrawCommand{.type = DrawCommandType::PopTransform});
     return;
