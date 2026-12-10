@@ -15,9 +15,10 @@ jobs:
       - name: Install Android toolchain
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;34.0.0' 'ndk;27.0.12077973' 'cmake;3.31.6'
+          mapfile -t packages < <(python3 tools/build_android.py --sdk-packages)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}"
       - name: Build and verify arm64 debug APK
         run: |
+          python3 tools/build_android.py --check
           python3 tools/package_android.py examples/moving-rect build/rect.apk \
             --identifier org.example.movingrect --title "Moving Rect" --notices build/rect-notices
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify build/rect.apk

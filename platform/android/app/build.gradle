@@ -100,6 +100,8 @@ android {
   namespace 'com.glyph.runtime'
   buildFeatures { buildConfig = true }
   compileSdk glyphCompileSdk
+  ndkVersion glyphProperty('glyph.ndkVersion', '27.0.12077973')
+  buildToolsVersion glyphProperty('glyph.buildToolsVersion', '34.0.0')
 
   defaultConfig {
     applicationId glyphProperty('glyph.applicationId', 'com.glyph.runtime')

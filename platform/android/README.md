@@ -5,7 +5,7 @@ This Gradle project builds the SDL host as `libglyph.so` and packages
 
 ## Pinned build from the repository root
 
-Install Python 3.12+, curl, JDK 17+ and Android SDK platform 35, NDK 27.0.12077973 and CMake 3.31.6. Set `ANDROID_HOME` and `JAVA_HOME` if the SDK and Android Studio JDK are outside their default macOS locations.
+Install Python 3.12+, curl, JDK 17+ and Android SDK platform 35, build-tools 34.0.0, NDK 27.0.12077973 and CMake 3.31.6. Set `ANDROID_HOME` and `JAVA_HOME` if the SDK and Android Studio JDK are outside their default macOS locations.
 
 ```sh
 python3 tools/build_android.py -- :app:assembleDebug -Pglyph.abiFilters=arm64-v8a
@@ -15,7 +15,7 @@ This command downloads and verifies Gradle 8.10.2 and four SDL source archives. 
 
 ## Verified debug APK
 
-For a staged game, use a separate notices directory and output file. The exporter checks every packaged asset and notice against the staged bytes and verifies the ELF architecture of the player and its libraries before replacing the output.
+For a staged game, use a separate notices directory and output file. The exporter checks every packaged asset and notice against the staged bytes and verifies the ELF architecture of the player and its libraries and runs apksigner before replacing the output. Run `python3 tools/build_android.py --check` to diagnose the JDK and SDK without downloading or building. Use `--sdk-packages` to list the exact sdkmanager inputs.
 
 ```sh
 python3 tools/package_android.py examples/moving-rect build/rect.apk \

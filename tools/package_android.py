@@ -9,7 +9,7 @@ import sys
 import tempfile
 from zipfile import ZipFile
 
-from build_android import PROJECT
+from build_android import PROJECT, export_tools
 
 LIBRARIES = ("glyph", "glyph_script", "c++_shared", "SDL2", "SDL2_image", "SDL2_ttf", "SDL2_mixer")
 MACHINES = {"arm64-v8a": 183, "x86_64": 62}
@@ -73,6 +73,7 @@ def export(
         or any(output.resolve().is_relative_to(root) for root in (bundle, notices))
     ):
         raise ValueError("Choose an .apk destination outside the staged assets")
+    env, signer = export_tools()
     props = dict(
         bundle=bundle,
         notices=notices,
@@ -106,6 +107,7 @@ def export(
         staged = Path(tmp) / "game.apk"
         shutil.copyfile(PROJECT / "app/build/outputs/apk/debug/app-debug.apk", staged)
         verify(staged, bundle, notices, asset_root, abi)
+        subprocess.run([signer, "verify", staged], env=env, check=True)
         os.replace(staged, output)
     print(output)
 
@@ -126,4 +128,9 @@ if __name__ == "__main__":
     parser.add_argument("--back-pauses", action="store_true")
     parser.add_argument("--abi", choices=MACHINES, default="arm64-v8a")
     parser.add_argument("--media", type=Path)
-    export(**vars(parser.parse_args()))
+    try:
+        export(**vars(parser.parse_args()))
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    except subprocess.CalledProcessError as exc:
+        parser.exit(exc.returncode, f"Android export failed at {exc.cmd[0]}\n")

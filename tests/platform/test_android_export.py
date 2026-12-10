@@ -4,13 +4,52 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import subprocess
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from package_android import LIBRARIES, verify
+from package_android import LIBRARIES, verify, export
 
 
 class AndroidExport(unittest.TestCase):
+    def test_bad_signature_preserves_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            built = root / "app/build/outputs/apk/debug/app-debug.apk"
+            built.parent.mkdir(parents=True)
+            built.write_bytes(b"unsigned")
+            output = root / "previous.apk"
+            output.write_bytes(b"previous")
+            with (
+                patch("package_android.PROJECT", root),
+                patch("package_android.export_tools", return_value=({}, "apksigner")),
+                patch("package_android.verify"),
+                patch(
+                    "package_android.subprocess.run",
+                    side_effect=[None, subprocess.CalledProcessError(1, ["apksigner"])],
+                ) as run,
+                self.assertRaises(subprocess.CalledProcessError),
+            ):
+                export(
+                    root / "bundle",
+                    output,
+                    notices=root / "notices",
+                    identifier="org.example.game",
+                    title="Game",
+                    version="1",
+                    build=1,
+                    icon=None,
+                    asset_root="game",
+                    entry="game.glyph",
+                    orientation="fullSensor",
+                    back_pauses=False,
+                    abi="arm64-v8a",
+                    media=None,
+                )
+            self.assertEqual(run.call_args.args[0][:2], ["apksigner", "verify"])
+            self.assertEqual(output.read_bytes(), b"previous")
+
     def test_payload_and_abi(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
