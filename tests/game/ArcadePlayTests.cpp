@@ -100,12 +100,27 @@ void testSchemaRecovery(const std::filesystem::path& root) {
   require(!std::filesystem::exists(backup + ".recovery.1"), "repeat recovery reuses preserved bytes");
   std::ofstream(path) << "{:version 1 :data {:farm {:schema 0}}}";
   std::ofstream(backup) << good;
-  profile::ProfileStore restored(path, ":farm", 2);
-  require(restored.status() == profile::Status::Recovered && read(path) == good,
-          "invalid nested schema restores from the validated backup");
-  require(read(path.string() + ".recovery") == good &&
-          read(path.string() + ".recovery.1").find(":schema 0") != std::string::npos,
-          "different damage preserves both originals");
+  {
+    profile::ProfileStore restored(path, ":farm", 2);
+    require(restored.status() == profile::Status::Recovered && read(path) == good,
+            "invalid nested schema restores from the validated backup");
+    require(read(path.string() + ".recovery") == good &&
+            read(path.string() + ".recovery.1").find(":schema 0") != std::string::npos,
+            "different damage preserves both originals");
+    bool busy = false;
+    try {
+      profile::ProfileStore second(path, ":farm", 2);
+    } catch (const std::runtime_error& error) {
+      busy = std::string(error.what()) == "Profile already open for writing";
+    }
+    require(busy && read(path) == good, "another writer cannot open the restored profile");
+  }
+  const auto denied = root / "denied";
+  std::filesystem::create_directory(denied.string() + ".lock");
+  profile::ProfileStore unavailable(denied, ":farm", 2);
+  require(unavailable.status() == profile::Status::Unavailable &&
+          !unavailable.set(":farm", Value::nil(), names) && !std::filesystem::exists(denied),
+          "failure to lock cannot create an unprotected save");
   std::ofstream(path) << "bad";
   std::ofstream(backup) << "broken";
   profile::ProfileStore blocked(path, ":farm", 2);

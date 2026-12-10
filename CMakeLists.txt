@@ -111,6 +111,7 @@ if(EMSCRIPTEN)
 endif()
 
 if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
+  target_compile_definitions(glyph_script PRIVATE GLYPH_DESKTOP_PROFILE_LOCK=1)
   add_executable(glyph src/app/Main.cpp)
   target_link_libraries(glyph PRIVATE glyph_script)
 

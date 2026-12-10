@@ -11,6 +11,11 @@
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
+#elif defined(GLYPH_DESKTOP_PROFILE_LOCK)
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 #endif
 
 namespace glyph::profile {
@@ -176,11 +181,46 @@ ProfileStore::ProfileStore(std::filesystem::path path, std::function<void()> onW
   entries_ = std::move(record.entries);
 }
 
+#ifdef GLYPH_DESKTOP_PROFILE_LOCK
+// Keep the sidecar inode stable across atomic replacements and process exits.
+struct ProfileStore::WriterLock {
+#ifdef _WIN32
+  HANDLE handle = INVALID_HANDLE_VALUE;
+  ~WriterLock() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
+#else
+  int fd = -1;
+  ~WriterLock() { if (fd >= 0) close(fd); }
+#endif
+  bool acquire(fs::path path) {
+    std::error_code ec;
+    if (!path.parent_path().empty()) fs::create_directories(path.parent_path(), ec);
+    if (ec) return false;
+    path += ".lock";
+#ifdef _WIN32
+    handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                         OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle != INVALID_HANDLE_VALUE) return true;
+    if (GetLastError() != ERROR_SHARING_VIOLATION) return false;
+#else
+    fd = open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    if (flock(fd, LOCK_EX | LOCK_NB) == 0) return true;
+    if (errno != EWOULDBLOCK) return false;
+#endif
+    throw std::runtime_error("Profile already open for writing");
+  }
+};
+#endif
+
 ProfileStore::ProfileStore(fs::path path, const std::string& gameKey, int schema)
     : history_(History::KeepPrevious), path_(std::move(path)) {
   writable_ = false;
   status_ = Status::Unavailable;
   if (path_.empty()) return;
+#ifdef GLYPH_DESKTOP_PROFILE_LOCK
+  writer_ = std::make_shared<WriterLock>();
+  if (!writer_->acquire(path_)) return;
+#endif
   const fs::path backup = path_.string() + ".bak";
   auto primary = inspect(path_, gameKey, schema);
   auto copy = inspect(backup, gameKey, schema);

@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 
 namespace glyph::profile {
@@ -13,6 +14,8 @@ enum class Status { Ready, Recovered, Damaged, Future, Unavailable };
 enum class History { LatestOnly, KeepPrevious };
 class ProfileStore {
 public:
+  ProfileStore(const ProfileStore&) = delete;
+  ProfileStore& operator=(const ProfileStore&) = delete;
   explicit ProfileStore(std::filesystem::path path = {}, std::function<void()> onWrite = {},
                         History history = History::LatestOnly);
   ProfileStore(std::filesystem::path path, const std::string& gameKey, int schema);
@@ -22,6 +25,8 @@ public:
   bool complete(const script::Value& result, StringInterner&);
   const std::string& error() const { return error_; }
 private:
+  struct WriterLock;
+  std::shared_ptr<WriterLock> writer_;
   Status status_ = Status::Ready;
   bool flush(const std::map<std::string, std::string>& next);
   History history_;
