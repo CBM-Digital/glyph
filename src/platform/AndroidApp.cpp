@@ -145,21 +145,22 @@ private:
   std::string root_;
 };
 
-int runGlyphAndroid() {
+int runGlyphAndroid(const char* root, const char* entry) {
   SDL_SetMainReady();
 
   glyph::platform::SDLAppOptions options;
   options.fullscreen = true;
 
-  auto assets = std::make_shared<SDLAndroidAssetSource>("examples/arcade");
-  return glyph::platform::runSDLApp(std::move(assets), "index.glyph", -1, options);
+  auto assets = std::make_shared<SDLAndroidAssetSource>(root);
+  return glyph::platform::runSDLApp(std::move(assets), entry, -1, options);
 }
 
 } // namespace
 
-extern "C" int SDL_main(int, char**) {
+extern "C" int SDL_main(int argc, char** argv) {
   try {
-    return runGlyphAndroid();
+    if (argc != 3) throw std::runtime_error("Expected Android asset root and game entry");
+    return runGlyphAndroid(argv[1], argv[2]);
   } catch (const glyph::script::ScriptError& error) {
     std::cerr << error.what() << '\n';
   } catch (const std::exception& error) {

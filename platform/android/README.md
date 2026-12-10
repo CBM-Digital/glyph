@@ -40,3 +40,26 @@ Useful overrides:
 ./gradlew :app:assembleDebug -Pglyph.abiFilters=arm64-v8a
 ./gradlew :app:assembleDebug -Pglyph.compileSdk=35 -Pglyph.targetSdk=35
 ```
+
+## Export another game
+
+From `platform/android`, pass a directory containing only the files to ship. Relative paths resolve from this Gradle project. The entry is relative to that directory.
+
+```sh
+./gradlew :app:assembleDebug -Pglyph.bundle=../../examples/moving-rect \
+  -Pglyph.applicationId=org.example.movingrect -Pglyph.title="Moving Rect" \
+  -Pglyph.entry=game.glyph -Pglyph.versionCode=1 -Pglyph.versionName=1.0
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Keep the application ID and signing key stable to upgrade existing saves. The activity remains `com.glyph.runtime.GlyphActivity`. With no bundle, the project builds the arcade as before.
+
+| Property | Effect |
+| --- | --- |
+| `glyph.assetRoot` | APK asset folder for a custom bundle, default `game` |
+| `glyph.icon` | PNG launcher icon file |
+| `glyph.notices` | Directory copied into `assets/Notices` |
+| `glyph.orientation` | Android screen orientation, default `fullSensor` |
+| `glyph.backPauses=true` | Route system Back through Escape for games with pause controls |
+| `glyph.mediaPreset=wav-vorbis` | Build shared SDL libraries with vendored FreeType, WAV and stb Vorbis |
+
+The asset sync removes files from the prior bundle when switching games. Keep the staged bundle outside the project's generated assets directory.

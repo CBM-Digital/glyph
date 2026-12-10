@@ -5,7 +5,9 @@
       android:allowBackup="false"
       android:extractNativeLibs="true"
       android:hasFragileUserData="false"
-      android:label="@string/app_name"
+      android:label="${glyphLabel}"
+      android:icon="${glyphIcon}"
+      android:enableOnBackInvokedCallback="${glyphPredictiveBack}"
       android:theme="@style/GlyphTheme">
     <activity
         android:name=".GlyphActivity"
@@ -13,7 +15,7 @@
         android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
         android:exported="true"
         android:launchMode="singleTask"
-        android:screenOrientation="fullSensor">
+        android:screenOrientation="${glyphOrientation}">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />

@@ -61,25 +61,61 @@ if (!sdl2JavaDir.exists()) {
       "SDLActivity Java sources not found under ${sdl2JavaDir}. Use an SDL2 Android source checkout.")
 }
 
-def generatedGlyphAssets = layout.buildDirectory.dir('generated/glyphAssets')
+def bundlePath = glyphProperty('glyph.bundle')
+def bundleRoot = rootProject.file(bundlePath ?: '../../examples/arcade')
+def assetRoot = bundlePath ? glyphProperty('glyph.assetRoot', 'game') : 'examples/arcade'
+if (bundlePath && (!(assetRoot ==~ /[A-Za-z0-9_-]+/) || assetRoot == 'Notices')) {
+  throw new GradleException("Expected a single asset directory name for glyph.assetRoot: ${assetRoot}")
+}
+def entry = glyphProperty('glyph.entry', bundlePath ? 'game.glyph' : 'index.glyph')
+def notices = glyphProperty('glyph.notices')
+def icon = glyphProperty('glyph.icon')
+def backPauses = glyphProperty('glyph.backPauses', 'false').toBoolean()
+if (!(entry ==~ /[A-Za-z0-9_.\/-]+\.glyph/) || entry.startsWith('/') ||
+    entry.split('/').contains('..') || !new File(bundleRoot, entry).isFile()) {
+  throw new GradleException("Expected a relative Glyph entry inside ${bundleRoot}: ${entry}")
+}
+if (icon && !rootProject.file(icon).isFile()) throw new GradleException("Missing glyph.icon: ${icon}")
+if (notices && !rootProject.file(notices).isDirectory()) throw new GradleException("Missing glyph.notices: ${notices}")
 
-tasks.register('syncGlyphArcadeAssets', Sync) {
-  from(rootProject.file('../../examples/arcade')) {
-    exclude '.DS_Store'
+def generatedGlyphAssets = layout.buildDirectory.dir('generated/glyphAssets')
+def generatedGlyphRes = layout.buildDirectory.dir('generated/glyphRes')
+def syncGame = tasks.register('syncGlyphAssets', Sync) {
+  into(generatedGlyphAssets)
+  from(bundleRoot) {
+    into(assetRoot)
+    exclude '**/.DS_Store'
   }
-  into(generatedGlyphAssets.map { it.dir('examples/arcade') })
+  if (notices) from(rootProject.file(notices)) { into 'Notices' }
+}
+def syncIcon = tasks.register('syncGlyphIcon', Sync) {
+  into(generatedGlyphRes)
+  if (icon) from(rootProject.file(icon)) {
+    into 'drawable-nodpi'
+    rename { 'glyph_icon.png' }
+  }
 }
 
 android {
   namespace 'com.glyph.runtime'
+  buildFeatures { buildConfig = true }
   compileSdk glyphCompileSdk
 
   defaultConfig {
-    applicationId 'com.glyph.runtime'
+    applicationId glyphProperty('glyph.applicationId', 'com.glyph.runtime')
+    manifestPlaceholders = [
+        glyphLabel: glyphProperty('glyph.title', 'Glyph'),
+        glyphIcon: icon ? '@drawable/glyph_icon' : '@android:drawable/sym_def_app_icon',
+        glyphOrientation: glyphProperty('glyph.orientation', 'fullSensor'),
+        glyphPredictiveBack: (!backPauses).toString()
+    ]
+    buildConfigField 'String', 'GLYPH_ROOT', groovy.json.JsonOutput.toJson(assetRoot)
+    buildConfigField 'String', 'GLYPH_ENTRY', groovy.json.JsonOutput.toJson(entry)
+    buildConfigField 'boolean', 'GLYPH_BACK_PAUSES', backPauses.toString()
     minSdk glyphMinSdk
     targetSdk glyphTargetSdk
-    versionCode 1
-    versionName '0.1.0'
+    versionCode glyphProperty('glyph.versionCode', '1').toInteger()
+    versionName glyphProperty('glyph.versionName', '0.1.0')
 
     ndk {
       abiFilters.addAll(glyphAbiFilters)
@@ -93,6 +129,14 @@ android {
             "-DGLYPH_ANDROID_SDL2_MIXER_ROOT=${glyphSdl2MixerRoot}",
             "-DGLYPH_REQUIRE_MEDIA=${glyphProperty('glyph.requireMedia', 'ON')}",
             '-DANDROID_STL=c++_shared'
+        if (glyphProperty('glyph.mediaPreset') == 'wav-vorbis') {
+          arguments '-DBUILD_SHARED_LIBS=ON', '-DSDL2TTF_VENDORED=ON',
+              '-DSDL2TTF_HARFBUZZ=OFF', '-DSDL2TTF_SAMPLES=OFF',
+              '-DSDL2MIXER_VORBIS=STB', '-DSDL2MIXER_WAVE=ON'
+          ['SAMPLES','CMD','FLAC','GME','MOD','MP3','MIDI','OPUS','WAVPACK'].each { feature ->
+            arguments "-DSDL2MIXER_${feature}=OFF"
+          }
+        }
         cppFlags '-std=c++20 -fexceptions -frtti'
         targets 'glyph'
       }
@@ -102,7 +146,8 @@ android {
   sourceSets {
     main {
       java.srcDirs += sdl2JavaDir
-      assets.srcDirs += generatedGlyphAssets.get().asFile
+      assets.srcDirs = [generatedGlyphAssets.get().asFile]
+      res.srcDirs += generatedGlyphRes.get().asFile
       jniLibs.srcDirs += sdlJniLibDirs
     }
   }
@@ -123,8 +168,4 @@ android {
   }
 }
 
-tasks.configureEach { task ->
-  if (task.name.startsWith('merge') && task.name.endsWith('Assets')) {
-    task.dependsOn(tasks.named('syncGlyphArcadeAssets'))
-  }
-}
+tasks.named('preBuild') { dependsOn syncGame, syncIcon }
