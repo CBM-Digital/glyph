@@ -32,6 +32,52 @@ void testInput(){
  h.input().setActionDown(tap,true);h.setPaused(true);h.setPaused(false);tick(h);
  require(number(h.state(),h.vm(),":n")==3,"pause clears stale transitions");
 }
+void testProfileTransactions(const std::filesystem::path& root) {
+  const auto path = root / "purchases.glyphdata";
+  const auto temp = path.string() + ".tmp";
+  const auto backupTemp = path.string() + ".bak.tmp";
+  const auto previous = path.string() + ".previous";
+  auto bytes = [](const std::filesystem::path& file) {
+    std::ifstream input(file, std::ios::binary);
+    require(input.good(), "expected profile file");
+    std::ostringstream data;
+    data << input.rdbuf();
+    return data.str();
+  };
+  // Deliberately noncanonical formatting distinguishes a byte copy from re-encoding.
+  const std::string original = "{:version 1  :data {:balance 9}}\n";
+  { std::ofstream(path, std::ios::binary) << original; }
+  StringInterner names;
+  auto balance = [&](const profile::ProfileStore& store) {
+    return store.get(":balance", Value::numberValue(-1), names).number;
+  };
+  int writes = 0;
+  {
+    profile::ProfileStore store(path, [&] { ++writes; }, profile::History::KeepPrevious);
+    std::filesystem::create_directory(temp);
+    require(!store.set(":balance", Value::numberValue(6), names), "blocked primary write fails");
+    require(balance(store) == 9 && bytes(path) == original && writes == 0,
+            "failed purchase leaves memory and disk unchanged without notification");
+    std::filesystem::remove(temp);
+    require(store.set(":balance", Value::numberValue(6), names), "identical purchase can retry");
+    require(balance(store) == 6 && writes == 1 && bytes(previous) == original,
+            "retry commits once and preserves the exact prior file");
+    const auto committed = bytes(path);
+    require(committed != original, "retry changes the primary file");
+
+    std::filesystem::create_directory(backupTemp);
+    require(store.set(":balance", Value::numberValue(4), names), "backup failure allows primary commit");
+    require(balance(store) == 4 && writes == 2 && bytes(previous) == committed,
+            "primary commit notifies once and advances history despite backup failure");
+    std::filesystem::remove(backupTemp);
+  }
+  profile::ProfileStore restarted(path, {}, profile::History::KeepPrevious);
+  require(!restarted.set(":oversized", Value::stringValue(std::string(1024 * 1024, 'x')), names),
+          "history store reports oversized transactions as rejected");
+  require(restarted.get(":oversized", Value::nil(), names).kind == script::ValueKind::Nil,
+          "failed insertion leaves no entry");
+  require(balance(restarted) == 4, "restart retains the purchase despite a stale backup");
+}
 void testProfile(){
  auto root=std::filesystem::temp_directory_path()/"glyph-expedition-profile-tests";
  std::filesystem::create_directories(root);auto path=root/"profile.glyphdata";
@@ -49,6 +95,7 @@ void testProfile(){
  profile::ProfileStore records;records.complete(vm.evalSource("{:game :comet :score 500 :medals 2}"),vm.interner());
  records.complete(vm.evalSource("{:game :comet :score 100 :medals 1}"),vm.interner());
  require(number(records.get(":comet-record",Value::nil(),vm.interner()),vm,":score")==500,"lower scores do not replace best");
+ testProfileTransactions(root);
  std::filesystem::remove_all(root);
 }
 void testRandom(){

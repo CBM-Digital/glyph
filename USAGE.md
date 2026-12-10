@@ -253,6 +253,12 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
   build/glyph --desktop examples/arcade/index.glyph --frames 3
 ```
 
+## Profile transactions
+
+`(profile/set :key data)` returns false on a failed primary write. The prior value stays visible to `profile/get` and an identical retry attempts the write again. Once the primary is atomically replaced, a backup failure leaves the transaction committed and sets a diagnostic on the store. A later write refreshes `.bak`. This contract covers the local filesystem. Browser hosts still need to persist their virtual files to IndexedDB.
+
+Native hosts can pass `profile::History::KeepPrevious` as the third `ProfileStore` argument to keep the prior verified bytes in `.previous` and receive false on serialization errors. A profile holds up to 4 MiB, with up to 1 MiB per encoded value.
+
 ## Browser player
 
 With Bash, Git, Python 3, CMake and Ninja installed, run the following from the Glyph checkout. The first build downloads a pinned emsdk into the ignored build directory if Emscripten 4.0.23 is not active. Activation stays local to the script. The first build also needs network access for Emscripten ports.

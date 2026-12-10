@@ -95,8 +95,8 @@ script::Value decode(const std::string& text, StringInterner& names) {
   if (program.size()!=1) throw script::RuntimeError("profile must contain one data value");
   return literal(program.front());
 }
-ProfileStore::ProfileStore(std::filesystem::path path, std::function<void()> onWrite)
-    : path_(std::move(path)), onWrite_(std::move(onWrite)) {
+ProfileStore::ProfileStore(std::filesystem::path path, std::function<void()> onWrite, History history)
+    : history_(history), path_(std::move(path)), onWrite_(std::move(onWrite)) {
   if (path_.empty()) return;
   if (!std::filesystem::exists(path_) && !std::filesystem::exists(path_.string()+".bak")) return;
   if (!load(path_)) {
@@ -121,6 +121,7 @@ bool ProfileStore::load(const std::filesystem::path& path) {
     if (data==root.map->end() || data->second.kind!=script::ValueKind::Map) return false;
     std::map<std::string,std::string> next;
     for(const auto& [key,value] : *data->second.map) next[std::string(names.resolve(key))]=encode(value,names);
+    verified_ = path;
     entries_=std::move(next); return true;
   } catch(const std::exception&) { return false; }
 }
@@ -130,34 +131,62 @@ script::Value ProfileStore::get(const std::string& key, const script::Value& fal
 }
 bool ProfileStore::set(const std::string& key,const script::Value& value,const StringInterner& names) {
   if (key.empty() || key.front()!=':' || key.size()>128) throw script::RuntimeError("profile key must be a keyword");
-  const auto data=encode(value,names);
-  if (data.size()>1024*1024) throw script::RuntimeError("profile value exceeds size limit");
-  if (entries_[key]==data) return writable_;
-  entries_[key]=data;
-  return flush();
-}
-bool ProfileStore::flush() {
   if (!writable_) return false;
-  if (path_.empty()) return true;
+  std::string data;
   try {
-    if (!path_.parent_path().empty()) std::filesystem::create_directories(path_.parent_path());
+    data = encode(value, names);
+    if (data.size() > 1024 * 1024) throw script::RuntimeError("profile value exceeds size limit");
+  } catch (const script::RuntimeError& error) {
+    if (history_ != History::KeepPrevious) throw;
+    error_ = error.what();
+    return false;
+  }
+  const auto current = entries_.find(key);
+  if (current != entries_.end() && current->second == data) return true;
+  auto next = entries_;
+  next[key] = std::move(data);
+  if (!path_.empty() && !flush(next)) return false;
+  entries_.swap(next);
+  if (!path_.empty() && onWrite_) {
+    try { onWrite_(); }
+    catch (const std::exception&) { error_ = "Progress committed but notification failed"; }
+  }
+  return true;
+}
+
+bool ProfileStore::flush(const std::map<std::string, std::string>& next) {
+  namespace fs = std::filesystem;
+  const fs::path staged = path_.string() + ".previous.tmp";
+  const bool retain = history_ == History::KeepPrevious && !verified_.empty();
+  bool committed = false;
+  try {
+    if (!path_.parent_path().empty()) fs::create_directories(path_.parent_path());
     std::ostringstream contents;
     contents << "{:version 1 :data {";
-    for(const auto& [key,value] : entries_) contents << key << ' ' << value << '\n';
+    for (const auto& [key, value] : next) contents << key << ' ' << value << '\n';
     contents << "}}\n";
-    const auto write=[&](const std::filesystem::path& target){
-      std::ofstream stream(target,std::ios::binary|std::ios::trunc);
-      stream << contents.str(); stream.flush();
-      return stream.good();
+    const auto bytes = contents.str();
+    if (bytes.size() > 4 * 1024 * 1024) throw std::runtime_error("profile exceeds size limit");
+    const auto publish = [&](const fs::path& target) {
+      const fs::path temp = target.string() + ".tmp";
+      std::ofstream stream(temp, std::ios::binary | std::ios::trunc);
+      stream << bytes;
+      stream.close();
+      return stream.good() && replaceFile(temp, target);
     };
-    const auto temp=path_.string()+".tmp";
-    if (!write(temp) || !replaceFile(temp,path_)) throw std::runtime_error("atomic replacement failed");
-    const auto backup=path_.string()+".bak";
-    if (!write(backup+".tmp") || !replaceFile(backup+".tmp",backup)) throw std::runtime_error("backup failed");
-    error_.clear();
-    if (onWrite_) onWrite_();
-    return true;
-  } catch(const std::exception&) { error_="Progress could not be saved"; return false; }
+    if (retain) fs::copy_file(verified_, staged, fs::copy_options::overwrite_existing);
+    if (!publish(path_)) throw std::runtime_error("atomic replacement failed");
+    // The primary rename commits the transaction. A secondary failure must
+    // never tell a caller to repeat an already committed debit.
+    committed = true;
+    verified_ = path_;
+    const bool savedPrevious = !retain || replaceFile(staged, path_.string() + ".previous");
+    const bool savedBackup = publish(path_.string() + ".bak");
+    error_ = savedBackup && savedPrevious ? "" : "Progress saved but recovery copy failed";
+  } catch (const std::exception&) {
+    error_ = committed ? "Progress saved but recovery copy failed" : "Progress could not be saved";
+  }
+  return committed;
 }
 bool ProfileStore::complete(const script::Value& result,StringInterner& names) {
   using namespace script;
