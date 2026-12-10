@@ -3,7 +3,17 @@
 This Gradle project builds the SDL host as `libglyph.so` and packages
 `examples/arcade` into the APK assets as `examples/arcade`.
 
-## Prerequisites
+## Pinned build from the repository root
+
+Install Python 3.12+, curl, JDK 17+ and Android SDK platform 35, NDK 27.0.12077973 and CMake 3.31.6. Set `ANDROID_HOME` and `JAVA_HOME` if the SDK and Android Studio JDK are outside their default macOS locations.
+
+```sh
+python3 tools/build_android.py -- :app:assembleDebug -Pglyph.abiFilters=arm64-v8a
+```
+
+This command downloads and verifies Gradle 8.10.2 and four SDL source archives. It uses WAV and Vorbis audio. Paths in Gradle arguments resolve from `platform/android`. To prefetch just the archives and source trees, run `python3 tools/mobile_deps.py --android`. Add `--offline` to check the cache without downloading. Gradle also needs its Maven dependencies on the first build. Use `--sdl-notices DIRECTORY` before `--` to stage the SDL2 and SDL2_image licenses.
+
+## Manual Gradle setup
 
 - Android Studio with SDK, NDK, CMake, and a device or emulator.
 - SDL2 Android source checkout or Android distribution.

@@ -104,9 +104,8 @@ if __name__ == "__main__":
     parser.add_argument("--build", default="1")
     parser.add_argument("--icon", type=Path)
     parser.add_argument("--archive", type=Path)
-    components = ("sdl2", "sdl2_image", "sdl2_ttf", "sdl2_mixer")
-    for component in components:
-        parser.add_argument("--" + component, type=Path, required=True)
+    from mobile_deps import add_source_options, export_sources
+    add_source_options(parser)
     args = vars(parser.parse_args())
-    sources = {key.upper(): args.pop(key) for key in components}
+    sources = export_sources(args)
     export(**args, sources=sources)
