@@ -119,7 +119,32 @@ def smoke(engine, directory, url):
         key(page, "x")
         page.wait_for_function("""() => player.FS.analyzePath('/saves/arcade/profile.glyphdata').exists &&
             player.FS.readFile('/saves/arcade/profile.glyphdata', {encoding:'utf8'}).includes(':muted true') &&
-            !pendingSave""")
+            !profiles.pending""")
+        assert page.evaluate("async () => (await profiles.transaction()).revision") > 0
+        contender = context.new_page()
+        contender.goto(url)
+        wait_for_game(contender, ARCADE)
+        expect(contender.locator("#storage")).to_be_visible()
+        assert contender.evaluate("profiles.status") == "locked"
+        contender.close()
+        # Simulate storage failure after issuing the write, before commit.
+        assert page.evaluate("""async () => {
+            const before = await profiles.transaction();
+            const put = IDBObjectStore.prototype.put;
+            IDBObjectStore.prototype.put = function (...args) {
+                const request = put.apply(this, args);
+                this.transaction.abort();
+                return request;
+            };
+            try {
+                await profiles.save();
+                const after = await profiles.transaction();
+                return profiles.status === "locked" &&
+                    JSON.stringify(before) === JSON.stringify(after);
+            } finally {
+                IDBObjectStore.prototype.put = put;
+            }
+        }""")
         page.reload()
         wait_for_game(page, ARCADE)
         assert ":muted true" in page.evaluate("player.FS.readFile('/saves/arcade/profile.glyphdata', {encoding:'utf8'})")

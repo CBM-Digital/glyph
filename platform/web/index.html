@@ -31,51 +31,24 @@ const replay = document.querySelector("#replay");
 const storageWarning = document.querySelector("#storage");
 let player;
 let active = false;
-let persistent = false;
-let pendingSave;
-let dirty = false;
+let profiles;
 
 function reportError(message) {
   statusLine.textContent = message;
   statusLine.hidden = false;
 }
 
-function sync(restore) {
-  return new Promise((resolve, reject) =>
-    player.FS.syncfs(restore, error => error ? reject(error) : resolve()));
-}
-
 function saveProgress() {
-  if (!persistent) return;
-  dirty = true;
-  if (pendingSave) return;
-  pendingSave = (async () => {
-    try {
-      do {
-        dirty = false;
-        await sync(false);
-      } while (dirty);
-    } catch {
-      persistent = false;
-      storageWarning.hidden = false;
-    } finally {
-      pendingSave = undefined;
-    }
-  })();
+  profiles.save();
 }
 
 async function restore(id) {
-  const directory = "/saves/" + id;
-  player.FS.mkdirTree(directory);
-  try {
-    player.FS.mount(player.IDBFS, {}, directory);
-    await sync(true);
-    persistent = true;
-    return directory + "/profile.glyphdata";
-  } catch {
-    storageWarning.hidden = false;
-    return ""; // ProfileStore keeps the session in memory.
-  }
+  profiles = player.createProfile(id, {
+    onConflict() { storageWarning.hidden = false; }
+  });
+  const path = await profiles.restore();
+  if (!path) storageWarning.hidden = false;
+  return path;
 }
 
 function relativeFile(path) {
@@ -127,7 +100,7 @@ async function start() {
   if (active) player.installLifecycle();
 }
 
-replay.onclick = async () => { await pendingSave; location.reload(); };
+replay.onclick = async () => { await profiles?.pending; location.reload(); };
 start().catch(error => reportError(error.message));
 </script>
 </html>
