@@ -222,6 +222,41 @@ void fitWebSurface(SDLState& sdl, int logicalWidth, int logicalHeight) {
 }
 #endif
 
+int fitWindowScale(int width, int height, int requested, SDL_Rect usable) {
+  // Leave room for window decorations above the content.
+  if (usable.w <= 0 || usable.h <= 0) return std::min(requested, 3);
+  return std::max(1, std::min({requested, usable.w / width, (usable.h - 32) / height}));
+}
+
+SDL_Window* createSceneWindow(const game::GameDefinition& scene, const SDLAppOptions& options) {
+  const int width = static_cast<int>(scene.logicalSize.x);
+  const int height = static_cast<int>(scene.logicalSize.y);
+  if (width <= 0 || height <= 0) throw std::runtime_error("Invalid logical window size");
+  int scale = 1;
+  Uint32 flags = SDL_WINDOW_SHOWN;
+#ifdef __EMSCRIPTEN__
+  SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
+#else
+  flags |= SDL_WINDOW_ALLOW_HIGHDPI;
+#if !defined(__ANDROID__) && !defined(__IPHONEOS__)
+  if (!options.fullscreen && scene.windowScale > 1) {
+    SDL_Rect usable{};
+    if (SDL_GetDisplayUsableBounds(0, &usable) != 0) usable = {};
+    scale = fitWindowScale(width, height, scene.windowScale, usable);
+  }
+#endif
+#endif
+  if (options.resizableWindow) flags |= SDL_WINDOW_RESIZABLE;
+  if (options.fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
+  auto* window = SDL_CreateWindow(scene.title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                  width * scale, height * scale, flags);
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__IPHONEOS__)
+  if (window && options.resizableWindow && scene.windowScale > 1 && !options.fullscreen)
+    SDL_SetWindowMinimumSize(window, width, height);
+#endif
+  return window;
+}
+
 void applySceneWindow(SDLState& sdl, const game::GameHost& host) {
   const int width = static_cast<int>(host.definition().logicalSize.x);
   const int height = static_cast<int>(host.definition().logicalSize.y);
@@ -1548,23 +1583,7 @@ void SDLSession::Impl::initialize() {
 #endif
 
   const auto& initialHost = shell.host();
-  const int width = static_cast<int>(initialHost.definition().logicalSize.x);
-  const int height = static_cast<int>(initialHost.definition().logicalSize.y);
-#ifdef __EMSCRIPTEN__
-  // SDL window dimensions are already in device pixels on the web.
-  Uint32 windowFlags = SDL_WINDOW_SHOWN;
-  SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
-#else
-  Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
-#endif
-  if (options.resizableWindow) {
-    windowFlags |= SDL_WINDOW_RESIZABLE;
-  }
-  if (options.fullscreen) {
-    windowFlags |= SDL_WINDOW_FULLSCREEN;
-  }
-  sdl.window = SDL_CreateWindow(initialHost.definition().title.c_str(), SDL_WINDOWPOS_CENTERED,
-                                SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
+  sdl.window = createSceneWindow(initialHost.definition(), options);
   if (sdl.window) {
 #ifdef __EMSCRIPTEN__
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");

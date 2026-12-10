@@ -4,6 +4,7 @@
 #include "assets/ColorMap.h"
 #include "assets/AssetSource.h"
 
+#include <cmath>
 #include <string>
 
 namespace glyph::game {
@@ -237,6 +238,16 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
   const script::Value size = metadataField(vm, metadata, ":size");
   definition.logicalSize.x = static_cast<float>(vectorNumber(size, 0, ":size"));
   definition.logicalSize.y = static_cast<float>(vectorNumber(size, 1, ":size"));
+
+  const auto scale = metadata.map->find(vm.interner().intern(":window-scale"));
+  if (scale != metadata.map->end()) {
+    const auto& value = scale->second;
+    if (value.kind != script::ValueKind::Number || value.number < 1 || value.number > 16 ||
+        std::floor(value.number) != value.number) {
+      fail("game :window-scale must be an integer from 1 to 16");
+    }
+    definition.windowScale = static_cast<int>(value.number);
+  }
 
   const auto pause = metadata.map->find(vm.interner().intern(":pause"));
   if (pause != metadata.map->end()) {

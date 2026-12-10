@@ -50,6 +50,8 @@ ctest --test-dir build --output-on-failure
 build/glyph --desktop examples/arcade/index.glyph
 ```
 
+An optional `:window-scale 4` beside `:size [320 180]` starts a desktop window at up to 1280 × 720, reducing the integer scale to fit the usable display. Values range from 1 (default) to 16. Scaled resizable windows keep the logical size as their minimum. Fullscreen, mobile and browser surfaces use their host dimensions. The setting applies at launch, preserving manual resizing through scene changes.
+
 For the two-game playtest, run `build/glyph --demo`. The full index also exposes three selected prototypes and the prototype archive. Close the window to quit, or open the pause menu and choose Quit.
 
 Useful controls:

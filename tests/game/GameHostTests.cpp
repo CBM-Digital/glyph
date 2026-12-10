@@ -81,6 +81,28 @@ std::string reloadableGame(const std::string& color) {
   )";
 }
 
+void testWindowScale() {
+  glyph::game::GameHost host;
+  host.loadSource(movingRectGame());
+  require(host.definition().windowScale == 1, "existing games open at logical size");
+  auto scaledGame = [](const std::string& value) {
+    auto source = movingRectGame();
+    source.insert(source.find(":title"), ":window-scale " + value + " ");
+    return source;
+  };
+  for (int scale : {1, 3, 16}) {
+    host.loadSource(scaledGame(std::to_string(scale)));
+    require(host.definition().windowScale == scale, "valid window scale");
+    require(host.definition().logicalSize.x == 360 && host.definition().logicalSize.y == 640,
+            "window scale preserves game coordinates");
+  }
+  for (const auto* invalid : {"0", "-1", "17", "1.5", ":large"}) {
+    require(!host.reloadSourcePreservingState(scaledGame(invalid)).success &&
+                host.definition().windowScale == 16,
+            "invalid window scale leaves the running game intact");
+  }
+}
+
 void testPauseOwnership() {
   glyph::game::GameHost host;
   host.loadSource(movingRectGame());
@@ -416,6 +438,7 @@ void testArcadeExampleScenesCompileAndRender() {
 
 int main() {
   try {
+    testWindowScale();
     testPauseOwnership();
     testMilestoneAcceptanceGameLoop();
     testAccumulatorPauseAndReset();

@@ -177,6 +177,23 @@ int main(){try {
  // Use a real logical renderer to exercise normalized, simultaneous touch contacts.
  SDL_SetMainReady();SDL_setenv("SDL_VIDEODRIVER","dummy",1);
  check(SDL_Init(SDL_INIT_VIDEO)==0,"dummy video initializes");
+ using platform::fitWindowScale;
+ check(fitWindowScale(320,180,4,{0,0,1280,752})==4,"fit exact display with title bar");
+ check(fitWindowScale(320,180,4,{0,0,1280,751})==3,"reserve title bar");
+ check(fitWindowScale(320,180,4,{0,0,959,900})==2,"respect narrow display");
+ check(fitWindowScale(320,180,4,{0,0,200,100})==1,"never shrink below logical size");
+ check(fitWindowScale(320,180,4,{})==3,"fallback when display query fails");
+ auto scene = shell.host().definition();
+ scene.logicalSize={160,90};
+ scene.windowScale=2;
+ auto* scaled=platform::createSceneWindow(scene,{.resizableWindow=true});
+ check(scaled!=nullptr,"scaled window initializes");
+ int w=0,h=0;
+ SDL_GetWindowSize(scaled,&w,&h);
+ check(w==320 && h==180,"window opens at requested scale");
+ SDL_GetWindowMinimumSize(scaled,&w,&h);
+ check(w==160 && h==90,"window retains logical minimum");
+ SDL_DestroyWindow(scaled);
  sdl.window=SDL_CreateWindow("input test",0,0,480,360,SDL_WINDOW_HIDDEN);
  sdl.renderer=SDL_CreateRenderer(sdl.window,-1,SDL_RENDERER_SOFTWARE);
  check(sdl.renderer!=nullptr,"logical renderer initializes");
