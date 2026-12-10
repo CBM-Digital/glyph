@@ -99,6 +99,13 @@ if(EMSCRIPTEN)
   set_target_properties(glyph_web PROPERTIES OUTPUT_NAME glyph SUFFIX ".js"
       RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/player")
   configure_file(platform/web/index.html player/index.html COPYONLY)
+  # Publish capabilities only after a successful player link.
+  set_property(TARGET glyph_web APPEND PROPERTY LINK_DEPENDS
+      "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/capabilities.json")
+  add_custom_command(TARGET glyph_web POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/capabilities.json"
+        "$<TARGET_FILE_DIR:glyph_web>/capabilities.json")
 endif()
 
 if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
