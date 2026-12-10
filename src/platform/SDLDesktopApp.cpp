@@ -1102,8 +1102,51 @@ int frameIndex(const StringInterner& interner, StringId frame) {
   return static_cast<int>(frame % 4);
 }
 
+SDL_Rect fittedViewport(int width, int height, int logicalW, int logicalH, bool integerScale) {
+  int sceneW = width, sceneH = height;
+  if (integerScale) {
+    const int scale = std::max(1, std::min(width / logicalW, height / logicalH));
+    sceneW = logicalW * scale;
+    sceneH = logicalH * scale;
+  } else if (Sint64(width) * logicalH > Sint64(height) * logicalW) {
+    sceneW = static_cast<int>(Sint64(height) * logicalW / logicalH);
+  } else {
+    sceneH = static_cast<int>(Sint64(width) * logicalH / logicalW);
+  }
+  return {(width - sceneW) / 2, (height - sceneH) / 2, sceneW, sceneH};
+}
+
+// SDL's fractional scale can lose a backing pixel along the bottom or right.
+// Render into the exact fit, then restore logical input units before polling.
+struct SceneViewport {
+  SDL_Renderer* renderer;
+  int w = 0, h = 0;
+  bool adjusted = false;
+
+  explicit SceneViewport(SDL_Renderer* target) : renderer(target) {
+    SDL_RenderGetLogicalSize(renderer, &w, &h);
+    int width, height;
+    if (w <= 0 || h <= 0 || SDL_RenderGetIntegerScale(renderer) ||
+        SDL_GetRendererOutputSize(renderer, &width, &height) != 0) return;
+    const auto fit = fittedViewport(width, height, w, h, false);
+    float sx, sy;
+    SDL_RenderGetScale(renderer, &sx, &sy);
+    if (fit.w <= 0 || fit.h <= 0 ||
+        (std::lround(sx * w) == fit.w && std::lround(sy * h) == fit.h)) return;
+    if (SDL_RenderSetLogicalSize(renderer, fit.w, fit.h) != 0) return;
+    adjusted = true;
+    // Round upward by one float step so software rasterizers do not truncate the last row.
+    SDL_RenderSetScale(renderer, std::nextafter(float(fit.w) / w, INFINITY),
+                       std::nextafter(float(fit.h) / h, INFINITY));
+  }
+
+  ~SceneViewport() {
+    if (adjusted) SDL_RenderSetLogicalSize(renderer, w, h);
+  }
+};
+
 void renderCommands(SDLState& sdl, const StringInterner& interner,
-                    const std::vector<render::DrawCommand>& commands) {
+                    const std::vector<render::DrawCommand>& commands, const SceneViewport& viewport) {
   std::vector<Transform> stack;
   stack.push_back(Transform{});
 
@@ -1118,7 +1161,8 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
     if (source.type == Type::BeginLighting) {
       lighting = &source;
       points.clear();
-      SDL_RenderGetLogicalSize(sdl.renderer, &width, &height);
+      width = viewport.w;
+      height = viewport.h;
       useMap = cache.prepare(sdl.renderer, width, height) && !drawn;
       continue;
     }
@@ -1128,7 +1172,7 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
         cache.fallback = true;
         if (SDL_GetRenderTarget(sdl.renderer) && SDL_SetRenderTarget(sdl.renderer, nullptr) < 0)
           throw script::RuntimeError(SDL_GetError());
-        renderCommands(sdl, interner, commands);
+        renderCommands(sdl, interner, commands, viewport);
         return;
       }
       if (!useMap)
@@ -1275,6 +1319,11 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
   }
 }
 
+void renderCommands(SDLState& sdl, const StringInterner& interner,
+                    const std::vector<render::DrawCommand>& commands) {
+  renderCommands(sdl, interner, commands, SceneViewport(sdl.renderer));
+}
+
 // Paint pillar/letterboxes in backing pixels after every scene draw. In
 // particular, fractional Metal viewports can leave partial GPU tiles in the
 // margins even after the initial render-pass clear.
@@ -1291,17 +1340,7 @@ void finishLetterbox(SDLState& sdl) {
   float sx, sy;
   SDL_RenderGetScale(renderer, &sx, &sy);
   if (sx * logicalW >= width - .001f && sy * logicalH >= height - .001f) return;
-  int sceneW = width, sceneH = height;
-  if (SDL_RenderGetIntegerScale(renderer)) {
-    const int scale = std::max(1, std::min(width / logicalW, height / logicalH));
-    sceneW = logicalW * scale;
-    sceneH = logicalH * scale;
-  } else if (Sint64(width) * logicalH > Sint64(height) * logicalW) {
-    sceneW = static_cast<int>(Sint64(height) * logicalW / logicalH);
-  } else {
-    sceneH = static_cast<int>(Sint64(width) * logicalH / logicalW);
-  }
-  SDL_Rect scene{(width - sceneW) / 2, (height - sceneH) / 2, sceneW, sceneH};
+  const SDL_Rect scene = fittedViewport(width, height, logicalW, logicalH, SDL_RenderGetIntegerScale(renderer));
   SDL_RenderSetLogicalSize(renderer, 0, 0);
   SDL_SetRenderDrawColor(renderer, sdl.clearColor.r, sdl.clearColor.g, sdl.clearColor.b, 255);
   const SDL_Rect margins[] = {

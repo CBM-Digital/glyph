@@ -117,9 +117,15 @@ static void testFractionalLetterbox(int width, int height) {
   SDL_RenderSetLogicalSize(sdl.renderer, 320, 180);
   float beforeX, beforeY;
   SDL_RenderGetScale(sdl.renderer, &beforeX, &beforeY);
-  SDL_SetRenderDrawColor(sdl.renderer, 255, 255, 255, 255);
-  SDL_Rect board{0, 0, 320, 180};
-  SDL_RenderFillRect(sdl.renderer, &board);
+  render::DrawCommand board{};
+  board.type = render::DrawCommandType::Rect;
+  board.w = 320;
+  board.h = 180;
+  board.color = "#ffffff";
+  platform::renderCommands(sdl, StringInterner{}, {board});
+  int logicalW, logicalH;
+  SDL_RenderGetLogicalSize(sdl.renderer, &logicalW, &logicalH);
+  if (logicalW != 320 || logicalH != 180) throw std::runtime_error("draw changed input units");
   sdl.clearColor = {48, 71, 60, 255};
   platform::finishLetterbox(sdl);
   SDL_RenderPresent(sdl.renderer);
@@ -137,6 +143,8 @@ static void testFractionalLetterbox(int width, int height) {
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       SDL_Point point{x, y};
+      if (SDL_PointInRect(&point, &viewport) && pixels[y * image->pitch / 4 + x] != white)
+        throw std::runtime_error("missing scene pixel at " + std::to_string(x) + "," + std::to_string(y));
       if (!SDL_PointInRect(&point, &viewport) && pixels[y * image->pitch / 4 + x] != matte)
         throw std::runtime_error("letterbox retained pixels outside the scene");
     }
@@ -200,6 +208,8 @@ int main(){try {
  SDL_RenderSetLogicalSize(sdl.renderer,480,360);
  testSceneLighting(sdl);
  testLetterboxedFinger(sdl,shell);
+ testFractionalLetterbox(1344,1032);
+ testFractionalLetterbox(1424,998);
  testFractionalLetterbox(844,390);
  testFractionalLetterbox(390,844);
  runtime::RuntimeShell ski(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/ski-slalom/game.glyph");
