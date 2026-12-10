@@ -372,3 +372,7 @@ Use a sampled daylight colour as ambient to combine lamps with the seasonal cloc
 - `lighting` defaults to ambient `"#555"`. Groups cannot nest. A point light affects the whole group regardless of its position in draw order.
 - `point-light` and `glow` take a centre (`:x`, `:y`), a positive `:radius` in logical units, optional `:color` (white by default) and `:intensity` from 0 to 1 (default 1). Both follow cameras and transforms. Glow draws a soft halo in place and works on its own.
 - The accelerated renderer caches a half-resolution lightmap until the lights, ambient colour or logical viewport change. Software renderers, devices without compatible render targets and groups drawn over earlier artwork use ambient tint and soft halos automatically. Light crosses scenery without casting shadows.
+
+## Local macOS app export
+
+On Apple Silicon with Homebrew SDL2 compatibility libraries, Xcode command line tools and Python 3.12+, stage a fresh App.app/Contents with Resources and Info.plist. Set CFBundleExecutable, CFBundleIdentifier, CFBundlePackageType (APPL), GlyphEntry (a scene filename in Resources), GlyphProfileDirectory and GlyphProfileFile. Keep MacOS and Frameworks absent. Run `python3 tools/package_mac.py App.app` to build the player, collect notices, relocate libraries and ad hoc sign the app for local testing. This preset supports PNG, WAV and Vorbis. It downloads verified sources on first use. Run `python3 tests/mac_bundle.py` for a complete example and isolated launch.
