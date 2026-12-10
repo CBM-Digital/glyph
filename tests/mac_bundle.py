@@ -37,3 +37,14 @@ with tempfile.TemporaryDirectory() as tmp:
             GLYPH_PROFILE_PATH=str(Path(tmp) / "save"),
         ),
     )
+    sys.path.insert(0, str(ROOT / "tools"))
+    from mac_visit import visit
+
+    frames = visit(
+        app / "Contents/MacOS/Player",
+        Path(tmp) / "visit",
+        Path(tmp) / "input-save",
+        {5: "capture", 8: "Escape", 14: "capture", 20: "capture", 22: "Return", 35: "capture"},
+    )
+    assert frames[14].read_bytes() == frames[20].read_bytes()
+    assert frames[5].read_bytes() != frames[14].read_bytes() != frames[35].read_bytes()
