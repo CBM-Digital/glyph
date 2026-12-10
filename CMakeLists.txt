@@ -250,6 +250,13 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   add_test(NAME glyph_render_tests COMMAND glyph_render_tests)
   add_test(NAME glyph_game_tests COMMAND glyph_game_tests)
   add_test(NAME glyph_visual_snapshot_tests COMMAND glyph_visual_snapshot_tests)
+  if(APPLE AND GLYPH_SNAPSHOT_SDL_DIR)
+    if(NOT EXISTS "${GLYPH_SNAPSHOT_SDL_DIR}/libSDL2-2.0.0.dylib")
+      message(FATAL_ERROR "Missing snapshot SDL. Run python3 tools/desktop.py test to build it.")
+    endif()
+    set_tests_properties(glyph_visual_snapshot_tests PROPERTIES
+      ENVIRONMENT "DYLD_LIBRARY_PATH=${GLYPH_SNAPSHOT_SDL_DIR}")
+  endif()
   add_test(NAME glyph_runtime_tests COMMAND glyph_runtime_tests)
 endif()
 

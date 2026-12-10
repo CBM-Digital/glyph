@@ -2,12 +2,24 @@
 
 The desktop target uses C++20, SDL2, SDL_image, SDL_ttf, and SDL_mixer. The arcade slice has been validated locally on macOS. Windows, Linux, mobile, and Steam Deck still need native build and device validation; CMake configuration support alone is not release certification.
 
+## Desktop workflow
+
+With Python 3 and the prerequisites below, each command configures its own build from a fresh checkout.
+
+```bash
+python3 tools/desktop.py build
+python3 tools/desktop.py run examples/moving-rect/game.glyph --frames 120
+python3 tools/desktop.py test
+```
+
+Omit `--frames` for interactive play. On macOS the first test run downloads and builds checksum-verified SDL 2.32.10 with curl and Ninja for pixel comparisons. Windowed games continue to use the installed SDL.
+
 ## Prerequisites
 
 macOS with Homebrew:
 
 ```bash
-brew install cmake pkg-config sdl2 sdl2_image sdl2_ttf sdl2_mixer
+brew install cmake ninja pkg-config sdl2 sdl2_image sdl2_ttf sdl2_mixer
 ```
 
 Debian/Ubuntu:
