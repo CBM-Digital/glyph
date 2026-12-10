@@ -267,6 +267,15 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
     definition.profileSchema = static_cast<int>(value.number);
   }
 
+  const auto diagnostics = metadata.map->find(vm.interner().intern(":diagnostics"));
+  if (diagnostics != metadata.map->end()) {
+    if (diagnostics->second.kind != script::ValueKind::Keyword ||
+        vm.interner().resolve(diagnostics->second.id) != ":console") {
+      fail("game :diagnostics must be :console when specified");
+    }
+    definition.consoleDiagnostics = true;
+  }
+
   const auto pause = metadata.map->find(vm.interner().intern(":pause"));
   if (pause != metadata.map->end()) {
     if (pause->second.kind != script::ValueKind::Keyword ||

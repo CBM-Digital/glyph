@@ -82,6 +82,19 @@ std::string reloadableGame(const std::string& color) {
   )";
 }
 
+void testConsoleDiagnostics() {
+  glyph::game::GameHost host;
+  auto source = movingRectGame();
+  host.loadSource(source);
+  require(!host.definition().consoleDiagnostics, "existing games retain diagnostic overlays");
+  source.insert(source.find(":title"), ":diagnostics :console ");
+  require(host.reloadSourcePreservingState(source).success && host.definition().consoleDiagnostics,
+          "console diagnostics opt in");
+  source.replace(source.find(":console"), 8, ":invalid");
+  require(!host.reloadSourcePreservingState(source).success && host.definition().consoleDiagnostics,
+          "failed reload keeps the last working diagnostics policy");
+}
+
 void testWindowScale() {
   glyph::game::GameHost host;
   host.loadSource(movingRectGame());
@@ -476,6 +489,7 @@ void testArcadeExampleScenesCompileAndRender() {
 
 int main() {
   try {
+    testConsoleDiagnostics();
     testWindowScale();
     testProfileSchema();
     testPauseOwnership();

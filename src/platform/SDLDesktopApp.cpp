@@ -1614,6 +1614,7 @@ struct SDLSession::Impl {
       : shell(std::move(value)), options(appOptions) {}
 
   SDLState sdl;
+  std::string lastProfileError;
   std::optional<LiveResize> resize;
   std::vector<render::DrawCommand> commands;
   void present();
@@ -1791,8 +1792,10 @@ bool SDLSession::Impl::frame() {
 
 void SDLSession::Impl::present() {
   renderCommands(sdl, shell.host().vm().interner(), commands);
-  drawReloadErrorOverlay(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
-                         shell.statusError());
+  const auto& game = shell.host().definition();
+  const int width = static_cast<int>(game.logicalSize.x);
+  // Reload and navigation failures are already logged at their source.
+  if (!game.consoleDiagnostics) drawReloadErrorOverlay(sdl.renderer, width, shell.statusError());
   if(sdl.userPaused) {
     SDL_SetRenderDrawColor(sdl.renderer,9,18,31,230);
     SDL_FRect panel{75,75,330,224}; SDL_RenderFillRectF(sdl.renderer,&panel);
@@ -1806,7 +1809,13 @@ void SDLSession::Impl::present() {
     label("Arcade   /   B or Backspace",111,201,16);
     label("Quit       /   Y or Q",111,243,16);
   }
-  if(!shell.host().definition().profileSchema && !shell.profile().error().empty()) drawReloadErrorOverlay(sdl.renderer,static_cast<int>(shell.host().definition().logicalSize.x),shell.profile().error());
+  const auto& error = shell.profile().error();
+  if (game.consoleDiagnostics || game.profileSchema) {
+    if (!error.empty() && error != lastProfileError) std::cerr << "profile: " << error << '\n';
+    lastProfileError = error;
+  } else if (!error.empty()) {
+    drawReloadErrorOverlay(sdl.renderer, width, error);
+  }
   finishLetterbox(sdl);
   SDL_RenderPresent(sdl.renderer);
 }

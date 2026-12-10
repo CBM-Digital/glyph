@@ -13,6 +13,7 @@ struct GameDefinition {
   Vec2 logicalSize {};
   int windowScale = 1;
   int profileSchema = 0;
+  bool consoleDiagnostics = false;
   bool gameHandlesPause = false;
 
   script::Value initialState;
