@@ -17,6 +17,16 @@ void frame() {
 }
 } // namespace
 
+extern "C" EMSCRIPTEN_KEEPALIVE const char* glyph_inspect_profile(
+    const char* bytes, unsigned size, const char* key, int schema) {
+  using namespace glyph::profile;
+  switch (inspectProfile(std::string(bytes, size), key, schema)) {
+    case Status::Ready: return "valid";
+    case Status::Future: return "future";
+    default: return "damaged";
+  }
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE int glyph_start(const char* entry, const char* profilePath) {
   try {
     glyph::runtime::RuntimeShell shell;

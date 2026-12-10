@@ -171,6 +171,16 @@ Token Lexer::readNumber(int line, int column) {
     }
   }
 
+  // Profile serialization uses scientific notation for small and large doubles.
+  if (peek() == 'e' || peek() == 'E') {
+    auto digit = current_ + 1;
+    if (digit < source_.size() && (source_[digit] == '+' || source_[digit] == '-')) ++digit;
+    if (digit < source_.size() && std::isdigit(static_cast<unsigned char>(source_[digit]))) {
+      while (current_ < digit) advance();
+      while (std::isdigit(static_cast<unsigned char>(peek()))) advance();
+    }
+  }
+
   Token token = makeToken(TokenType::Number, source_.substr(start, current_ - start), line, column);
   token.number = std::strtod(token.text.c_str(), nullptr);
   return token;

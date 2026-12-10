@@ -104,6 +104,18 @@ def smoke(engine, directory, url):
         page.on("console", lambda msg: errors.append(msg.text) if "using fallback texture" in msg.text else None)
         page.goto(url)
         wait_for_game(page, ARCADE)
+        assert page.evaluate("""() => {
+            const inspect = text => player.inspectProfile(new TextEncoder().encode(text), ':game', 2);
+            return [
+                inspect('{:version 1 :data {:game {:schema 2 :n 1e-8}}}'),
+                inspect('{:version 1 :data {:game {:schema 3}}}'),
+                inspect('{:version 1 :data {:game {:schema 3 :schema 1}}}'),
+                inspect('['.repeat(50000)),
+                inspect(' '.repeat(1200000) + '{:version 1 :data {}}'),
+                player.inspectProfile(new Uint8Array([255]), ':game', 2),
+                inspect('{:version 1 :data {:x (run)}}')
+            ];
+        }""") == ["valid", "future", "damaged", "damaged", "valid", "damaged", "damaged"]
         key(page, "x")
         page.wait_for_function("""() => player.FS.analyzePath('/saves/arcade/profile.glyphdata').exists &&
             player.FS.readFile('/saves/arcade/profile.glyphdata', {encoding:'utf8'}).includes(':muted true') &&

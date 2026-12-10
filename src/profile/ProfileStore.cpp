@@ -40,6 +40,7 @@ Value literal(const AstPtr& node, unsigned depth = 0) {
       std::map<StringId, Value> items;
       for (const auto& [key, value] : node->entries) {
         if (key->kind != AstKind::Keyword) throw RuntimeError("profile keys must be keywords");
+        if (items.contains(key->id)) throw RuntimeError("duplicate profile key");
         items[key->id] = literal(value, depth + 1);
       }
       return Value::mapValue(std::move(items));
@@ -96,7 +97,21 @@ std::string encode(const script::Value& v, const StringInterner& n) { return enc
 script::Value decode(const std::string& text, StringInterner& names) {
   if (text.size() > 4 * 1024 * 1024) throw script::RuntimeError("profile exceeds size limit");
   script::Lexer lexer(text);
-  script::Parser parser(lexer.lex(), names, "<profile>");
+  auto tokens = lexer.lex();
+  // Bound recursion before the parser constructs an AST on the WebAssembly stack.
+  unsigned nesting = 0;
+  for (const auto& token : tokens) {
+    using enum script::TokenType;
+    if (token.type == LeftParen || token.type == RightParen)
+      throw script::RuntimeError("profile contains executable code");
+    if ((token.type == LeftBrace || token.type == LeftBracket) && ++nesting > 65)
+      throw script::RuntimeError("profile nesting exceeds limit");
+    if (token.type == RightBrace || token.type == RightBracket) {
+      if (!nesting) throw script::RuntimeError("unmatched profile delimiter");
+      --nesting;
+    }
+  }
+  script::Parser parser(std::move(tokens), names, "<profile>");
   const auto program = parser.parseProgram();
   if (program.size()!=1) throw script::RuntimeError("profile must contain one data value");
   return literal(program.front());
@@ -109,14 +124,8 @@ struct Record {
   std::map<std::string, std::string> entries;
 };
 
-Record inspect(const fs::path& path, const std::string& key = {}, int schema = 0) {
+Record inspectBytes(const std::string& bytes, const std::string& key, int schema) {
   try {
-    if (!fs::exists(path)) return {Kind::Missing, {}};
-    const auto size = fs::file_size(path);
-    if (size > 4 * 1024 * 1024) return {};
-    std::ifstream input(path, std::ios::binary);
-    std::string bytes(size, '\0');
-    if (!input.read(bytes.data(), size)) return {};
     StringInterner names;
     const auto root = decode(bytes, names);
     if (root.kind != ValueKind::Map) return {};
@@ -143,6 +152,18 @@ Record inspect(const fs::path& path, const std::string& key = {}, int schema = 0
   } catch (const std::exception&) { return {}; }
 }
 
+Record inspect(const fs::path& path, const std::string& key = {}, int schema = 0) {
+  try {
+    if (!fs::exists(path)) return {Kind::Missing, {}};
+    const auto size = fs::file_size(path);
+    if (size > 4 * 1024 * 1024) return {};
+    std::ifstream input(path, std::ios::binary);
+    std::string bytes(size, '\0');
+    if (!input.read(bytes.data(), size)) return {};
+    return inspectBytes(bytes, key, schema);
+  } catch (const std::exception&) { return {}; }
+}
+
 bool preserve(const fs::path& file) {
   std::error_code error;
   if (!fs::exists(file, error)) return !error;
@@ -156,6 +177,14 @@ bool preserve(const fs::path& file) {
   }
 }
 } // namespace
+
+Status inspectProfile(const std::string& bytes, const std::string& key, int schema) {
+  switch (inspectBytes(bytes, key, schema).kind) {
+    case Kind::Valid: return Status::Ready;
+    case Kind::Future: return Status::Future;
+    default: return Status::Damaged;
+  }
+}
 
 ProfileStore::ProfileStore(std::filesystem::path path, std::function<void()> onWrite, History history)
     : history_(history), path_(std::move(path)), onWrite_(std::move(onWrite)) {

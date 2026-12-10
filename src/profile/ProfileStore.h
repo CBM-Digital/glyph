@@ -11,6 +11,7 @@ namespace glyph::profile {
 std::string encode(const script::Value&, const StringInterner&);
 script::Value decode(const std::string&, StringInterner&);
 enum class Status { Ready, Recovered, Damaged, Future, Unavailable };
+Status inspectProfile(const std::string& bytes, const std::string& key, int schema);
 enum class History { LatestOnly, KeepPrevious };
 class ProfileStore {
 public:

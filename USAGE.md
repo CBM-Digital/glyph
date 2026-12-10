@@ -380,3 +380,5 @@ On Apple Silicon with Homebrew SDL2 compatibility libraries, Xcode command line 
 ## Offline web startup
 
 After staging the player and games in a dedicated public directory, run `python3 tools/offline_web.py build/web/player`. Deploy the complete directory together over HTTPS or localhost. This adds a versioned service worker and registers it from index.html. All public files except the Notices directory and the worker itself are cached for play. Rerun after changing any staged file. Use `--namespace` to retain an existing cache prefix. Each URL scope has its own cache. A failed integrity check keeps the last installed release available.
+
+Browser hosts can call `player.inspectProfile(bytes, ":game-key", maxSchema)` before replacing a stored backup. Pass a Uint8Array and the profile keyword, including its colon. The result is `valid`, `future` or `damaged`. Inspection uses the native data parser and makes no writes. Preserve both originals if either requires a newer reader.

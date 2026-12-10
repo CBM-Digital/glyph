@@ -131,7 +131,7 @@ void testProfile(){
  auto root=std::filesystem::temp_directory_path()/"glyph-expedition-profile-tests";
  std::filesystem::create_directories(root);auto path=root/"profile.glyphdata";
  std::filesystem::remove(path);std::filesystem::remove(path.string()+".bak");
- script::VM vm;auto data=vm.evalSource(R"({:message "line\nquote\"slash\\" :nested [0.123456789012345 :fish true nil]})");
+ script::VM vm;auto data=vm.evalSource(R"({:message "line\nquote\"slash\\" :nested [0.123456789012345 0.00000000001 1e+24 :fish true nil]})");
  require(script::valueEquals(data,profile::decode(profile::encode(data,vm.interner()),vm.interner())),"profile round trips plain data precisely");
  {profile::ProfileStore store(path);require(store.set(":test",data,vm.interner()),"profile saves");}
  {profile::ProfileStore store(path);require(script::valueEquals(data,store.get(":test",Value::nil(),vm.interner())),"profile survives restart");}
