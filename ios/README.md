@@ -27,4 +27,17 @@ cmake -S . -B build/ios-sim -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT
 cmake --build build/ios-sim --config Debug --target glyph_ios
 ```
 
-The arcade bundles Noto Sans rather than relying on macOS fonts. This configuration work has not been validated with an iOS build or device session. Safe-area layout, purchases/restoration and physical lifecycle/performance testing remain release work; see [arcade status](../docs/ARCADE_IMPLEMENTATION.md).
+The arcade bundles Noto Sans rather than relying on macOS fonts. Safe-area layout, purchases/restoration and physical lifecycle/performance testing remain release work; see [arcade status](../docs/ARCADE_IMPLEMENTATION.md).
+
+## Export a staged game for Apple Silicon Simulator
+
+Use full Xcode, Ninja, CMake and Python 3.10 or later. Stage a self-contained directory with `game.glyph` at its root. The command below builds the stock player with static media libraries, signs the simulator app locally and creates a ZIP. Supply source directories with the vendored FreeType sources present in SDL2_ttf.
+
+```sh
+python3 tools/package_ios.py examples/moving-rect "build/Moving Rect.app" \
+  --identifier org.example.movingrect --title "Moving Rect" --archive build/rect.zip \
+  --sdl2 build/mobile-deps/SDL2-2.32.10 --sdl2_image build/mobile-deps/SDL2_image-2.8.8 \
+  --sdl2_ttf /path/to/SDL2_ttf-2.24.0 --sdl2_mixer /path/to/SDL2_mixer-2.8.1
+```
+
+Optional `--version`, `--build` and `--icon` set release metadata and the PNG icon. Reuse the identifier when upgrading a game. The exporter keeps its compiler cache in `build/ios-export` and stages the game from scratch each time. This target runs in landscape and requires iOS Simulator 15 or later.

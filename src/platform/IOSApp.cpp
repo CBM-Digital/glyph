@@ -11,18 +11,22 @@
 
 namespace {
 
-std::filesystem::path bundledArcadeEntry() {
+std::filesystem::path bundledEntry() {
   std::filesystem::path basePath;
   char* base = SDL_GetBasePath();
   if (base) {
     basePath = base;
     SDL_free(base);
   }
+#if GLYPH_IOS_EXTERNAL_BUNDLE
+  return basePath / "game.glyph";
+#else
   const auto iOSResourcePath = basePath / "examples" / "arcade" / "index.glyph";
   if (std::filesystem::exists(iOSResourcePath)) {
     return iOSResourcePath;
   }
   return basePath / "Resources" / "examples" / "arcade" / "index.glyph";
+#endif
 }
 
 int runGlyphIOS() {
@@ -32,7 +36,7 @@ int runGlyphIOS() {
   glyph::platform::SDLAppOptions options;
   options.fullscreen = true;
 
-  const std::filesystem::path entry = bundledArcadeEntry();
+  const std::filesystem::path entry = bundledEntry();
   return glyph::platform::runSDLApp(entry.string(), -1, options);
 }
 
