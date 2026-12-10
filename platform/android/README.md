@@ -11,7 +11,7 @@ Install Python 3.12+, curl, JDK 17+ and Android SDK platform 35, NDK 27.0.120779
 python3 tools/build_android.py -- :app:assembleDebug -Pglyph.abiFilters=arm64-v8a
 ```
 
-This command downloads and verifies Gradle 8.10.2 and four SDL source archives. It uses WAV and Vorbis audio. Paths in Gradle arguments resolve from `platform/android`. To prefetch just the archives and source trees, run `python3 tools/mobile_deps.py --android`. Add `--offline` to check the cache without downloading. Gradle also needs its Maven dependencies on the first build. Use `--sdl-notices DIRECTORY` before `--` to stage the SDL2 and SDL2_image licenses.
+This command downloads and verifies Gradle 8.10.2 and four SDL source archives. It uses WAV and Vorbis audio. Paths in Gradle arguments resolve from `platform/android`. To prefetch just the archives and source trees, run `python3 tools/mobile_deps.py --android`. Add `--offline` to check the cache without downloading. Gradle also needs its Maven dependencies on the first build. Use `--sdl-notices DIRECTORY` before `--` to collect the stock media notices, including vendored FreeType and stb Vorbis.
 
 ## Manual Gradle setup
 

@@ -8,6 +8,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: tools/build-web.sh
+      - name: Check browser runtime notices
+        run: |
+          for library in Emscripten SDL2 SDL2_image SDL2_ttf SDL2_mixer FreeType-FTL HarfBuzz libjpeg libpng libogg libvorbis zlib stb_image; do
+            test -s "build/web/player/Notices/$library.txt"
+          done
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

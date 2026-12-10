@@ -28,3 +28,4 @@ if ! pinned; then
 fi
 emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/web --target glyph_web
+python3 tools/media_notices.py web build/web/player/Notices "$(em-config PORTS)" "$(em-config EMSCRIPTEN_ROOT)"

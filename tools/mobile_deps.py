@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -94,7 +93,7 @@ def add_source_options(parser):
     for library in SDL:
         parser.add_argument("--" + library.lower(), type=Path, help="Override the pinned source tree")
     parser.add_argument("--media", type=Path, help="Parent of existing SDL2_ttf and SDL2_mixer sources")
-    parser.add_argument("--sdl-notices", type=Path, help="Stage SDL2 and SDL2_image license files here")
+    parser.add_argument("--sdl-notices", type=Path, help="Collect runtime notices for the stock WAV/Vorbis build here")
 
 
 def export_sources(args, *, android=False):
@@ -112,9 +111,9 @@ def export_sources(args, *, android=False):
     missing = {key.upper() for key in SDL} - sources.keys()
     sources.update(prepare(android=android, components=missing))
     if notices:
-        notices.mkdir(parents=True, exist_ok=True)
-        for key in ("SDL2", "SDL2_image"):
-            shutil.copyfile(sources[key.upper()] / "LICENSE.txt", notices / (key + ".txt"))
+        from media_notices import native
+        native(notices, sources["SDL2_IMAGE"], sources["SDL2_TTF"], sources["SDL2_MIXER"],
+               sdl=sources["SDL2"])
     return sources
 
 

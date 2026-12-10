@@ -41,4 +41,4 @@ python3 tools/package_ios.py examples/moving-rect "build/Moving Rect.app" \
 Optional `--version`, `--build` and `--icon` set release metadata and the PNG icon. Reuse the identifier when upgrading a game. The exporter keeps its compiler cache in `build/ios-export` and stages the game from scratch each time. This target runs in landscape and requires iOS Simulator 15 or later.
 
 
-Run `python3 tools/mobile_deps.py` to prepare all SDL inputs ahead of time. Add `--offline` to check cache availability. Explicit `--sdl2`, `--sdl2_image`, `--sdl2_ttf` and `--sdl2_mixer` source paths override individual pins. Use `--sdl-notices DIRECTORY` to stage the SDL2 and SDL2_image licenses.
+Run `python3 tools/mobile_deps.py` to prepare all SDL inputs ahead of time. Add `--offline` to check cache availability. Explicit `--sdl2`, `--sdl2_image`, `--sdl2_ttf` and `--sdl2_mixer` source paths override individual pins. Use `--sdl-notices DIRECTORY` to collect the stock media notices, including vendored FreeType and stb Vorbis.
