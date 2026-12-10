@@ -1,0 +1,23 @@
+name: Android player
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: python3 tests/platform/test_mobile_deps.py
+      - run: python3 tests/platform/test_android_export.py
+      - name: Install Android toolchain
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;34.0.0' 'ndk;27.0.12077973' 'cmake;3.31.6'
+      - name: Build and verify arm64 debug APK
+        run: |
+          python3 tools/package_android.py examples/moving-rect build/rect.apk \
+            --identifier org.example.movingrect --title "Moving Rect" --notices build/rect-notices
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify build/rect.apk
