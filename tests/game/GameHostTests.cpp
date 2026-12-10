@@ -81,6 +81,21 @@ std::string reloadableGame(const std::string& color) {
   )";
 }
 
+void testPauseOwnership() {
+  glyph::game::GameHost host;
+  host.loadSource(movingRectGame());
+  require(!host.definition().gameHandlesPause, "arcade pause is the default");
+  auto source = movingRectGame();
+  source.insert(source.find(":title"), ":pause :game ");
+  require(host.reloadSourcePreservingState(source).success && host.definition().gameHandlesPause,
+          "game can take ownership of pause");
+  source.replace(source.find(":game"), 5, ":unknown");
+  require(!host.reloadSourcePreservingState(source).success && host.definition().gameHandlesPause,
+          "invalid pause mode preserves previous game");
+  require(host.reloadSourcePreservingState(movingRectGame()).success && !host.definition().gameHandlesPause,
+          "removing opt-in restores arcade pause");
+}
+
 void testMilestoneAcceptanceGameLoop() {
   glyph::game::GameHost host;
   host.loadSource(movingRectGame());
@@ -378,6 +393,7 @@ void testArcadeExampleScenesCompileAndRender() {
 
 int main() {
   try {
+    testPauseOwnership();
     testMilestoneAcceptanceGameLoop();
     testAccumulatorPauseAndReset();
     testInputBridge();

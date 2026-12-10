@@ -238,6 +238,15 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
   definition.logicalSize.x = static_cast<float>(vectorNumber(size, 0, ":size"));
   definition.logicalSize.y = static_cast<float>(vectorNumber(size, 1, ":size"));
 
+  const auto pause = metadata.map->find(vm.interner().intern(":pause"));
+  if (pause != metadata.map->end()) {
+    if (pause->second.kind != script::ValueKind::Keyword ||
+        vm.interner().resolve(pause->second.id) != ":game") {
+      fail("game :pause must be :game when specified");
+    }
+    definition.gameHandlesPause = true;
+  }
+
   definition.initialState = resolveMetadataValue(vm, metadataField(vm, metadata, ":initial"), ":initial");
   definition.updateFn = resolveMetadataValue(vm, metadataField(vm, metadata, ":update"), ":update");
   definition.viewFn = resolveMetadataValue(vm, metadataField(vm, metadata, ":view"), ":view");
