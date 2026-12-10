@@ -173,7 +173,16 @@ def smoke(engine, directory, url):
         key(page, "Escape")
         key(page, "Backspace")
         wait_for_game(page, ARCADE)
-        tap(page, 350, 145)
+        # Submit both edges and unrelated motion before the next animation frame.
+        page.locator("canvas").evaluate("""canvas => {
+            const r = canvas.getBoundingClientRect();
+            for (const [type, x] of [["mousemove", 350], ["mousedown", 350], ["mouseup", 350], ["mousemove", 10]]) {
+                canvas.dispatchEvent(new MouseEvent(type, {
+                    bubbles: true, cancelable: true, buttons: type === "mousedown" ? 1 : 0,
+                    clientX: r.left + r.width * x / 480, clientY: r.top + r.height * 145 / 360
+                }));
+            }
+        }""")
         wait_for_game(page, "Alpine Rush")
         (dest / "index.glyph").write_text("(broken", encoding="utf-8")
         page.reload()
