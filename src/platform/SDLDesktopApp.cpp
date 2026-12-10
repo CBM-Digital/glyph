@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <set>
@@ -1534,6 +1535,50 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
   }
 }
 
+// AppKit can run an entire resize inside SDL_PollEvent. Replay the last
+// frame on the render thread without ticking the game or consuming input.
+class LiveResize {
+  SDLState& sdl;
+  std::function<void()> redraw;
+  SDL_threadID thread = SDL_ThreadID();
+  int width = 0, height = 0;
+  bool polling = false;
+
+  static int SDLCALL watch(void* data, SDL_Event* event) {
+    auto& self = *static_cast<LiveResize*>(data);
+    if (event->type != SDL_WINDOWEVENT || event->window.event != SDL_WINDOWEVENT_EXPOSED ||
+        SDL_ThreadID() != self.thread || !self.polling || self.sdl.backgrounded ||
+        event->window.windowID != SDL_GetWindowID(self.sdl.window)) return 0;
+    int w, h;
+    if (SDL_GetRendererOutputSize(self.sdl.renderer, &w, &h) == 0 &&
+        (w != self.width || h != self.height)) {
+      self.polling = false;
+      self.width = w;
+      self.height = h;
+      try { self.redraw(); }
+      catch (const std::exception& e) { SDL_Log("Resize redraw failed: %s", e.what()); }
+      self.polling = true;
+    }
+    return 0;
+  }
+
+public:
+  LiveResize(SDLState& state, std::function<void()> draw) : sdl(state), redraw(std::move(draw)) {
+    SDL_AddEventWatch(watch, this);
+  }
+  LiveResize(const LiveResize&) = delete;
+  ~LiveResize() { SDL_DelEventWatch(watch, this); }
+
+  int poll(SDL_Event* event) {
+    polling = true;
+    const int result = SDL_PollEvent(event);
+    polling = false;
+    return result;
+  }
+
+  void presented() { SDL_GetRendererOutputSize(sdl.renderer, &width, &height); }
+};
+
 void cleanup(SDLState& sdl) {
   if(sdl.controller) SDL_GameControllerClose(sdl.controller);
   clearLoadedAssets(sdl);
@@ -1569,6 +1614,9 @@ struct SDLSession::Impl {
       : shell(std::move(value)), options(appOptions) {}
 
   SDLState sdl;
+  std::optional<LiveResize> resize;
+  std::vector<render::DrawCommand> commands;
+  void present();
   Uint64 last = 0;
   double frequency = 0;
   double reloadPollSeconds = 0;
@@ -1581,7 +1629,7 @@ struct SDLSession::Impl {
 SDLSession::SDLSession(runtime::RuntimeShell shell, SDLAppOptions options)
     : impl_(std::make_unique<Impl>(std::move(shell), options)) {}
 
-SDLSession::~SDLSession() { cleanup(impl_->sdl); }
+SDLSession::~SDLSession() { impl_->resize.reset(); cleanup(impl_->sdl); }
 
 void SDLSession::initialize() { impl_->initialize(); }
 bool SDLSession::frame() { return impl_->frame(); }
@@ -1667,6 +1715,8 @@ void SDLSession::Impl::initialize() {
   }
 
   loadSDLAssets(sdl, shell);
+  if (options.resizableWindow && !options.fullscreen)
+    resize.emplace(sdl, [this] { if (!commands.empty()) present(); });
   last = SDL_GetPerformanceCounter();
   frequency = static_cast<double>(SDL_GetPerformanceFrequency());
 }
@@ -1704,7 +1754,7 @@ bool SDLSession::Impl::frame() {
 
   shell.beginFrame();
   SDL_Event event;
-  while (SDL_PollEvent(&event)) {
+  while (resize ? resize->poll(&event) : SDL_PollEvent(&event)) {
     consumeEvent(sdl, shell, event, running);
   }
 
@@ -1732,7 +1782,14 @@ bool SDLSession::Impl::frame() {
     shell.setStatusError(error.what());
     std::cerr << "navigation failed: " << shell.statusError() << '\n';
   }
-  const auto commands = shell.renderView();
+  commands = shell.renderView();
+  present();
+  if (resize) resize->presented();
+  shell.endFrame();
+  return running;
+}
+
+void SDLSession::Impl::present() {
   renderCommands(sdl, shell.host().vm().interner(), commands);
   drawReloadErrorOverlay(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
                          shell.statusError());
@@ -1752,8 +1809,6 @@ bool SDLSession::Impl::frame() {
   if(!shell.profile().error().empty()) drawReloadErrorOverlay(sdl.renderer,static_cast<int>(shell.host().definition().logicalSize.x),shell.profile().error());
   finishLetterbox(sdl);
   SDL_RenderPresent(sdl.renderer);
-  shell.endFrame();
-  return running;
 }
 
 #ifndef __EMSCRIPTEN__
