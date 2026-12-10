@@ -1,4 +1,5 @@
 #include "game/GameHost.h"
+#include "profile/ProfileStore.h"
 #include "script/Error.h"
 
 #include <cmath>
@@ -101,6 +102,43 @@ void testWindowScale() {
                 host.definition().windowScale == 16,
             "invalid window scale leaves the running game intact");
   }
+}
+
+void testProfileSchema() {
+  glyph::game::GameHost host;
+  glyph::profile::ProfileStore store;
+  host.setProfile(&store);
+  host.loadSource(movingRectGame());
+  require(host.definition().profileSchema == 0, "existing games have no profile schema");
+  auto game = [](const std::string& schema) {
+    auto source = movingRectGame();
+    source.insert(source.find(":title"), ":profile-schema " + schema + " ");
+    return source;
+  };
+  for (const auto* invalid : {"0", "-1", "2147483648", "1.5", ":large"}) {
+    try {
+      host.loadSource(game(invalid));
+      require(false, "invalid profile schema must fail at load");
+    } catch (const glyph::script::ScriptError& error) {
+      require(std::string(error.what()).find(":profile-schema") != std::string::npos,
+              "invalid schema diagnostic identifies the field");
+    }
+  }
+  require(!host.reloadSourcePreservingState(game("1")).success, "adding a schema requires restart");
+  host.loadSource(game("2147483647"));
+  require(host.definition().profileSchema == 2147483647, "maximum profile schema");
+  host.loadSource(game("1"));
+  require(host.definition().profileSchema == 1, "minimum profile schema");
+  auto other = game("1");
+  other.replace(other.find("moving-rect"), 11, "other-game");
+  other += "\n(profile/set :balance 0)";
+  require(!host.reloadSourcePreservingState(other).success, "changing a protected game id requires restart");
+  require(store.get(":balance", glyph::script::Value::nil(), host.vm().interner()).kind ==
+              glyph::script::ValueKind::Nil, "rejected code cannot write the active profile");
+  require(!host.reloadSourcePreservingState(game("2")).success, "changing a schema requires restart");
+  require(!host.reloadSourcePreservingState(movingRectGame()).success, "removing a schema requires restart");
+  require(host.reloadSourcePreservingState("(def extra :keyword)\n" + game("1")).success &&
+              host.vm().profile() == &store, "same profile identity reloads across different intern tables");
 }
 
 void testPauseOwnership() {
@@ -439,6 +477,7 @@ void testArcadeExampleScenesCompileAndRender() {
 int main() {
   try {
     testWindowScale();
+    testProfileSchema();
     testPauseOwnership();
     testMilestoneAcceptanceGameLoop();
     testAccumulatorPauseAndReset();

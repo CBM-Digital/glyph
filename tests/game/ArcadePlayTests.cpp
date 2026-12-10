@@ -78,6 +78,40 @@ void testProfileTransactions(const std::filesystem::path& root) {
           "failed insertion leaves no entry");
   require(balance(restarted) == 4, "restart retains the purchase despite a stale backup");
 }
+void testSchemaRecovery(const std::filesystem::path& root) {
+  const auto path = root / "versioned";
+  const auto backup = path.string() + ".bak";
+  auto read = [](const std::filesystem::path& file) {
+    std::ifstream input(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(input), {});
+  };
+  const std::string good = "{:version 1 :data {:farm {:schema 1 :balance 8}}}";
+  const std::string future = "{:version 1 :data {:farm {:schema 3}}}";
+  StringInterner names;
+  std::ofstream(path) << good;
+  std::ofstream(backup) << future;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    profile::ProfileStore store(path, ":farm", 2);
+    require(store.status() == profile::Status::Future && !store.set(":farm", Value::nil(), names),
+            "a future backup blocks an older writer even with a valid primary");
+    require(read(path) == good && read(backup) == future && read(backup + ".recovery") == future,
+            "future bytes stay intact");
+  }
+  require(!std::filesystem::exists(backup + ".recovery.1"), "repeat recovery reuses preserved bytes");
+  std::ofstream(path) << "{:version 1 :data {:farm {:schema 0}}}";
+  std::ofstream(backup) << good;
+  profile::ProfileStore restored(path, ":farm", 2);
+  require(restored.status() == profile::Status::Recovered && read(path) == good,
+          "invalid nested schema restores from the validated backup");
+  require(read(path.string() + ".recovery") == good &&
+          read(path.string() + ".recovery.1").find(":schema 0") != std::string::npos,
+          "different damage preserves both originals");
+  std::ofstream(path) << "bad";
+  std::ofstream(backup) << "broken";
+  profile::ProfileStore blocked(path, ":farm", 2);
+  require(blocked.status() == profile::Status::Damaged && !blocked.set(":farm", Value::nil(), names),
+          "two damaged copies cannot be overwritten");
+}
 void testProfile(){
  auto root=std::filesystem::temp_directory_path()/"glyph-expedition-profile-tests";
  std::filesystem::create_directories(root);auto path=root/"profile.glyphdata";
@@ -96,6 +130,7 @@ void testProfile(){
  records.complete(vm.evalSource("{:game :comet :score 100 :medals 1}"),vm.interner());
  require(number(records.get(":comet-record",Value::nil(),vm.interner()),vm,":score")==500,"lower scores do not replace best");
  testProfileTransactions(root);
+ testSchemaRecovery(root);
  std::filesystem::remove_all(root);
 }
 void testRandom(){

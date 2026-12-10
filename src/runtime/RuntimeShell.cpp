@@ -138,6 +138,16 @@ void RuntimeShell::loadGameBundle(std::shared_ptr<assets::IAssetSource> assetSou
   paused_ = false;
 }
 
+void RuntimeShell::openProfile(const std::filesystem::path& path) {
+  const auto& game = host().definition();
+  if (game.profileSchema) {
+    setProfile(std::make_shared<profile::ProfileStore>(
+        path, std::string(host().vm().interner().resolve(game.id)), game.profileSchema));
+  } else {
+    setProfile(std::make_shared<profile::ProfileStore>(path));
+  }
+}
+
 void RuntimeShell::setProfile(std::shared_ptr<profile::ProfileStore> profile) {
   profile_ = std::move(profile);
   for (auto& scene : scenes_) scene->host.setProfile(profile_.get());

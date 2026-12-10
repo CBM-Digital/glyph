@@ -1806,7 +1806,7 @@ void SDLSession::Impl::present() {
     label("Arcade   /   B or Backspace",111,201,16);
     label("Quit       /   Y or Q",111,243,16);
   }
-  if(!shell.profile().error().empty()) drawReloadErrorOverlay(sdl.renderer,static_cast<int>(shell.host().definition().logicalSize.x),shell.profile().error());
+  if(!shell.host().definition().profileSchema && !shell.profile().error().empty()) drawReloadErrorOverlay(sdl.renderer,static_cast<int>(shell.host().definition().logicalSize.x),shell.profile().error());
   finishLetterbox(sdl);
   SDL_RenderPresent(sdl.renderer);
 }
@@ -1814,10 +1814,12 @@ void SDLSession::Impl::present() {
 #ifndef __EMSCRIPTEN__
 int runSDLAppWithShell(runtime::RuntimeShell shell, int maxFrames, const SDLAppOptions& options) {
   if(const char* overridePath=std::getenv("GLYPH_PROFILE_PATH")) {
-    shell.setProfile(std::make_shared<profile::ProfileStore>(overridePath));
+    shell.openProfile(overridePath);
   } else if(char* pref=SDL_GetPrefPath("Glyph","Arcade")) {
-    shell.setProfile(std::make_shared<profile::ProfileStore>(std::filesystem::path(pref)/"profile.glyphdata"));
+    shell.openProfile(std::filesystem::path(pref)/"profile.glyphdata");
     SDL_free(pref);
+  } else {
+    shell.openProfile({});
   }
   SDLSession session(std::move(shell), options);
   session.initialize();

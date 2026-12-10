@@ -2,6 +2,7 @@
 #include "script/Lexer.h"
 #include "script/Parser.h"
 #include "script/Error.h"
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -95,36 +96,118 @@ script::Value decode(const std::string& text, StringInterner& names) {
   if (program.size()!=1) throw script::RuntimeError("profile must contain one data value");
   return literal(program.front());
 }
+namespace {
+namespace fs = std::filesystem;
+enum class Kind { Missing, Valid, Damaged, Future };
+struct Record {
+  Kind kind = Kind::Damaged;
+  std::map<std::string, std::string> entries;
+};
+
+Record inspect(const fs::path& path, const std::string& key = {}, int schema = 0) {
+  try {
+    if (!fs::exists(path)) return {Kind::Missing, {}};
+    const auto size = fs::file_size(path);
+    if (size > 4 * 1024 * 1024) return {};
+    std::ifstream input(path, std::ios::binary);
+    std::string bytes(size, '\0');
+    if (!input.read(bytes.data(), size)) return {};
+    StringInterner names;
+    const auto root = decode(bytes, names);
+    if (root.kind != ValueKind::Map) return {};
+    const auto& version = root.map->at(names.intern(":version"));
+    if (version.kind != ValueKind::Number) return {};
+    if (version.number > 1) return {Kind::Future, {}};
+    const auto& data = root.map->at(names.intern(":data"));
+    if (version.number != 1 || data.kind != ValueKind::Map) return {};
+    if (schema && data.map->contains(names.intern(key))) {
+      const auto& game = data.map->at(names.intern(key));
+      if (game.kind != ValueKind::Map) return {};
+      const auto it = game.map->find(names.intern(":schema"));
+      if (it != game.map->end()) {
+        const auto& v = it->second;
+        if (v.kind != ValueKind::Number) return {};
+        if (v.number > schema) return {Kind::Future, {}};
+        if (v.number < 1 || std::floor(v.number) != v.number) return {};
+      }
+    }
+    Record result{Kind::Valid, {}};
+    for (const auto& [id, value] : *data.map)
+      result.entries[std::string(names.resolve(id))] = encode(value, names);
+    return result;
+  } catch (const std::exception&) { return {}; }
+}
+
+bool preserve(const fs::path& file) {
+  std::error_code error;
+  if (!fs::exists(file, error)) return !error;
+  for (unsigned i = 0; ; ++i) {
+    const fs::path copy = file.string() + ".recovery" + (i ? "." + std::to_string(i) : "");
+    if (fs::copy_file(file, copy, error)) return true;
+    if (error != std::errc::file_exists) return false;
+    std::ifstream original(file, std::ios::binary), prior(copy, std::ios::binary);
+    if (original && prior && std::equal(std::istreambuf_iterator<char>(original), {},
+                                        std::istreambuf_iterator<char>(prior), {})) return true;
+  }
+}
+} // namespace
+
 ProfileStore::ProfileStore(std::filesystem::path path, std::function<void()> onWrite, History history)
     : history_(history), path_(std::move(path)), onWrite_(std::move(onWrite)) {
   if (path_.empty()) return;
-  if (!std::filesystem::exists(path_) && !std::filesystem::exists(path_.string()+".bak")) return;
-  if (!load(path_)) {
-    if (!writable_) return; // Never downgrade a profile created by a newer release.
-    if (load(path_.string()+".bak")) error_ = "Recovered progress from backup";
-    else { entries_.clear(); error_ = "Could not read progress; original file retained"; writable_ = false; }
+  auto record = inspect(path_);
+  verified_ = path_;
+  if (record.kind != Kind::Valid && record.kind != Kind::Future) {
+    auto backup = inspect(path_.string() + ".bak");
+    if (record.kind == Kind::Missing && backup.kind == Kind::Missing) { verified_.clear(); return; }
+    record = std::move(backup);
+    verified_ = path_.string() + ".bak";
+    if (record.kind == Kind::Valid) {
+      status_ = Status::Recovered;
+      error_ = "Recovered progress from backup";
+    }
   }
+  if (record.kind != Kind::Valid) {
+    writable_ = false;
+    status_ = record.kind == Kind::Future ? Status::Future : Status::Damaged;
+    error_ = status_ == Status::Future ? "Progress belongs to a newer release" :
+                                       "Could not read progress; original file retained";
+  }
+  entries_ = std::move(record.entries);
 }
-bool ProfileStore::load(const std::filesystem::path& path) {
-  try {
-    std::ifstream input(path);
-    if (!input || std::filesystem::file_size(path)>4*1024*1024) return false;
-    std::ostringstream text; text << input.rdbuf();
-    StringInterner names;
-    const auto root = decode(text.str(), names);
-    if (root.kind!=script::ValueKind::Map) return false;
-    auto version = root.map->find(names.intern(":version"));
-    if (version==root.map->end() || version->second.kind!=script::ValueKind::Number) return false;
-    if (version->second.number>1) { writable_=false; error_="Progress belongs to a newer release"; return false; }
-    if (version->second.number!=1) return false;
-    const auto data = root.map->find(names.intern(":data"));
-    if (data==root.map->end() || data->second.kind!=script::ValueKind::Map) return false;
-    std::map<std::string,std::string> next;
-    for(const auto& [key,value] : *data->second.map) next[std::string(names.resolve(key))]=encode(value,names);
-    verified_ = path;
-    entries_=std::move(next); return true;
-  } catch(const std::exception&) { return false; }
+
+ProfileStore::ProfileStore(fs::path path, const std::string& gameKey, int schema)
+    : history_(History::KeepPrevious), path_(std::move(path)) {
+  writable_ = false;
+  status_ = Status::Unavailable;
+  if (path_.empty()) return;
+  const fs::path backup = path_.string() + ".bak";
+  auto primary = inspect(path_, gameKey, schema);
+  auto copy = inspect(backup, gameKey, schema);
+  const bool fresh = primary.kind == Kind::Missing && copy.kind == Kind::Missing;
+  const bool future = primary.kind == Kind::Future || copy.kind == Kind::Future;
+  if (future || (!fresh && primary.kind != Kind::Valid) || copy.kind == Kind::Damaged) {
+    const bool kept = preserve(path_);
+    const bool keptBackup = preserve(backup);
+    if (future) { status_ = Status::Future; return; }
+    if (!kept || !keptBackup) return;
+  }
+  if (!fresh && primary.kind != Kind::Valid) {
+    if (copy.kind != Kind::Valid) { status_ = Status::Damaged; return; }
+    const fs::path temp = path_.string() + ".restore.tmp";
+    std::error_code ec;
+    if (!fs::copy_file(backup, temp, fs::copy_options::overwrite_existing, ec) ||
+        !replaceFile(temp, path_)) return;
+    primary = std::move(copy);
+    status_ = Status::Recovered;
+  } else {
+    status_ = Status::Ready;
+  }
+  if (!fresh) verified_ = path_;
+  entries_ = std::move(primary.entries);
+  writable_ = true;
 }
+
 script::Value ProfileStore::get(const std::string& key, const script::Value& fallback, StringInterner& names) const {
   auto found=entries_.find(key);
   return found==entries_.end() ? fallback : decode(found->second,names);

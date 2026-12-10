@@ -465,6 +465,19 @@ Value nativeStringLength(VM&, const std::vector<Value>& args) {
   return Value::numberValue(static_cast<double>(args[0].text.size()));
 }
 
+Value nativeProfileStatus(VM& vm, const std::vector<Value>&) {
+  const char* status = ":unavailable";
+  if (vm.profile()) {
+    switch (vm.profile()->status()) {
+      case profile::Status::Ready: status = ":ready"; break;
+      case profile::Status::Recovered: status = ":recovered"; break;
+      case profile::Status::Future: status = ":future"; break;
+      case profile::Status::Damaged: status = ":damaged"; break;
+      case profile::Status::Unavailable: break;
+    }
+  }
+  return Value::keywordValue(vm.interner().intern(status));
+}
 Value nativeProfileGet(VM& vm, const std::vector<Value>& args) {
   if (args[0].kind != ValueKind::Keyword) throw RuntimeError("profile/get expects a keyword");
   return vm.profile() ? vm.profile()->get(std::string(vm.interner().resolve(args[0].id)), args[1], vm.interner()) : args[1];
@@ -975,6 +988,7 @@ void registerCoreNatives(VM& vm) {
   define(vm, "find", nativeFind, 2, 2);
   define(vm, "range", nativeRange, 1, 2);
 
+  define(vm, "profile/status", nativeProfileStatus, 0, 0);
   define(vm, "profile/get", nativeProfileGet, 2, 2);
   define(vm, "profile/set", nativeProfileSet, 2, 2);
   define(vm, "arcade/context", nativeArcadeContext, 0, 0);

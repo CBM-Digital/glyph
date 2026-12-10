@@ -259,6 +259,8 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
 
 Native hosts can pass `profile::History::KeepPrevious` as the third `ProfileStore` argument to keep the prior verified bytes in `.previous` and receive false on serialization errors. A profile holds up to 4 MiB, with up to 1 MiB per encoded value.
 
+Native games can declare `:profile-schema 2` to validate the record stored under their game ID. Use a map with a positive integer `:schema` field. Older records without the field are accepted. Read `(profile/status)` in the first update. With `:ready` or `:recovered`, load your record normally. With `:damaged`, `:future` or `:unavailable`, the store refuses writes and the game owns its recovery screen. Both primary and backup are inspected before restoration, and original files are preserved as numbered `.recovery` copies. Restart to change the protected game ID or schema.
+
 ## Browser player
 
 With Bash, Git, Python 3, CMake and Ninja installed, run the following from the Glyph checkout. The first build downloads a pinned emsdk into the ignored build directory if Emscripten 4.0.23 is not active. Activation stays local to the script. The first build also needs network access for Emscripten ports.

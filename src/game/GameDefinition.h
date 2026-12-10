@@ -12,6 +12,7 @@ struct GameDefinition {
   std::string title;
   Vec2 logicalSize {};
   int windowScale = 1;
+  int profileSchema = 0;
   bool gameHandlesPause = false;
 
   script::Value initialState;

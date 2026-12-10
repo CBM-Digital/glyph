@@ -78,6 +78,12 @@ ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std:
                                                    const script::VM::SourceReader& read) {
   try {
     LoadedScript loaded = compileSource(source, std::move(file), read);
+    const auto& current = instance_.definition;
+    if (instance_.active && (current.profileSchema || loaded.definition.profileSchema) &&
+        (current.profileSchema != loaded.definition.profileSchema ||
+         vm_.interner().resolve(current.id) != loaded.vm.interner().resolve(loaded.definition.id))) {
+      fail("restart required to change game id or :profile-schema");
+    }
     script::Value preservedState = remapStateForReload(instance_.state, vm_.interner(), loaded.vm.interner());
 
     const auto randomState = vm_.randomState();
@@ -111,7 +117,8 @@ GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::str
     };
   }
   installColorSampler(loaded.vm, std::move(reader));
-  loaded.vm.setProfile(profile_);
+  // A candidate's top-level forms run before we can verify its profile identity.
+  if (!instance_.active || !instance_.definition.profileSchema) loaded.vm.setProfile(profile_);
   loaded.vm.setInputSystem(&input_);
   loaded.vm.setAudioSystem(&audio_);
   loaded.vm.setNavigationSystem(&navigation_);
@@ -131,6 +138,7 @@ GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::str
 
   loaded.definition = extractDefinition(loaded.vm, *metadata);
   loaded.assets.loadManifest(loaded.definition.assetManifest, loaded.vm.interner());
+  loaded.vm.setProfile(profile_);
   return loaded;
 }
 
@@ -247,6 +255,16 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
       fail("game :window-scale must be an integer from 1 to 16");
     }
     definition.windowScale = static_cast<int>(value.number);
+  }
+
+  const auto schema = metadata.map->find(vm.interner().intern(":profile-schema"));
+  if (schema != metadata.map->end()) {
+    const auto& value = schema->second;
+    if (value.kind != script::ValueKind::Number || value.number < 1 || value.number > 2147483647 ||
+        std::floor(value.number) != value.number) {
+      fail("game :profile-schema must be an integer from 1 to 2147483647");
+    }
+    definition.profileSchema = static_cast<int>(value.number);
   }
 
   const auto pause = metadata.map->find(vm.interner().intern(":pause"));

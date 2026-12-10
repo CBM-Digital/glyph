@@ -9,17 +9,20 @@ namespace glyph::profile {
 // Data-only serialization: profile files are never evaluated as programs.
 std::string encode(const script::Value&, const StringInterner&);
 script::Value decode(const std::string&, StringInterner&);
+enum class Status { Ready, Recovered, Damaged, Future, Unavailable };
 enum class History { LatestOnly, KeepPrevious };
 class ProfileStore {
 public:
   explicit ProfileStore(std::filesystem::path path = {}, std::function<void()> onWrite = {},
                         History history = History::LatestOnly);
+  ProfileStore(std::filesystem::path path, const std::string& gameKey, int schema);
+  Status status() const { return status_; }
   script::Value get(const std::string& key, const script::Value& fallback, StringInterner&) const;
   bool set(const std::string& key, const script::Value&, const StringInterner&);
   bool complete(const script::Value& result, StringInterner&);
   const std::string& error() const { return error_; }
 private:
-  bool load(const std::filesystem::path&);
+  Status status_ = Status::Ready;
   bool flush(const std::map<std::string, std::string>& next);
   History history_;
   std::filesystem::path verified_;
