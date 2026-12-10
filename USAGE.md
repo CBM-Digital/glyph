@@ -376,3 +376,7 @@ Use a sampled daylight colour as ambient to combine lamps with the seasonal cloc
 ## Local macOS app export
 
 On Apple Silicon with Homebrew SDL2 compatibility libraries, Xcode command line tools and Python 3.12+, stage a fresh App.app/Contents with Resources and Info.plist. Set CFBundleExecutable, CFBundleIdentifier, CFBundlePackageType (APPL), GlyphEntry (a scene filename in Resources), GlyphProfileDirectory and GlyphProfileFile. Keep MacOS and Frameworks absent. Run `python3 tools/package_mac.py App.app` to build the player, collect notices, relocate libraries and ad hoc sign the app for local testing. This preset supports PNG, WAV and Vorbis. It downloads verified sources on first use. Run `python3 tests/mac_bundle.py` for a complete example and isolated launch.
+
+## Offline web startup
+
+After staging the player and games in a dedicated public directory, run `python3 tools/offline_web.py build/web/player`. Deploy the complete directory together over HTTPS or localhost. This adds a versioned service worker and registers it from index.html. All public files except the Notices directory and the worker itself are cached for play. Rerun after changing any staged file. Use `--namespace` to retain an existing cache prefix. Each URL scope has its own cache. A failed integrity check keeps the last installed release available.
