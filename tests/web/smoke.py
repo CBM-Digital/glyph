@@ -21,6 +21,11 @@ ARCADE = "Glyph Arcade / Expedition"
 
 
 class StaticFiles(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        # Fixtures replace manifests within a single Last-Modified second.
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def log_message(self, *args):
         pass
 

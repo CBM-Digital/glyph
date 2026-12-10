@@ -253,14 +253,10 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
 
 ## Browser player
 
-Build the player once with CMake, Ninja, and Emscripten 4.0.23. From the Glyph repository, with an emsdk installation available, run these commands.
+With Bash, Git, Python 3, CMake and Ninja installed, run the following from the Glyph checkout. The first build downloads a pinned emsdk into the ignored build directory if Emscripten 4.0.23 is not active. Activation stays local to the script. The first build also needs network access for Emscripten ports.
 
 ```sh
-/path/to/emsdk/emsdk install 4.0.23
-/path/to/emsdk/emsdk activate 4.0.23
-source /path/to/emsdk/emsdk_env.sh
-emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/web --target glyph_web
+tools/build-web.sh
 ```
 
 The player files are `build/web/player/index.html`, `glyph.js`, and `glyph.wasm`. To add a game, use Python 3 with the bundle root, entry relative to that root, stable game ID, and destination. The packager copies the game files and lists them in `game.json`.
