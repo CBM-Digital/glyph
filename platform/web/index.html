@@ -51,33 +51,8 @@ async function restore(id) {
   return path;
 }
 
-function relativeFile(path) {
-  return typeof path === "string" && !/[\\\u0000]/.test(path) &&
-    path.split("/").every(part => part && part !== "." && part !== "..");
-}
-
-async function read(url, format) {
-  try {
-    const response = await fetch(url, {cache: "no-cache"});
-    if (!response.ok) throw Error("HTTP " + response.status);
-    return await response[format]();
-  } catch (error) {
-    throw Error(url + " — " + error.message);
-  }
-}
-
 async function start() {
   const selected = new URLSearchParams(location.search).get("game") ?? "games/arcade/game.json";
-  const url = new URL(selected, location.href);
-  const manifest = await read(url, "json");
-  if (!manifest || typeof manifest.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(manifest.id) ||
-      !Array.isArray(manifest.files) || !manifest.files.every(relativeFile)) {
-    throw Error("Invalid game manifest at " + url);
-  }
-  if (!relativeFile(manifest.entry) || !manifest.entry.endsWith(".glyph") ||
-      !manifest.files.includes(manifest.entry)) {
-    throw Error("Missing or invalid entry " + manifest.entry + " in " + url);
-  }
   player = await createGlyph({
     canvas, saveProgress, reportError,
     sceneChanged(title, width, height) {
@@ -87,17 +62,10 @@ async function start() {
     },
     finished() { active = false; replay.hidden = false; replay.focus(); }
   });
-  await Promise.all(manifest.files.map(async path => {
-    const fileURL = new URL("./" + path.split("/").map(encodeURIComponent).join("/"), url);
-    const bytes = await read(fileURL, "arrayBuffer");
-    const target = "/game/" + path;
-    player.FS.mkdirTree(target.slice(0, target.lastIndexOf("/")));
-    player.FS.writeFile(target, new Uint8Array(bytes));
-  }));
+  const manifest = await player.loadBundle(selected);
   const profile = await restore(manifest.id);
   statusLine.hidden = true;
-  active = !!player.ccall("glyph_start", "number", ["string", "string"], [manifest.entry, profile]);
-  if (active) player.installLifecycle();
+  active = player.startGame(manifest.entry, profile);
 }
 
 replay.onclick = async () => { await profiles?.pending; location.reload(); };

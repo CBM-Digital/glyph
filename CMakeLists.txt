@@ -96,6 +96,7 @@ if(EMSCRIPTEN)
   target_link_options(glyph_web PRIVATE ${glyph_ports} -fexceptions --no-entry -lidbfs.js
       --pre-js "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
       "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/profile.js'"
+      "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/bundle.js'"
       -sEXPORTED_FUNCTIONS=_malloc,_free
       -sMODULARIZE -sEXPORT_NAME=createGlyph -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH
       -sSTACK_SIZE=1048576 -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,ccall)
@@ -106,6 +107,7 @@ if(EMSCRIPTEN)
   set_property(TARGET glyph_web APPEND PROPERTY LINK_DEPENDS
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/profile.js"
+      "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/bundle.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/capabilities.json")
   add_custom_command(TARGET glyph_web POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different

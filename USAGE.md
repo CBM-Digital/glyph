@@ -384,3 +384,13 @@ After staging the player and games in a dedicated public directory, run `python3
 Browser hosts can call `player.inspectProfile(bytes, ":game-key", maxSchema)` before replacing a stored backup. Pass a Uint8Array and the profile keyword, including its colon. The result is `valid`, `future` or `damaged`. Inspection uses the native data parser and makes no writes. Preserve both originals if either requires a newer reader.
 
 The stock web player imports a game's IDBFS profile once and then stores revision-checked primary and backup bytes in IndexedDB. An older tab cannot replace migrated progress. Embedders can create one session with `player.createProfile(id, {database, lockPrefix, key, schema, onConflict})`. Pass the same database and lock names when upgrading an existing deployment. Call `await session.restore()` before starting the game. An empty path with status `locked` or `recovery` means persistent writes are disabled. Keep temporary play separate. Call `session.save()` from saveProgress and await `session.pending` before an intentional reload. A failed transaction disables further writes and invokes onConflict.
+
+## Canvas-only web export
+
+After `tools/build-web.sh`, run `python3 tools/export_web.py examples/moving-rect build/rect-site --config rect.json` with a fresh site directory. A minimal rect.json contains
+
+```json
+{"title":"Moving Rect","size":[360,640],"id":"rect","entry":"game.glyph","background":"#0b1219"}
+```
+
+This export fixes the game identity and entry, includes offline support and displays only a canvas. It ignores query-string game selection. Supply `profile` with the createProfile options and `namespace` and `gateKey` to retain existing storage names. Optional `sessions.locked` and `sessions.recovery` are serialized Glyph profiles for isolated play. Optional `retry` maps flat filenames including retry.glyph to base64 file contents. The fallback runs from memory when fetching or starting the game fails. In a locked session, setting `:host-retry` to true reloads the page. Errors before the WebAssembly runtime loads require a browser reload.

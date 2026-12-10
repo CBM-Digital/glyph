@@ -1,0 +1,106 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PAGE_TITLE</title>
+<link rel="icon" href="data:,">
+<style>
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: BACKGROUND;
+}
+canvas {
+  display: block;
+  outline: none;
+  touch-action: none;
+  width: min(100vw, calc(100vh * WIDTH / HEIGHT)) !important;
+  width: min(100vw, calc(100dvh * WIDTH / HEIGHT)) !important;
+  height: auto !important;
+  aspect-ratio: WIDTH / HEIGHT;
+  image-rendering: pixelated;
+}
+</style>
+<canvas id="canvas" width="WIDTH" height="HEIGHT" tabindex="0"></canvas>
+<script src="glyph.js"></script>
+<script>
+"use strict";
+const config = SITE_CONFIG;
+const canvas = document.querySelector("canvas");
+let player;
+let active = false;
+let profiles;
+let hostGate = "none";
+let persistent = false;
+let pendingSave;
+
+// Gate state belongs to the Glyph scene. This separate in-memory profile
+// carries just its initial condition and can never address the real files.
+function isolatedProfile(reason) {
+  persistent = false;
+  hostGate = reason;
+  const path = "/session/profile.glyphdata";
+  player.FS.mkdirTree("/session");
+  player.FS.writeFile(path, config.sessions?.[reason] ?? "{:version 1 :data {}}");
+  return path;
+}
+
+function stopForOtherTab() {
+  persistent = false;
+  player._glyph_background(1);
+  // Reload into the locked scene even if the other writer has already
+  // closed. Only a deliberate retry may fetch its newer snapshot.
+  try { sessionStorage.setItem(config.gateKey, "locked"); }
+  catch { return; }
+  location.reload();
+}
+
+async function restore(id) {
+  try {
+    const blocked = sessionStorage.getItem(config.gateKey);
+    sessionStorage.removeItem(config.gateKey);
+    if (blocked) return isolatedProfile("locked");
+  } catch { return isolatedProfile("recovery"); }
+  profiles = player.createProfile(id, {
+    ...config.profile, onConflict: stopForOtherTab
+  });
+  const path = await profiles.restore();
+  if (!path) return isolatedProfile(profiles.status);
+  persistent = true;
+  return path;
+}
+
+function saveProgress() {
+  if (hostGate === "locked") {
+    const signal = player.FS.readFile("/session/profile.glyphdata", {encoding: "utf8"});
+    if (signal.includes(":host-retry true")) location.reload();
+  }
+  if (!persistent) return;
+  const writing = profiles.save();
+  if (writing && !pendingSave) pendingSave = writing.finally(() => { pendingSave = undefined; });
+}
+
+async function start() {
+  player = await createGlyph({
+    canvas, saveProgress, reportError: message => console.error(message),
+    sceneChanged() {}, finished() { active = false; }
+  });
+  try {
+    const manifest = await player.loadBundle("game/game.json", config);
+    const profile = await restore(manifest.id);
+    active = player.startGame(manifest.entry, profile);
+    if (active) return;
+  } catch (error) {
+    console.error(error);
+  }
+  persistent = false;
+  if (!config.retry) return;
+  player.FS.mkdirTree("/game");
+  for (const [file, data] of Object.entries(config.retry))
+    player.FS.writeFile("/game/" + file, Uint8Array.from(atob(data), c => c.charCodeAt(0)));
+  active = player.startGame("retry.glyph", isolatedProfile("locked"));
+}
+start().catch(error => console.error(error));
+</script>
