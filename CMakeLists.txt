@@ -85,6 +85,31 @@ else()
   target_compile_options(glyph_script PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+# The desktop CLI and linked browser player use the same release metadata.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/engine.json")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/engine.json" GLYPH_INFO)
+string(JSON GLYPH_VERSION GET "${GLYPH_INFO}" version)
+string(JSON GLYPH_API GET "${GLYPH_INFO}" api)
+set(GLYPH_REVISION "unknown")
+find_package(Git QUIET)
+if(Git_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+  execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE GLYPH_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+function(glyph_features target)
+  set(info "{\"version\":\"${GLYPH_VERSION}\",\"api\":${GLYPH_API},\"revision\":\"${GLYPH_REVISION}\",\"target\":\"${target}\"}")
+  foreach(group common ${target})
+    string(JSON count LENGTH "${GLYPH_INFO}" ${group})
+    math(EXPR last "${count} - 1")
+    foreach(index RANGE ${last})
+      string(JSON feature GET "${GLYPH_INFO}" ${group} ${index})
+      string(JSON info SET "${info}" "${feature}" true)
+    endforeach()
+  endforeach()
+  set(GLYPH_FEATURES "${info}" PARENT_SCOPE)
+endfunction()
+
 if(EMSCRIPTEN)
   add_executable(glyph_web src/platform/WebApp.cpp src/platform/SDLDesktopApp.cpp)
   target_link_libraries(glyph_web PRIVATE glyph_script)
@@ -103,21 +128,29 @@ if(EMSCRIPTEN)
   set_target_properties(glyph_web PROPERTIES OUTPUT_NAME glyph SUFFIX ".js"
       RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/player")
   configure_file(platform/web/index.html player/index.html COPYONLY)
+  glyph_features(web)
+  configure_file(platform/web/capabilities.json.in web-capabilities.json @ONLY)
   # Publish capabilities only after a successful player link.
   set_property(TARGET glyph_web APPEND PROPERTY LINK_DEPENDS
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/profile.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/bundle.js"
-      "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/capabilities.json")
+      "${CMAKE_CURRENT_BINARY_DIR}/web-capabilities.json")
   add_custom_command(TARGET glyph_web POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/capabilities.json"
+        "${CMAKE_CURRENT_BINARY_DIR}/web-capabilities.json"
         "$<TARGET_FILE_DIR:glyph_web>/capabilities.json")
 endif()
 
 if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   target_compile_definitions(glyph_script PRIVATE GLYPH_DESKTOP_PROFILE_LOCK=1)
   add_executable(glyph src/app/Main.cpp)
+  glyph_features(desktop)
+  if(NOT SDL2_FOUND)
+    string(JSON GLYPH_FEATURES REMOVE "${GLYPH_FEATURES}" liveResize)
+  endif()
+  configure_file(src/app/BuildInfo.h.in generated/BuildInfo.h @ONLY)
+  target_include_directories(glyph PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_link_libraries(glyph PRIVATE glyph_script)
 
   if(SDL2_FOUND)

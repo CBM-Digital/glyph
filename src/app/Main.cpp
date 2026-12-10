@@ -1,3 +1,4 @@
+#include "BuildInfo.h"
 #include "game/GameHost.h"
 #include "assets/AssetSource.h"
 #include "render/DrawCommand.h"
@@ -141,6 +142,14 @@ int runGame(int argc, char** argv) {
 
 int main(int argc, char** argv) {
   try {
+    if (argc == 2 && std::string(argv[1]) == "--version") {
+      std::cout << "Glyph " << glyph::build::version << '\n';
+      return 0;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--capabilities") {
+      std::cout << glyph::build::capabilities << '\n';
+      return 0;
+    }
 #if defined(__APPLE__) && GLYPH_HAS_SDL
     if (const auto result = glyph::platform::runMacBundle(argc, argv)) return *result;
 #endif

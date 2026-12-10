@@ -8,6 +8,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: tools/build-web.sh
+      - run: python3 tools/doctor.py web --built
+      - run: python3 tests/platform/test_doctor.py
       - name: Check browser runtime notices
         run: |
           for library in Emscripten SDL2 SDL2_image SDL2_ttf SDL2_mixer FreeType-FTL HarfBuzz libjpeg libpng libogg libvorbis zlib stb_image; do

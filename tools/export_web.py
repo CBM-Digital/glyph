@@ -9,6 +9,7 @@ import re
 import shutil
 import sys
 
+from doctor import require, revision
 from offline_web import finalize
 from package_web import package
 
@@ -18,14 +19,19 @@ ROOT = Path(__file__).resolve().parents[1]
 def export(root, site, config):
     player = ROOT / "build/web/player"
     features = json.loads((player / "capabilities.json").read_text())
-    for name in (
-        "bundleLoader",
-        "transactionalProfiles",
-        "browserLifecycle",
-        *config.get("requires", []),
-    ):
-        if features.get(name) is not True:
-            raise ValueError(f"Rebuild Glyph with tools/build-web.sh for {name}")
+    require(
+        "web",
+        features,
+        {
+            "web": [
+                "bundleLoader",
+                "transactionalProfiles",
+                "browserLifecycle",
+                *config.get("requires", []),
+            ]
+        },
+        revision(),
+    )
     if not (player / "Notices/Emscripten.txt").is_file():
         raise ValueError("Rebuild web notices with tools/build-web.sh")
     if site.exists() and any(item.name != "Notices" for item in site.iterdir()):

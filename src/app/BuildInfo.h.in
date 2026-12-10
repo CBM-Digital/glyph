@@ -1,0 +1,5 @@
+#pragma once
+namespace glyph::build {
+inline constexpr char version[] = "@GLYPH_VERSION@";
+inline constexpr char capabilities[] = R"glyph(@GLYPH_FEATURES@)glyph";
+}

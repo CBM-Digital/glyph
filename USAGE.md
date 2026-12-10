@@ -394,3 +394,9 @@ After `tools/build-web.sh`, run `python3 tools/export_web.py examples/moving-rec
 ```
 
 This export fixes the game identity and entry, includes offline support and displays only a canvas. It ignores query-string game selection. Supply `profile` with the createProfile options and `namespace` and `gateKey` to retain existing storage names. Optional `sessions.locked` and `sessions.recovery` are serialized Glyph profiles for isolated play. Optional `retry` maps flat filenames including retry.glyph to base64 file contents. The fallback runs from memory when fetching or starting the game fails. In a locked session, setting `:host-retry` to true reloads the page. Errors before the WebAssembly runtime loads require a browser reload.
+
+## Version and setup checks
+
+Run `python3 tools/doctor.py desktop`, replacing desktop with web, ios or android for other targets. This checks local prerequisites and reports the checkout's declared capabilities. Use `--built` for desktop or web to check the compiled CLI or linked browser manifest against the checkout. Run `build/glyph --version` or `build/glyph --capabilities` without starting a game. The revision is the configured Git HEAD. It does not certify a clean working tree.
+
+Pass `--pin path/to/glyph.rev` to require an exact 40-character commit and `--requirements game.json` for a game contract such as `{"api":1,"common":["gamePause"],"web":["bundleLoader"]}`. The checker reads the common list and the selected target list. A missing capability, mismatched pin or stale player exits nonzero. Mobile checks cover the source and build tools. Use the export and install tests to verify actual mobile artifacts.

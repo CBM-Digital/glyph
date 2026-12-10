@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0-dev",
+  "api": 1,
+  "common": ["gamePause", "atomicProfileSet", "profileStatus", "pointerEdgePositions"],
+  "desktop": ["windowScale", "liveResize", "exclusiveProfile"],
+  "web": ["browserLifecycle", "inspectProfile", "transactionalProfiles", "bundleLoader"],
+  "ios": ["cancelOutsideTouch", "simulatorExport"],
+  "android": ["cancelOutsideTouch", "backPauses", "verifiedApk"]
+}

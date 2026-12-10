@@ -15,6 +15,8 @@ jobs:
           python-version: '3.12'
       - run: brew install cmake ninja pkg-config sdl2 sdl2_image sdl2_ttf sdl2_mixer
       - run: python3 tools/desktop.py test
+      - run: python3 tools/doctor.py desktop --built
+      - run: python3 tests/platform/test_doctor.py
       - run: python3 tests/mac_bundle.py
       - name: Reinstall and restart the simulator game with app sockets denied
         run: python3 tests/ios_bundle.py
