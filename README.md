@@ -3306,3 +3306,10 @@ giving simulated Unix seconds, real Unix seconds at the anchor, and the time
 multiplier (0 to 3600). Replace the file atomically to change time. The preview
 uses `test-<file>` in that directory, runs while unfocused and pauses when
 minimized. Set `GlyphPreviewTitle` to customize the preview window suffix.
+
+### Optional release audio encoder
+
+Run `python3 tools/encoder.py` to print the path to FFmpeg 9.0 with libvorbis.
+The first run uses pip to install a hash-checked binary wheel into the local
+build tree. No system Python packages change. Use `--offline` to require an
+existing installation. The encoder is a build tool and is not shipped with games.
