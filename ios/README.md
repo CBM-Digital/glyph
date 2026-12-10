@@ -42,3 +42,9 @@ Optional `--version`, `--build` and `--icon` set release metadata and the PNG ic
 
 
 Run `python3 tools/mobile_deps.py` to prepare all SDL inputs ahead of time. Add `--offline` to check cache availability. Explicit `--sdl2`, `--sdl2_image`, `--sdl2_ttf` and `--sdl2_mixer` source paths override individual pins. Use `--sdl-notices DIRECTORY` to collect the stock media notices, including vendored FreeType and stb Vorbis.
+
+## Offline reinstall check
+
+Run `python3 tests/ios_bundle.py` to build a two-visit counter and verify that the second launch reads the first save. To exercise a game that writes progress on each startup, run `python3 tools/check_ios.py build/game.zip build/new-results`. Use a new output directory. Optional `--seed PATH` copies a test profile into the fresh app container before launch.
+
+This requires an installed runtime supporting iPhone 16. The check creates and deletes its own simulator. It extracts the signed ZIP, verifies the signature, installs twice, checks the save before relaunch and compares primary and backup after each run. The results directory contains screenshots and profile copies. Compare game-specific progress in those files. Two test libraries loaded by simctl deny and probe IPv4 and IPv6 TCP and UDP sockets in the game process only. Neither library is packaged. System services and physical-device airplane mode are outside this check.
