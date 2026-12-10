@@ -179,6 +179,7 @@ struct SDLState {
   std::optional<SDL_FingerID> activeFinger;
   bool backgrounded = false;
   bool userPaused = false;
+  bool pendingSuspend = false;
   float musicVolume = 0.2f;
   SDL_GameController* controller = nullptr;
   std::set<SDL_Keycode> keys;
@@ -755,8 +756,34 @@ void clearControls(SDLState& sdl, runtime::RuntimeShell& shell) {
 }
 void setLifecyclePaused(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
   sdl.backgrounded=paused;
-  if(paused) { clearControls(sdl,shell); sdl.userPaused=true; }
+  if(paused) {
+    clearControls(sdl,shell);
+    if(shell.host().definition().gameHandlesPause) sdl.pendingSuspend=true;
+    else sdl.userPaused=true;
+  }
   updatePause(sdl,shell);
+}
+void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected=false) {
+  clearControls(sdl,shell);
+  if(shell.host().definition().gameHandlesPause) {
+    if(disconnected) sdl.pendingSuspend=true;
+    else {
+      shell.setActionDown(":pause",true);
+      shell.setActionDown(":pause",false);
+    }
+    return;
+  }
+  sdl.userPaused=disconnected || !sdl.userPaused;
+  updatePause(sdl,shell);
+}
+void deliverPendingSuspend(SDLState& sdl, runtime::RuntimeShell& shell) {
+  // Deliver once on the first foreground frame, after stale input is discarded.
+  if(sdl.pendingSuspend) {
+    sdl.pendingSuspend=false;
+    clearControls(sdl,shell);
+    shell.setActionDown(":suspend",true);
+    shell.setActionDown(":suspend",false);
+  }
 }
 void refreshControls(SDLState& sdl, runtime::RuntimeShell& shell) {
   const auto key=[&](SDL_Keycode k){ return sdl.keys.count(k)>0; };
@@ -1312,7 +1339,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     const auto key=event.key.keysym.sym;
     if(down && event.key.repeat) break;
     if(key==SDLK_ESCAPE || key==SDLK_AC_BACK) {
-      if(down) { sdl.userPaused=!sdl.userPaused; clearControls(sdl,shell); updatePause(sdl,shell); }
+      if(down) requestPause(sdl,shell);
       break;
     }
     if(sdl.userPaused && down) {
@@ -1331,7 +1358,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
   case SDL_CONTROLLERDEVICEREMOVED:
     if(sdl.controller && event.cdevice.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(sdl.controller))) {
       SDL_GameControllerClose(sdl.controller); sdl.controller=nullptr;
-      clearControls(sdl,shell); sdl.userPaused=true; updatePause(sdl,shell);
+      requestPause(sdl,shell,true);
     }
     break;
   case SDL_CONTROLLERAXISMOTION: {
@@ -1346,7 +1373,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     const bool down=event.type==SDL_CONTROLLERBUTTONDOWN;
     const auto button=event.cbutton.button;
     if(button==SDL_CONTROLLER_BUTTON_START) {
-      if(down) { sdl.userPaused=!sdl.userPaused; clearControls(sdl,shell); updatePause(sdl,shell); }
+      if(down) requestPause(sdl,shell);
       break;
     }
     if(sdl.userPaused && down) {
@@ -1630,6 +1657,7 @@ bool SDLSession::Impl::frame() {
 
   if (options.hotReload) pollReload(dt);
 
+  deliverPendingSuspend(sdl,shell);
   if(sdl.userPaused) shell.input().clear();
   shell.tick(std::min(dt, 0.25));
   processAudio(sdl, shell.host());

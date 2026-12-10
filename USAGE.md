@@ -66,7 +66,9 @@ pause: Escape / controller Start / Android Back
 pointer: mouse position and button
 ```
 
-Pause menu: Enter/A resumes, Backspace/B returns to the arcade, Q/Y quits. Losing focus pauses the game; resume deliberately after returning. Alpine supports two touch contacts: drag on the left to steer/tuck/brake and tap on the right to jump. Touch behavior has automated adapter coverage, but still requires device testing.
+Add `:pause :game` to a game declaration to draw your own pause screen. Escape, controller Start and Android Back send `(pressed? :pause)`. On return from the background or controller disconnect, `(pressed? :suspend)` requests a pause even if already paused. Handle it idempotently. The game owns updates, audio and resume while its pause screen is visible.
+
+Default pause menu: Enter/A resumes, Backspace/B returns to the arcade, Q/Y quits. Losing focus pauses the game; resume deliberately after returning. Alpine supports two touch contacts: drag on the left to steer/tuck/brake and tap on the right to jump. Touch behavior has automated adapter coverage, but still requires device testing.
 
 For smoke tests, `--frames` closes the SDL window after a fixed number of rendered frames:
 
