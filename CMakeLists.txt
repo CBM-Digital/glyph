@@ -117,6 +117,17 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
 
   if(SDL2_FOUND)
     target_sources(glyph PRIVATE src/platform/SDLDesktopApp.cpp)
+    if(APPLE)
+      enable_language(OBJCXX)
+      target_sources(glyph PRIVATE src/platform/MacBundle.mm)
+      set_target_properties(glyph PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+      target_link_libraries(glyph PRIVATE "-framework Foundation")
+      find_package(Python3 QUIET COMPONENTS Interpreter)
+      if(Python3_Interpreter_FOUND)
+        add_test(NAME glyph_mac_bundle_tests COMMAND "${Python3_EXECUTABLE}"
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/platform/mac_bundle.py" $<TARGET_FILE:glyph>)
+      endif()
+    endif()
     target_compile_definitions(glyph PRIVATE GLYPH_HAS_SDL=1)
     target_include_directories(glyph PRIVATE
       ${SDL2_INCLUDE_DIRS}

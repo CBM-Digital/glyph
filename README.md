@@ -3281,3 +3281,28 @@ complex engine object model
 The success of Glyph is not measured by how many engine features it has.
 
 It is measured by whether a developer can make a fun, polished arcade game in a tiny script file, iterate live, and ship it inside a real product.
+
+### macOS game bundles
+
+Copy the media-enabled `glyph` executable into `Contents/MacOS` under the name
+in `CFBundleExecutable`. Put the game tree in `Contents/Resources`. Set these
+string keys in `Contents/Info.plist` to launch it directly.
+
+| Key | Example |
+| --- | --- |
+| GlyphEntry | game.glyph |
+| GlyphProfileDirectory | My Game |
+| GlyphProfileFile | progress.glyphdata |
+
+Each value is a single path component. Saves live under the user's
+`Library/Application Support/<directory>/<file>`. The environment variable
+`GLYPH_PROFILE_PATH` overrides that path for isolated tests. Optional booleans
+`GlyphBlackLetterbox` and `GlyphLowLatencyAudio` select black margins and a
+1024-frame audio buffer. Bundle and sign the linked libraries before distribution.
+
+For a clock preview, launch the executable with `--lab-session DIRECTORY`.
+The directory must contain `clock.txt` with three whitespace-separated numbers
+giving simulated Unix seconds, real Unix seconds at the anchor, and the time
+multiplier (0 to 3600). Replace the file atomically to change time. The preview
+uses `test-<file>` in that directory, runs while unfocused and pauses when
+minimized. Set `GlyphPreviewTitle` to customize the preview window suffix.

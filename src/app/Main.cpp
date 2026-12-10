@@ -16,6 +16,11 @@
 #include <sstream>
 #include <string>
 
+#if defined(__APPLE__) && GLYPH_HAS_SDL
+#include <optional>
+namespace glyph::platform { std::optional<int> runMacBundle(int argc, char** argv); }
+#endif
+
 namespace {
 
 std::string readFile(const std::string& file) {
@@ -136,6 +141,9 @@ int runGame(int argc, char** argv) {
 
 int main(int argc, char** argv) {
   try {
+#if defined(__APPLE__) && GLYPH_HAS_SDL
+    if (const auto result = glyph::platform::runMacBundle(argc, argv)) return *result;
+#endif
     if (argc > 1 && std::string(argv[1]) == "--run") {
       return runGame(argc, argv);
     }
@@ -162,7 +170,7 @@ int main(int argc, char** argv) {
       return 1;
 #endif
     }
-  } catch (const glyph::script::ScriptError& error) {
+  } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;
   }

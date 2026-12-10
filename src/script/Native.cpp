@@ -841,9 +841,9 @@ void define(VM& vm, std::string_view name, NativeFn fn, int minArgs = 0, int max
 
 } // namespace
 
-void registerCoreNatives(VM& vm) {
-  define(vm, "time/now", [](VM& vm, const std::vector<Value>&) {
-    const auto epoch = std::time(nullptr);
+void installClock(VM& vm, std::function<std::time_t()> now) {
+  define(vm, "time/now", [now = std::move(now)](VM& vm, const std::vector<Value>&) {
+    const auto epoch = now();
     std::tm local{};
 #ifdef _WIN32
     if (localtime_s(&local, &epoch) != 0)
@@ -865,6 +865,10 @@ void registerCoreNatives(VM& vm) {
     put(":second", local.tm_sec);
     return Value::mapValue(std::move(fields));
   }, 0, 0);
+}
+
+void registerCoreNatives(VM& vm) {
+  installClock(vm, [] { return std::time(nullptr); });
   define(vm, "color-filter", [](VM& vm, const std::vector<Value>& args) {
     return nativeParentRenderNode(vm, args, ":color-filter");
   });
