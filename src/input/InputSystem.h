@@ -40,6 +40,8 @@ public:
   void setActionDown(StringId action, bool down);
   void setAxis(StringId action, float value);
   void setPointerDown(bool down, Vec2 position);
+  void cancelPointer();
+  void cancelAction(StringId action);
   void setPointerPosition(Vec2 position);
   void setSwipe(SwipeDirection direction);
 

@@ -104,6 +104,50 @@ static void testLetterboxedFinger(platform::SDLState& sdl, runtime::RuntimeShell
   SDL_RenderSetLogicalSize(sdl.renderer, 480, 360);
 }
 
+static void testTouchCancellation(platform::SDLState& sdl, runtime::RuntimeShell& shell) {
+  shell.host().loadSource(R"(
+    (game touch :title "Touch" :size [480 360] :touch-bounds :cancel
+      :initial false :update update :view view)
+    (defn update [dt state] state)
+    (defn view [state] empty))");
+  platform::clearControls(sdl, shell);
+  auto& input = shell.input();
+  const auto tap = shell.host().vm().interner().intern(":tap");
+  bool running = true;
+  auto send = [&](Uint32 type, float x, float y, SDL_FingerID id = 5) {
+    SDL_Event e{};
+    e.type = type;
+    e.tfinger.fingerId = id;
+    e.tfinger.x = x;
+    e.tfinger.y = y;
+    platform::consumeEvent(sdl, shell, e, running);
+  };
+  send(SDL_FINGERDOWN, 0, .5f);
+  send(SDL_FINGERUP, .5f, .5f);
+  send(SDL_FINGERDOWN, .5f, .5f);
+  send(SDL_FINGERMOTION, 1, .5f);
+  send(SDL_FINGERUP, .8f, .5f);
+  input.beginTick();
+  if (input.pointerPressed() || input.pointerReleased() || input.pressed(tap) || input.held(tap))
+    throw std::runtime_error("cancelled burst leaked a tap");
+  send(SDL_FINGERDOWN, .4f, .4f);
+  input.beginTick();
+  send(SDL_FINGERMOTION, .5f, 0, 6);
+  if (!input.pointerHeld()) throw std::runtime_error("unrelated finger cancelled drag");
+  send(SDL_FINGERUP, .5f, 1);
+  input.beginTick();
+  if (input.pointerReleased() || input.pointerHeld() || input.released(tap) || sdl.activeFinger)
+    throw std::runtime_error("outside release committed contact");
+  send(SDL_FINGERDOWN, .4f, .4f);
+  send(SDL_FINGERUP, .4f, .4f);
+  send(SDL_FINGERDOWN, .4f, .4f);
+  send(SDL_FINGERMOTION, -.1f, .4f);
+  input.beginTick();
+  if (!input.pointerPressed() || !input.pressed(tap)) throw std::runtime_error("prior tap lost");
+  input.beginTick();
+  if (!input.pointerReleased() || !input.released(tap)) throw std::runtime_error("prior release lost");
+}
+
 static void testFractionalLetterbox(int width, int height) {
   SDL_Surface* image = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_ARGB8888);
   if (!image) throw std::runtime_error(SDL_GetError());
@@ -208,6 +252,7 @@ int main(){try {
  SDL_RenderSetLogicalSize(sdl.renderer,480,360);
  testSceneLighting(sdl);
  testLetterboxedFinger(sdl,shell);
+ testTouchCancellation(sdl,shell);
  testFractionalLetterbox(1344,1032);
  testFractionalLetterbox(1424,998);
  testFractionalLetterbox(844,390);

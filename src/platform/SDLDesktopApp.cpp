@@ -821,7 +821,7 @@ void deliverPendingSuspend(SDLState& sdl, runtime::RuntimeShell& shell) {
     shell.setActionDown(":suspend",false);
   }
 }
-void refreshControls(SDLState& sdl, runtime::RuntimeShell& shell) {
+void refreshControls(SDLState& sdl, runtime::RuntimeShell& shell, bool cancelled = false) {
   const auto key=[&](SDL_Keycode k){ return sdl.keys.count(k)>0; };
   const auto button=[&](Uint8 b){ return sdl.controllerButtons.count(b)>0; };
   const bool left=key(SDLK_a)||key(SDLK_LEFT)||button(SDL_CONTROLLER_BUTTON_DPAD_LEFT);
@@ -834,7 +834,9 @@ void refreshControls(SDLState& sdl, runtime::RuntimeShell& shell) {
   shell.setActionDown(":up",up); shell.setActionDown(":down",down);
   const bool confirm=key(SDLK_SPACE)||key(SDLK_RETURN)||button(SDL_CONTROLLER_BUTTON_A);
   shell.setActionDown(":confirm",confirm);
-  shell.setActionDown(":tap",confirm||sdl.mouseDown||sdl.touchJump||sdl.activeFinger.has_value());
+  const bool tap = confirm || sdl.mouseDown || sdl.touchJump || sdl.activeFinger.has_value();
+  if (cancelled && !tap) shell.input().cancelAction(shell.host().vm().interner().intern(":tap"));
+  else shell.setActionDown(":tap", tap);
   shell.setActionDown(":secondary",key(SDLK_x)||button(SDL_CONTROLLER_BUTTON_X));
   shell.setActionDown(":cancel",key(SDLK_BACKSPACE)||button(SDL_CONTROLLER_BUTTON_B));
 }
@@ -1376,6 +1378,24 @@ void setSwipeFromPointerRelease(runtime::RuntimeShell& shell, Vec2 pos) {
 }
 
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running) {
+  // SDL can clamp contacts in the bars to exactly 0 or 1. Once cancelled,
+  // the rest of that contact must not become a release or a swipe.
+  if ((event.type == SDL_FINGERDOWN || event.type == SDL_FINGERUP || event.type == SDL_FINGERMOTION) &&
+      shell.host().definition().cancelOutsideTouches &&
+      !(event.tfinger.x > 0 && event.tfinger.x < 1 && event.tfinger.y > 0 && event.tfinger.y < 1)) {
+    if (event.type != SDL_FINGERDOWN && sdl.activeFinger == event.tfinger.fingerId) {
+      sdl.activeFinger.reset();
+      sdl.touchJump = false;
+      shell.input().cancelPointer();
+      refreshControls(sdl, shell, true);
+    }
+    if (event.type != SDL_FINGERDOWN && sdl.steeringFinger == event.tfinger.fingerId) {
+      sdl.steeringFinger.reset();
+      sdl.touchX = sdl.touchY = 0;
+      refreshControls(sdl, shell);
+    }
+    return;
+  }
   switch (event.type) {
   case SDL_RENDER_TARGETS_RESET:
     sdl.lighting.ambient.clear();

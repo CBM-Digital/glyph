@@ -101,6 +101,8 @@ Glyph loads each normalized path once, in order at its first include. Nested inc
 
 ## Live Reload
 
+Set `:touch-bounds :cancel` to reject touches starting in the margins and cancel contacts leaving the scene. The normalized endpoints 0 and 1 count as margins because SDL can clamp letterbox touches there. A cancelled pointer stops being held without emitting a release or swipe.
+
 Games that draw their own interface can declare `:diagnostics :console` to keep reload, navigation and profile diagnostics off the canvas. Check stderr for failures. Pause ownership is configured separately with `:pause :game`.
 
 The SDL desktop target watches the active scene and all its included files. Saving any of them reloads the scene. Fixing a syntax error or restoring a missing include triggers another attempt automatically.

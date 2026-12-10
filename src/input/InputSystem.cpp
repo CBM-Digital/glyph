@@ -71,6 +71,22 @@ void InputSystem::setPointerDown(bool down, Vec2 position) {
   }
 }
 
+void InputSystem::cancelPointer() {
+  if (!physicalPointerDown_) return;
+  physicalPointerDown_ = false;
+  // Discard only the unfinished contact. Earlier completed taps still tick.
+  if (!pendingPointer_.empty() && pendingPointer_.back().down) pendingPointer_.pop_back();
+  pointer_ = {};
+}
+
+void InputSystem::cancelAction(StringId action) {
+  if (!physicalButtons_[action]) return;
+  physicalButtons_[action] = false;
+  auto& pending = pendingButtons_[action];
+  if (!pending.empty() && pending.back()) pending.pop_back();
+  buttons_[action] = {};
+}
+
 void InputSystem::setPointerPosition(Vec2 position) { physicalPointerPosition_ = position; pointer_.position = position; }
 
 void InputSystem::setSwipe(SwipeDirection direction) {

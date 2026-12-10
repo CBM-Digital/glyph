@@ -267,6 +267,15 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
     definition.profileSchema = static_cast<int>(value.number);
   }
 
+  const auto touch = metadata.map->find(vm.interner().intern(":touch-bounds"));
+  if (touch != metadata.map->end()) {
+    if (touch->second.kind != script::ValueKind::Keyword ||
+        vm.interner().resolve(touch->second.id) != ":cancel") {
+      fail("game :touch-bounds must be :cancel when specified");
+    }
+    definition.cancelOutsideTouches = true;
+  }
+
   const auto diagnostics = metadata.map->find(vm.interner().intern(":diagnostics"));
   if (diagnostics != metadata.map->end()) {
     if (diagnostics->second.kind != script::ValueKind::Keyword ||
