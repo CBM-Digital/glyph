@@ -94,6 +94,7 @@ if(EMSCRIPTEN)
   target_compile_options(glyph_web PRIVATE ${glyph_ports})
   target_compile_definitions(glyph_web PRIVATE GLYPH_HAS_SDL_IMAGE=1 GLYPH_HAS_SDL_TTF=1 GLYPH_HAS_SDL_MIXER=1)
   target_link_options(glyph_web PRIVATE ${glyph_ports} -fexceptions --no-entry -lidbfs.js
+      --pre-js "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
       -sMODULARIZE -sEXPORT_NAME=createGlyph -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH
       -sSTACK_SIZE=1048576 -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,ccall)
   set_target_properties(glyph_web PROPERTIES OUTPUT_NAME glyph SUFFIX ".js"
@@ -101,6 +102,7 @@ if(EMSCRIPTEN)
   configure_file(platform/web/index.html player/index.html COPYONLY)
   # Publish capabilities only after a successful player link.
   set_property(TARGET glyph_web APPEND PROPERTY LINK_DEPENDS
+      "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/capabilities.json")
   add_custom_command(TARGET glyph_web POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -119,6 +119,14 @@ def smoke(engine, directory, url):
         wait_for_game(page, ARCADE)
         page.evaluate("window.dispatchEvent(new Event('blur'))")
         page.evaluate("window.dispatchEvent(new Event('focus'))")
+        key(page, "Enter")
+        wait_for_game(page, ARCADE)
+        page.locator("canvas").evaluate("""canvas => {
+            const event = new Event("touchcancel", {bubbles: true});
+            canvas.addEventListener("touchcancel", () => { window.leakedCancel = true });
+            canvas.dispatchEvent(event);
+        }""")
+        assert not page.evaluate("window.leakedCancel")
         key(page, "Enter")  # Deliberately resume. A live arcade would open Comet Courier.
         wait_for_game(page, ARCADE)
         key(page, "Enter")

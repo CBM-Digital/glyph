@@ -13,7 +13,7 @@ void frame() {
   }
   emscripten_cancel_main_loop();
   session.reset();
-  EM_ASM({ Module.finished(); });
+  EM_ASM({ Module.removeLifecycle?.(); Module.finished(); });
 }
 } // namespace
 

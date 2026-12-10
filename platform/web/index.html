@@ -124,25 +124,9 @@ async function start() {
   const profile = await restore(manifest.id);
   statusLine.hidden = true;
   active = !!player.ccall("glyph_start", "number", ["string", "string"], [manifest.entry, profile]);
-  if (active) {
-    canvas.focus();
-    if (document.hidden || !document.hasFocus()) player._glyph_background(1);
-  }
+  if (active) player.installLifecycle();
 }
 
-function focusChanged() {
-  if (active) player._glyph_background(document.hidden || !document.hasFocus());
-}
-document.addEventListener("visibilitychange", focusChanged);
-window.addEventListener("focus", focusChanged);
-window.addEventListener("blur", () => { if (active) player._glyph_background(1); });
-function unlock() {
-  const audio = player?.SDL2?.audioContext;
-  if (audio && audio.state !== "running") audio.resume().catch(() => {});
-}
-for (const type of ["pointerdown", "pointerup", "touchend", "keydown"]) {
-  window.addEventListener(type, unlock, {capture: true, passive: true});
-}
 replay.onclick = async () => { await pendingSave; location.reload(); };
 start().catch(error => reportError(error.message));
 </script>
