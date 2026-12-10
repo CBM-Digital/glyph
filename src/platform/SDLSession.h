@@ -10,6 +10,10 @@ class SDLSession {
 public:
   SDLSession(runtime::RuntimeShell shell, SDLAppOptions options);
   ~SDLSession();
+  // Native entry point for a caller-configured shell, including its profile.
+#ifndef __EMSCRIPTEN__
+  int run(int maxFrames = -1);
+#endif
   void initialize();
   bool frame();
   void setBackgrounded(bool paused);

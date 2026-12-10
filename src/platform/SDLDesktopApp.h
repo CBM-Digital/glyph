@@ -11,6 +11,11 @@ struct SDLAppOptions {
   bool hotReload = false;
   bool resizableWindow = false;
   bool fullscreen = false;
+  // Inspector previews can keep ticking while another window has focus.
+  bool runUnfocused = false;
+  bool blackLetterbox = false;
+  bool lowLatencyAudio = false;
+  std::string titleSuffix;
 };
 
 int runSDLApp(const std::string& gameFile, int maxFrames = -1, const SDLAppOptions& options = {});

@@ -217,6 +217,16 @@ int main(){try {
  check(running && shell.paused(),"Escape pauses without quitting");
  key(SDLK_RETURN,true);check(!shell.paused(),"Enter resumes pause menu");
  SDL_Event focus{};focus.type=SDL_WINDOWEVENT;focus.window.event=SDL_WINDOWEVENT_FOCUS_LOST;
+ key(SDLK_a,true);
+ platform::consumeEvent(sdl,shell,focus,running,true);
+ check(!shell.paused() && axis()==0,"unfocused preview clears held input without pausing");
+ focus.window.event=SDL_WINDOWEVENT_MINIMIZED;
+ platform::consumeEvent(sdl,shell,focus,running,true);
+ check(shell.paused(),"minimizing a preview still pauses");
+ focus.window.event=SDL_WINDOWEVENT_RESTORED;
+ platform::consumeEvent(sdl,shell,focus,running,true);
+ key(SDLK_RETURN,true); key(SDLK_RETURN,false);
+ focus.window.event=SDL_WINDOWEVENT_FOCUS_LOST;
  platform::consumeEvent(sdl,shell,focus,running);check(shell.paused(),"losing focus pauses");
  focus.window.event=SDL_WINDOWEVENT_FOCUS_GAINED;platform::consumeEvent(sdl,shell,focus,running);
  key(SDLK_RETURN,true);check(!shell.paused(),"regaining focus permits deliberate resume");

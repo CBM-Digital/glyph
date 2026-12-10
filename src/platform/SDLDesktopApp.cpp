@@ -1377,7 +1377,7 @@ void setSwipeFromPointerRelease(runtime::RuntimeShell& shell, Vec2 pos) {
   }
 }
 
-void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running) {
+void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused = false) {
   // SDL can clamp contacts in the bars to exactly 0 or 1. Once cancelled,
   // the rest of that contact must not become a release or a swipe.
   if ((event.type == SDL_FINGERDOWN || event.type == SDL_FINGERUP || event.type == SDL_FINGERMOTION) &&
@@ -1419,7 +1419,9 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     setLifecyclePaused(sdl, shell, false);
     break;
   case SDL_WINDOWEVENT:
-    if (event.window.event == SDL_WINDOWEVENT_MINIMIZED || event.window.event == SDL_WINDOWEVENT_HIDDEN || event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+    if (runUnfocused && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+      clearControls(sdl, shell);
+    } else if (event.window.event == SDL_WINDOWEVENT_MINIMIZED || event.window.event == SDL_WINDOWEVENT_HIDDEN || event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
       setLifecyclePaused(sdl, shell, true);
     } else if (event.window.event == SDL_WINDOWEVENT_RESTORED ||
                event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED ||
@@ -1681,7 +1683,7 @@ void SDLSession::Impl::initialize() {
   }
 #endif
 #if GLYPH_HAS_SDL_MIXER
-  if (Mix_OpenAudioDevice(48000, AUDIO_S16SYS, 2, 2048, nullptr, 0) != 0) {
+  if (Mix_OpenAudioDevice(48000, AUDIO_S16SYS, 2, options.lowLatencyAudio ? 1024 : 2048, nullptr, 0) != 0) {
     std::cerr << "warning: SDL_mixer initialization failed; using queued WAV/tone audio: " << Mix_GetError()
               << '\n';
   } else {
@@ -1708,13 +1710,15 @@ void SDLSession::Impl::initialize() {
     throw std::runtime_error(std::string("SDL window/renderer creation failed: ") + SDL_GetError());
   }
   applySceneWindow(sdl, initialHost);
+  if (!options.titleSuffix.empty())
+    SDL_SetWindowTitle(sdl.window, (initialHost.definition().title + options.titleSuffix).c_str());
   SDL_SetRenderDrawBlendMode(sdl.renderer, SDL_BLENDMODE_BLEND);
 
   SDL_AudioSpec desired {};
   desired.freq = 48000;
   desired.format = AUDIO_F32SYS;
   desired.channels = 2;
-  desired.samples = 2048;
+  desired.samples = options.lowLatencyAudio ? 1024 : 2048;
   sdl.audioSpec = desired;
 #if GLYPH_HAS_SDL_MIXER
   if (!sdl.mixerOpen)
@@ -1753,7 +1757,7 @@ void SDLSession::Impl::pollReload(double dt) {
     shell.clearStatusError();
     clearLoadedAssets(sdl);
     loadSDLAssets(sdl, shell);
-    SDL_SetWindowTitle(sdl.window, shell.host().definition().title.c_str());
+    SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + options.titleSuffix).c_str());
     SDL_RenderSetLogicalSize(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
                              static_cast<int>(shell.host().definition().logicalSize.y));
     std::cerr << "reloaded " << shell.currentSceneFile().string() << '\n';
@@ -1776,7 +1780,7 @@ bool SDLSession::Impl::frame() {
   shell.beginFrame();
   SDL_Event event;
   while (resize ? resize->poll(&event) : SDL_PollEvent(&event)) {
-    consumeEvent(sdl, shell, event, running);
+    consumeEvent(sdl, shell, event, running, options.runUnfocused);
   }
 
   if (sdl.backgrounded) {
@@ -1795,6 +1799,8 @@ bool SDLSession::Impl::frame() {
     if (shell.processNavigation()) {
       clearControls(sdl,shell);
       activateScene(sdl, shell);
+      if (!options.titleSuffix.empty())
+        SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + options.titleSuffix).c_str());
       std::cerr << "activated scene " << shell.currentScenePath() << '\n';
     } else if (!shell.statusError().empty() && shell.statusError() != previousStatusError) {
       std::cerr << "navigation failed: " << shell.statusError() << '\n';
@@ -1836,6 +1842,7 @@ void SDLSession::Impl::present() {
   } else if (!error.empty()) {
     drawReloadErrorOverlay(sdl.renderer, width, error);
   }
+  if (options.blackLetterbox) sdl.clearColor = {0, 0, 0, 255};
   finishLetterbox(sdl);
   SDL_RenderPresent(sdl.renderer);
 }
@@ -1850,11 +1857,14 @@ int runSDLAppWithShell(runtime::RuntimeShell shell, int maxFrames, const SDLAppO
   } else {
     shell.openProfile({});
   }
-  SDLSession session(std::move(shell), options);
-  session.initialize();
+  return SDLSession(std::move(shell), options).run(maxFrames);
+}
+
+int SDLSession::run(int maxFrames) {
+  initialize();
   int frames = 0;
-  while (session.frame()) {
-    if (session.backgrounded()) SDL_Delay(50);
+  while (frame()) {
+    if (backgrounded()) SDL_Delay(50);
     else if (maxFrames >= 0 && ++frames >= maxFrames) break;
   }
   return 0;
