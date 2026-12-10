@@ -28,8 +28,10 @@ void InputSystem::beginTick() {
     pointer_.down = event.down;
     pointer_.pressed = event.down;
     pointer_.released = !event.down;
-    pointer_.position = pendingPointer_.empty() ? physicalPointerPosition_ : event.position;
+    pointer_.position = event.position;
     if (event.down) pointer_.startPosition = event.position;
+  } else {
+    pointer_.position = physicalPointerPosition_;
   }
   if (!pendingSwipes_.empty() && pointer_.released) {
     swipe_ = pendingSwipes_.front();

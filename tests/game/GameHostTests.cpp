@@ -133,6 +133,29 @@ void testAccumulatorPauseAndReset() {
   requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 0.0, "reset restores initial");
 }
 
+void testPointerMotionAfterEdges() {
+  glyph::input::InputSystem input;
+  input.setPointerDown(true, {12, 23});
+  input.setPointerPosition({34, 45});
+  input.beginTick();
+  require(input.pointerPressed() && input.pointerPosition().x == 12 && input.pointerPosition().y == 23,
+          "press retains its coordinates despite later motion");
+  input.beginTick();
+  require(input.pointerHeld() && !input.pointerPressed() &&
+              input.pointerPosition().x == 34 && input.pointerPosition().y == 45,
+          "drag catches up on the next tick");
+
+  input.setPointerDown(false, {56, 67});
+  input.setPointerPosition({78, 89});
+  input.beginTick();
+  require(input.pointerReleased() && input.pointerPosition().x == 56 && input.pointerPosition().y == 67,
+          "release retains its coordinates despite later motion");
+  input.beginTick();
+  require(!input.pointerHeld() && !input.pointerReleased() &&
+              input.pointerPosition().x == 78 && input.pointerPosition().y == 89,
+          "hover catches up on the next tick");
+}
+
 void testInputBridge() {
   glyph::game::GameHost host;
   host.loadSource(R"(
@@ -396,6 +419,7 @@ int main() {
     testPauseOwnership();
     testMilestoneAcceptanceGameLoop();
     testAccumulatorPauseAndReset();
+    testPointerMotionAfterEdges();
     testInputBridge();
     testAssetsRenderingAndAudioQueue();
     testHotReloadPreservesStateAndSwapsCode();
