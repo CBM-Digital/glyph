@@ -1,7 +1,7 @@
 {
   "version": "1.0.0-dev",
   "api": 1,
-  "common": ["gamePause", "atomicProfileSet", "profileStatus", "pointerEdgePositions"],
+  "common": ["gamePause", "atomicProfileSet", "profileStatus", "pointerEdgePositions", "pixelAlignedLighting"],
   "desktop": ["windowScale", "liveResize", "exclusiveProfile"],
   "web": ["browserLifecycle", "inspectProfile", "transactionalProfiles", "bundleLoader"],
   "ios": ["cancelOutsideTouch", "simulatorExport"],

@@ -102,10 +102,16 @@ struct LightingCache {
   SDL_Texture* map = nullptr;
   int width = 0, height = 0;
   bool fallback = false;
+  bool alignedMap = false;
+  // At most eight reusable white masks. Colour, intensity and position can
+  // animate without regenerating or uploading a texture.
+  struct Mask { int size = 0; SDL_Texture* texture = nullptr; };
+  std::array<Mask, 8> masks{};
+  size_t nextMask = 0;
   std::string ambient;
   std::vector<Light> lights;
 
-  bool prepare(SDL_Renderer* renderer, int w, int h) {
+  bool prepare(SDL_Renderer* renderer, int w, int h, bool aligned = false) {
     if (!radial) {
       std::array<Uint32, 64 * 64> pixels{};
       for (int y = 0; y < 64; ++y) {
@@ -129,25 +135,64 @@ struct LightingCache {
       }
     }
     if (fallback || w <= 0 || h <= 0) return false;
-    if (map && width == w && height == h) return true;
+    if (map && width == w && height == h && alignedMap == aligned) return true;
     SDL_DestroyTexture(map);
+    alignedMap = aligned;
     width = w;
     height = h;
     ambient.clear();
     map = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
-                            (w + 1) / 2, (h + 1) / 2);
+                            aligned ? w : (w + 1) / 2, aligned ? h : (h + 1) / 2);
     if (!map || SDL_SetTextureBlendMode(map, SDL_BLENDMODE_MOD) < 0 ||
-        SDL_SetTextureScaleMode(map, SDL_ScaleModeLinear) < 0) fallback = true;
+        SDL_SetTextureScaleMode(map, aligned ? SDL_ScaleModeNearest : SDL_ScaleModeLinear) < 0) fallback = true;
     return !fallback;
   }
 
-  bool draw(SDL_Renderer* renderer, const Light& light, float sx, float sy, float gain) {
+  SDL_Texture* pixelMask(SDL_Renderer* renderer, int size) {
+    for (const auto& mask : masks)
+      if (mask.size == size) return mask.texture;
+    std::vector<Uint32> pixels(size * size);
+    for (int y = 0; y < size; ++y) {
+      for (int x = 0; x < size; ++x) {
+        const double t = std::max(0., 1 - std::hypot(2.0 * x + 1 - size, 2.0 * y + 1 - size) / size);
+        pixels[y * size + x] = (Uint32(255 * t * t) << 24) | 0xffffff;
+      }
+    }
+    SDL_BlendMode blend;
+    auto* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, size, size);
+    if (!texture || SDL_UpdateTexture(texture, nullptr, pixels.data(), size * sizeof(Uint32)) < 0 ||
+        SDL_GetTextureBlendMode(radial, &blend) < 0 || SDL_SetTextureBlendMode(texture, blend) < 0 ||
+        SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest) < 0) {
+      SDL_DestroyTexture(texture);
+      return nullptr;
+    }
+    auto& slot = masks[nextMask++ % masks.size()];
+    SDL_DestroyTexture(slot.texture);
+    slot = {size, texture};
+    return texture;
+  }
+
+  bool draw(SDL_Renderer* renderer, const Light& light, float sx, float sy, float gain, bool aligned = false) {
     if (!radial) return false;
     SDL_FRect dst{(light.x - light.radius) * sx, (light.y - light.radius) * sy,
                   2 * light.radius * sx, 2 * light.radius * sy};
-    return SDL_SetTextureColorMod(radial, light.red, light.green, light.blue) == 0 &&
-           SDL_SetTextureAlphaMod(radial, Uint8(light.alpha * gain)) == 0 &&
-           SDL_RenderCopyF(renderer, radial, nullptr, &dst) == 0;
+    auto* texture = radial;
+    if (aligned) {
+      // Integral logical bounds and an integral number of logical pixels per
+      // texel keep every nearest-neighbour sample on the presentation grid.
+      if (!std::isfinite(light.radius) || light.radius <= 0) return true;
+      const double diameter = std::max(1., std::round(2.0 * light.radius));
+      const double step = std::ceil(diameter / 128.);
+      const int size = int(std::round(diameter / step));
+      texture = pixelMask(renderer, size);
+      if (!texture) return false;
+      dst.w = dst.h = float(size * step);
+      dst.x = std::round(light.x - dst.w / 2);
+      dst.y = std::round(light.y - dst.h / 2);
+    }
+    return SDL_SetTextureColorMod(texture, light.red, light.green, light.blue) == 0 &&
+           SDL_SetTextureAlphaMod(texture, Uint8(light.alpha * gain)) == 0 &&
+           SDL_RenderCopyF(renderer, texture, nullptr, &dst) == 0;
   }
 
   bool composite(SDL_Renderer* renderer, const std::string& tint, const std::vector<Light>& points) {
@@ -156,8 +201,8 @@ struct LightingCache {
       const auto color = parseColor(tint);
       bool ok = SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255) == 0 &&
                 SDL_RenderClear(renderer) == 0;
-      const float sx = ((width + 1) / 2) / float(width);
-      const float sy = ((height + 1) / 2) / float(height);
+      const float sx = alignedMap ? 1.f : ((width + 1) / 2) / float(width);
+      const float sy = alignedMap ? 1.f : ((height + 1) / 2) / float(height);
       for (const auto& light : points) ok = ok && draw(renderer, light, sx, sy, 1);
       if (SDL_SetRenderTarget(renderer, nullptr) < 0 || !ok) return false;
       ambient = tint;
@@ -1166,7 +1211,7 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
       points.clear();
       width = viewport.w;
       height = viewport.h;
-      useMap = cache.prepare(sdl.renderer, width, height) && !drawn;
+      useMap = cache.prepare(sdl.renderer, width, height, source.pixelAligned) && !drawn;
       continue;
     }
     if (source.type == Type::EndLighting) {
@@ -1179,7 +1224,7 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
         return;
       }
       if (!useMap)
-        for (const auto& point : points) cache.draw(sdl.renderer, point, 1, 1, 0.35f);
+        for (const auto& point : points) cache.draw(sdl.renderer, point, 1, 1, 0.35f, lighting->pixelAligned);
       drawn = true;
       lighting = nullptr;
       continue;
@@ -1192,7 +1237,7 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
       Light light{pos.x, pos.y, radius, color.r, color.g, color.b, Uint8(source.intensity * 255)};
       if (source.type == Type::Glow) {
         cache.prepare(sdl.renderer, 0, 0);
-        cache.draw(sdl.renderer, light, 1, 1, 1);
+        cache.draw(sdl.renderer, light, 1, 1, 1, source.pixelAligned || (lighting && lighting->pixelAligned));
         drawn = true;
       } else if (width <= 0 || (pos.x + radius > 0 && pos.x - radius < width &&
                                 pos.y + radius > 0 && pos.y - radius < height)) {
@@ -1403,6 +1448,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
   case SDL_RENDER_DEVICE_RESET:
     SDL_DestroyTexture(sdl.lighting.radial);
     SDL_DestroyTexture(sdl.lighting.map);
+    for (auto mask : sdl.lighting.masks) SDL_DestroyTexture(mask.texture);
     sdl.lighting = {};
     break;
   case SDL_QUIT:

@@ -354,6 +354,15 @@ Run `glyph --desktop examples/seasonal-light/game.glyph` to see a 96-column dayl
 
 ### Lamps and glow
 
+For pixel art, use `(lighting :pixel-aligned true :ambient "#505050" ...)`.
+Light samples follow the logical pixel grid as the camera moves. At integer
+presentation scales each logical lighting sample expands to a uniform block.
+A glow inside the group inherits the setting. Use `:pixel-aligned true` on a
+standalone `glow` to match it. The default continues to use smooth lighting.
+Accelerated pixel lighting caches a logical-resolution lightmap. Software
+rendering uses bounded, reusable halo textures with nearest-neighbour scaling.
+The stock capability name is `pixelAlignedLighting`.
+
 Put the world and its clear inside a single lighting group. Draw the HUD afterwards.
 Use a sampled daylight colour as ambient to combine lamps with the seasonal clock.
 
@@ -371,7 +380,7 @@ Use a sampled daylight colour as ambient to combine lamps with the seasonal cloc
 
 - `lighting` defaults to ambient `"#555"`. Groups cannot nest. A point light affects the whole group regardless of its position in draw order.
 - `point-light` and `glow` take a centre (`:x`, `:y`), a positive `:radius` in logical units, optional `:color` (white by default) and `:intensity` from 0 to 1 (default 1). Both follow cameras and transforms. Glow draws a soft halo in place and works on its own.
-- The accelerated renderer caches a half-resolution lightmap until the lights, ambient colour or logical viewport change. Software renderers, devices without compatible render targets and groups drawn over earlier artwork use ambient tint and soft halos automatically. Light crosses scenery without casting shadows.
+- In smooth mode the accelerated renderer caches a half-resolution lightmap until the lights, ambient colour or logical viewport change. Software renderers, devices without compatible render targets and groups drawn over earlier artwork use ambient tint and soft halos automatically. Light crosses scenery without casting shadows.
 
 ## Local macOS app export
 

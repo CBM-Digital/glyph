@@ -54,6 +54,7 @@ struct DrawCommand {
   bool hasSourceRect = false;
   bool hasOrigin = false;
   bool hasPivot = false;
+  bool pixelAligned = false;
   bool flipX = false;
   bool flipY = false;
   assets::SourceRect sourceRect {};

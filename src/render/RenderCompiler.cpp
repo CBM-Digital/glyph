@@ -48,6 +48,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
     if (inLighting) fail("lighting groups cannot nest");
     DrawCommand begin;
     begin.type = DrawCommandType::BeginLighting;
+    begin.pixelAligned = boolField(node, ":pixel-aligned", false);
     begin.color = stringField(node, ":ambient", "#555");
     begin.filter = ColorFilter::fromOptions(begin.color, 0, 1, 0);
     commands.push_back(begin);
@@ -60,6 +61,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
     if (point && !inLighting) fail("point-light requires lighting");
     DrawCommand light;
     light.type = point ? DrawCommandType::PointLight : DrawCommandType::Glow;
+    if (!point) light.pixelAligned = boolField(node, ":pixel-aligned", false);
     light.x = numberField(node, ":x");
     light.y = numberField(node, ":y");
     light.r = numberField(node, ":radius");

@@ -199,7 +199,66 @@ static void testFractionalLetterbox(int width, int height) {
   SDL_FreeSurface(image);
 }
 
-int main(){try {
+// Run directly with --lighting metal on macOS, or --lighting software.
+static void testPixelLighting(const std::string& driver) {
+  SDL_SetMainReady();
+  if (driver == "software") SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+  SDL_SetHint(SDL_HINT_RENDER_DRIVER, driver.c_str());
+  if (SDL_Init(SDL_INIT_VIDEO) != 0) throw std::runtime_error(SDL_GetError());
+  script::VM vm;
+  render::RenderCompiler compiler(vm.interner());
+  std::map<int, std::vector<Uint32>> reference;
+  for (int scale : {1, 2, 4}) {
+    platform::SDLState sdl;
+    const int w = 320 * scale, h = 180 * scale;
+    sdl.window = SDL_CreateWindow("Pixel lighting", 0, 0, w, h, SDL_WINDOW_HIDDEN);
+    sdl.renderer = SDL_CreateRenderer(sdl.window, -1, driver == "metal" ? SDL_RENDERER_ACCELERATED : SDL_RENDERER_SOFTWARE);
+    SDL_RendererInfo info{};
+    if (!sdl.renderer || SDL_GetRendererInfo(sdl.renderer, &info) || driver != info.name)
+      throw std::runtime_error("requested renderer unavailable");
+    SDL_RenderSetLogicalSize(sdl.renderer, 320, 180);
+    for (bool aligned : {false, true}) {
+      for (int pan : {0, 7}) {
+        const auto tree = vm.evalSource(std::string("(group (lighting :ambient \"#505050\" ") +
+          (aligned ? ":pixel-aligned true " : "") + "(clear \"#aaaaaa\") (camera :x " +
+          std::to_string(pan) + " (point-light :x 100 :y 80 :radius 37 :color \"#ff8050\" :intensity 0.8)))" +
+          " (rect :x 1 :y 1 :w 1 :h 1 :color \"#fff\"))");
+        const auto commands = compiler.compile(tree);
+        platform::renderCommands(sdl, vm.interner(), commands);
+        platform::renderCommands(sdl, vm.interner(), commands);
+        std::vector<Uint32> pixels(w * h);
+        if (SDL_RenderReadPixels(sdl.renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, pixels.data(), w * 4))
+          throw std::runtime_error(SDL_GetError());
+        if (aligned && scale == 1) reference[pan] = pixels;
+        int mixed = 0;
+        for (int y = 0; y < h; y += scale) for (int x = 0; x < w; x += scale) {
+          bool uniform = true;
+          for (int dy = 0; dy < scale; ++dy) for (int dx = 0; dx < scale; ++dx)
+            uniform &= pixels[(y + dy) * w + x + dx] == pixels[y * w + x];
+          mixed += !uniform;
+          if (aligned && pixels[y*w+x] != reference.at(pan)[(y/scale)*320+x/scale])
+            throw std::runtime_error("scaled lighting differs from 1x");
+        }
+        std::cout << driver << " " << scale << "x aligned=" << aligned << " pan=" << pan
+                  << " mixed=" << mixed << '\n';
+        if ((aligned && mixed) || (!aligned && scale > 1 && !mixed) ||
+            (pixels[scale * w + scale] & 0xffffff) != 0xffffff ||
+            pixels[80 * scale * w + (100 - pan) * scale] == pixels.back() ||
+            (sdl.lighting.fallback != (driver == "software")))
+          throw std::runtime_error("incorrect lighting pixels or backend");
+      }
+    }
+    SDL_DestroyRenderer(sdl.renderer);
+    SDL_DestroyWindow(sdl.window);
+  }
+  SDL_Quit();
+}
+
+int main(int argc, char** argv){try {
+ if (argc >= 3 && std::string(argv[1]) == "--lighting") {
+   testPixelLighting(argv[2]);
+   return 0;
+ }
  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/comet-courier/game.glyph");
  platform::SDLState sdl;bool running=true;
  const auto check=[](bool v,const char* why){if(!v)throw std::runtime_error(why);};
