@@ -64,6 +64,21 @@ build/glyph --desktop examples/arcade/index.glyph
 
 An optional `:window-scale 4` beside `:size [320 180]` starts a desktop window at up to 1280 × 720, reducing the integer scale to fit the usable display. Values range from 1 (default) to 16. Scaled resizable windows keep the logical size as their minimum. Fullscreen, mobile and browser surfaces use their host dimensions. The setting applies at launch, preserving manual resizing through scene changes.
 
+For pixel art, add `:logical-software-frame true` beside `:size` to draw the complete scene and overlays at logical resolution on SDL software renderers. Glyph enlarges the frame once using nearest-neighbour sampling. For example, these fields request a 1280 × 720 window with a 640 × 360 drawing grid.
+
+```clojure
+(game fireflies
+  :title "Fireflies"
+  :size [640 360]
+  :window-scale 2
+  :logical-software-frame true
+  :initial initial
+  :update update
+  :view view)
+```
+
+Include a `(clear "#101018")` in the view each frame. The setting defaults to false. Accelerated renderers, 1× or smaller viewports, frames without a clear, and software renderers without a usable target keep direct drawing. The setting does not select a renderer. Fractional motion, rotated sprites, text and high-resolution textures are rasterized on the logical grid. Leave it off when those need finer detail. See the [software frame benchmark](docs/software-frames.md) for measurements and reproduction steps.
+
 For the two-game playtest, run `build/glyph --demo`. The full index also exposes three selected prototypes and the prototype archive. Close the window to quit, or open the pause menu and choose Quit.
 
 Useful controls:
