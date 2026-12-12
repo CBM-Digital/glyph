@@ -37,8 +37,12 @@ static void present(SDL_Renderer *renderer) {
       SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
       char path[64];
       snprintf(path, sizeof(path), "frame-%d.bmp", frame);
-      if (!surface || SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888,
-                                            surface->pixels, surface->pitch) ||
+      // NULL reads the current viewport. Include the margins in a full-window BMP.
+      int lw, lh;
+      SDL_RenderGetLogicalSize(renderer, &lw, &lh);
+      if (!surface || SDL_RenderSetLogicalSize(renderer, 0, 0) ||
+          SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888, surface->pixels, surface->pitch) ||
+          SDL_RenderSetLogicalSize(renderer, lw, lh) ||
           SDL_SaveBMP(surface, path)) _exit(73);
       SDL_FreeSurface(surface);
     } else {
