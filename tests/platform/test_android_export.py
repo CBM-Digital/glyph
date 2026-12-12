@@ -14,9 +14,15 @@ from package_android import LIBRARIES, verify, export
 
 class AndroidExport(unittest.TestCase):
     def test_bad_signature_preserves_output(self):
+        self.check_failed_export("debug")
+
+    def test_optimized_uses_its_own_signed_output(self):
+        self.check_failed_export("optimized", optimized=True)
+
+    def check_failed_export(self, variant, **options):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            built = root / "app/build/outputs/apk/debug/app-debug.apk"
+            built = root / f"app/build/outputs/apk/{variant}/app-{variant}.apk"
             built.parent.mkdir(parents=True)
             built.write_bytes(b"unsigned")
             output = root / "previous.apk"
@@ -46,7 +52,9 @@ class AndroidExport(unittest.TestCase):
                     back_pauses=False,
                     abi="arm64-v8a",
                     media=None,
+                    **options,
                 )
+            self.assertIn(f":app:assemble{variant.capitalize()}", run.call_args_list[0].args[0])
             self.assertEqual(run.call_args.args[0][:2], ["apksigner", "verify"])
             self.assertEqual(output.read_bytes(), b"previous")
 

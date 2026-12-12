@@ -13,7 +13,7 @@ python3 tools/build_android.py -- :app:assembleDebug -Pglyph.abiFilters=arm64-v8
 
 This command downloads and verifies Gradle 8.10.2 and four SDL source archives. It uses WAV and Vorbis audio. Paths in Gradle arguments resolve from `platform/android`. To prefetch just the archives and source trees, run `python3 tools/mobile_deps.py --android`. Add `--offline` to check the cache without downloading. Gradle also needs its Maven dependencies on the first build. Use `--sdl-notices DIRECTORY` before `--` to collect the stock media notices, including vendored FreeType and stb Vorbis.
 
-## Verified debug APK
+## Verified local APKs
 
 For a staged game, use a separate notices directory and output file. The exporter checks every packaged asset and notice against the staged bytes and verifies the ELF architecture of the player and its libraries and runs apksigner before replacing the output. Run `python3 tools/build_android.py --check` to diagnose the JDK and SDK without downloading or building. Use `--sdk-packages` to list the exact sdkmanager inputs.
 
@@ -21,6 +21,8 @@ For a staged game, use a separate notices directory and output file. The exporte
 python3 tools/package_android.py examples/moving-rect build/rect.apk \
   --identifier org.example.movingrect --title "Moving Rect" --notices build/rect-notices
 ```
+
+Debug is the default. For local performance testing, add `--optimized` and choose a separate output file. This selects `:app:assembleOptimized` (native CMake Release, non-debuggable) and uses the same local debug keystore. Both builds install under the supplied ID, so one replaces the other on upgrade. Neither is intended for store distribution. The Gradle intermediate APK is `app/build/outputs/apk/optimized/app-optimized.apk`.
 
 The default is arm64-v8a. Use `--abi x86_64` for Intel emulators. Pass `--asset-root`, `--entry`, `--version`, `--build`, `--icon`, `--orientation` and `--back-pauses` as needed. Keep the application ID and signing key stable for upgrades. The Android workflow runs the verifier tests and checks the sample APK signature.
 
