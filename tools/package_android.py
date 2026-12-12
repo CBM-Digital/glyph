@@ -1,4 +1,4 @@
-"""Build and verify a single-ABI debug APK from a staged game."""
+"""Build and verify a single-ABI, debug-signed local APK from a staged game."""
 
 import argparse
 import os
@@ -65,6 +65,7 @@ def export(
     back_pauses,
     abi,
     media,
+    optimized=False,
 ):
     bundle, notices = bundle.resolve(), notices.resolve()
     if (
@@ -74,6 +75,7 @@ def export(
     ):
         raise ValueError("Choose an .apk destination outside the staged assets")
     env, signer = export_tools()
+    variant = "optimized" if optimized else "debug"
     props = dict(
         bundle=bundle,
         notices=notices,
@@ -97,7 +99,7 @@ def export(
             notices,
             *(["--media", media] if media else []),
             "--",
-            ":app:assembleDebug",
+            f":app:assemble{variant.capitalize()}",
             *(f"-Pglyph.{key}={value}" for key, value in props.items()),
         ],
         check=True,
@@ -105,7 +107,7 @@ def export(
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         staged = Path(tmp) / "game.apk"
-        shutil.copyfile(PROJECT / "app/build/outputs/apk/debug/app-debug.apk", staged)
+        shutil.copyfile(PROJECT / f"app/build/outputs/apk/{variant}/app-{variant}.apk", staged)
         verify(staged, bundle, notices, asset_root, abi)
         subprocess.run([signer, "verify", staged], env=env, check=True)
         os.replace(staged, output)
@@ -127,6 +129,10 @@ if __name__ == "__main__":
     parser.add_argument("--orientation", default="fullSensor")
     parser.add_argument("--back-pauses", action="store_true")
     parser.add_argument("--abi", choices=MACHINES, default="arm64-v8a")
+    parser.add_argument(
+        "--optimized", action="store_true",
+        help="Build a non-debuggable local APK with native Release optimization and debug signing",
+    )
     parser.add_argument("--media", type=Path)
     try:
         export(**vars(parser.parse_args()))

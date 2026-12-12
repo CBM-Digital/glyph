@@ -145,6 +145,16 @@ android {
     }
   }
 
+  buildTypes {
+    optimized {
+      initWith release
+      signingConfig signingConfigs.debug
+      externalNativeBuild {
+        cmake { arguments '-DCMAKE_BUILD_TYPE=Release' }
+      }
+    }
+  }
+
   sourceSets {
     main {
       java.srcDirs += sdl2JavaDir
