@@ -12,6 +12,7 @@ struct GameDefinition {
   std::string title;
   Vec2 logicalSize {};
   int windowScale = 1;
+  bool logicalSoftwareFrame = false;
   int profileSchema = 0;
   bool cancelOutsideTouches = false;
   bool consoleDiagnostics = false;

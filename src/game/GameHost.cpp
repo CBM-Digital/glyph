@@ -257,6 +257,13 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
     definition.windowScale = static_cast<int>(value.number);
   }
 
+  const auto logical = metadata.map->find(vm.interner().intern(":logical-software-frame"));
+  if (logical != metadata.map->end()) {
+    if (logical->second.kind != script::ValueKind::Bool)
+      fail("game :logical-software-frame must be a boolean");
+    definition.logicalSoftwareFrame = logical->second.boolean;
+  }
+
   const auto schema = metadata.map->find(vm.interner().intern(":profile-schema"));
   if (schema != metadata.map->end()) {
     const auto& value = schema->second;

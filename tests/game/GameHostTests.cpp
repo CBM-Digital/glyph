@@ -99,6 +99,18 @@ void testWindowScale() {
   glyph::game::GameHost host;
   host.loadSource(movingRectGame());
   require(host.definition().windowScale == 1, "existing games open at logical size");
+  require(!host.definition().logicalSoftwareFrame, "software drawing defaults to direct");
+  auto logicalGame = [](const std::string& value) {
+    auto source = movingRectGame();
+    source.insert(source.find(":title"), ":logical-software-frame " + value + " ");
+    return source;
+  };
+  host.loadSource(logicalGame("true"));
+  require(host.definition().logicalSoftwareFrame, "logical frame opt-in");
+  require(!host.reloadSourcePreservingState(logicalGame("1")).success &&
+          host.definition().logicalSoftwareFrame, "invalid mode preserves working definition");
+  host.loadSource(logicalGame("false"));
+  require(!host.definition().logicalSoftwareFrame, "explicit direct rendering");
   auto scaledGame = [](const std::string& value) {
     auto source = movingRectGame();
     source.insert(source.find(":title"), ":window-scale " + value + " ");
