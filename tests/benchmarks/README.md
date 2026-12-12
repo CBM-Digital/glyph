@@ -46,3 +46,18 @@ done
 ```
 
 Each line gives update and view milliseconds per frame. The same driver loads the actual packaged interpreter and C++ runtime for each variant. Keep the two library directories separate. Check the VM and SDL host flags in platform/android/app/.cxx/{Debug,Release}/*/arm64-v8a/compile_commands.json.
+
+## Local sample on Apple M1
+
+The engine at `1898f83` and harness at `17a57a5` produced these median milliseconds per simulated frame. Android used the packaged arm64 libraries on an API 35 emulator. Playwright used Emscripten 4.0.23 Release with `-O3 -DNDEBUG` in both builds. Browser timings were collected after shutting down the emulator.
+
+| Target | Debug or `-fexceptions` | Optimized or `-fwasm-exceptions` |
+| --- | ---: | ---: |
+| Android | 44.54 | 5.49 |
+| Chromium 145.0.7632.6 | 3.36 | 1.13 |
+| WebKit 26.0 | 1.72 | 1.00 |
+| Firefox 146.0.1 | 10.43 | 7.93 |
+
+Other work on the host affected absolute timings. Android batch means ranged from 24.23 to 77.52 ms in debug and 3.73 to 9.41 ms optimized. A separate Firefox run overlapping compilation and emulator activity reversed the order (56.25 vs 60.36 ms). Repeat on target hardware before estimating any frame rate gain.
+
+Both APKs launched and rendered Dots. The optimized APK was 1,780,674 bytes versus 2,443,979 debug. Both contained the same script and 12 notices, seven arm64 libraries and the same local debug certificate. Only debug had the debuggable flag. The native-EH player saved 103,418 bytes across JS and Wasm (11,885 bytes when gzipped separately at level 9). All three engines passed the native-EH arcade smoke test and reported identical parse, update and view errors in both modes. Older browsers and embedded WebViews were untested. The stock web build keeps `-fexceptions`.
