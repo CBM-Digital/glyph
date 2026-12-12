@@ -24,7 +24,7 @@ Configure and build with full Xcode selected:
 ```sh
 sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 cmake -S . -B build/ios-sim -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DGLYPH_REQUIRE_MEDIA=ON
-cmake --build build/ios-sim --config Debug --target glyph_ios
+cmake --build build/ios-sim --config Release --target glyph_ios
 ```
 
 The arcade bundles Noto Sans rather than relying on macOS fonts. Safe-area layout, purchases/restoration and physical lifecycle/performance testing remain release work; see [arcade status](../docs/ARCADE_IMPLEMENTATION.md).

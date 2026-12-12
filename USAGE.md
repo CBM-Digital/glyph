@@ -44,6 +44,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGLYPH_REQUIRE_MEDIA=ON
 cmake --build build
 ```
 
+Standalone single-configuration builds default to Release. Pass `-DCMAKE_BUILD_TYPE=Debug` to configure a debug build. With Xcode or Visual Studio, select `--config Release` or `--config Debug` when building.
+
 The main executable is:
 
 ```bash
