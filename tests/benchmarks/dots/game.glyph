@@ -1,0 +1,13 @@
+(game dots :title "Dots" :size [360 640] :initial initial :update update :view view)
+(def initial {:x 0 :items (range 180)})
+(defn invoke [f v] (f v))
+(defn visible [i] (< (mod i 3) 2))
+(defn update [dt state]
+  (let [x (mod (+ (:x state) (* dt 60)) 360)
+        items (filter (range 180) (fn [i] (invoke visible i)))]
+    {:x x :items (map items (fn [i] (mod (+ i x) 360)))}))
+(defn dot [i]
+  (rect :x i :y (mod (* i 13) 630) :w 8 :h 8 :color "#57e8ba"))
+(defn view [state]
+  (group (clear "#101018")
+    (for [i (:items state)] (invoke dot i))))
