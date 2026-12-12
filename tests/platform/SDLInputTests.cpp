@@ -256,7 +256,10 @@ static void testPixelLighting(const std::string& driver) {
 
 #include "SoftwareFrame.h"
 int main(int argc, char** argv){try {
- if (argc == 2 && std::string(argv[1]) == "--benchmark-frames") { benchmarkFrames(); return 0; }
+ if (argc >= 2 && std::string(argv[1]) == "--benchmark-frames") {
+   benchmarkFrames(argc == 3 && std::string(argv[2]) == "logical");
+   return 0;
+ }
  if (argc >= 3 && std::string(argv[1]) == "--lighting") {
    testPixelLighting(argv[2]);
    return 0;

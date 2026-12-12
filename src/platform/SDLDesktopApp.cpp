@@ -214,6 +214,7 @@ struct LightingCache {
 
 struct SDLState {
   LightingCache lighting;
+  SDL_Texture* softwareFrame = nullptr;
   SDL_Window* window = nullptr;
   SDL_Renderer* renderer = nullptr;
 #ifdef __EMSCRIPTEN__
@@ -1400,6 +1401,66 @@ void finishLetterbox(SDLState& sdl) {
   SDL_RenderSetLogicalSize(renderer, logicalW, logicalH);
 }
 
+// SDL owns the texture until renderer teardown. Reuse it across window resizes.
+// A frame without a clear may depend on the previous backbuffer, so keep it direct.
+template<class Draw>
+bool drawFrame(SDLState& sdl, bool logical, bool blackBars,
+               const std::vector<render::DrawCommand>& commands, Draw draw) {
+  auto* renderer = sdl.renderer;
+  auto paint = [&] {
+    draw();
+    if (blackBars) sdl.clearColor = {0, 0, 0, 255};
+  };
+  auto direct = [&] {
+    paint();
+    finishLetterbox(sdl);
+    return false;
+  };
+  SDL_RendererInfo info{};
+  if (!logical || SDL_GetRendererInfo(renderer, &info) || !(info.flags & SDL_RENDERER_SOFTWARE) ||
+      !SDL_RenderTargetSupported(renderer) || SDL_GetRenderTarget(renderer)) return direct();
+
+  int w, h, width, height;
+  SDL_RenderGetLogicalSize(renderer, &w, &h);
+  if (w <= 0 || h <= 0 || SDL_GetRendererOutputSize(renderer, &width, &height)) return direct();
+  const auto fit = fittedViewport(width, height, w, h, SDL_RenderGetIntegerScale(renderer));
+  if (fit.w <= w || fit.h <= h ||
+      std::none_of(commands.begin(), commands.end(), [](const auto& cmd) {
+        return cmd.type == render::DrawCommandType::Clear;
+      })) return direct();
+
+  auto& frame = sdl.softwareFrame;
+  int tw, th;
+  if (frame && (SDL_QueryTexture(frame, nullptr, nullptr, &tw, &th) || tw != w || th != h)) {
+    SDL_DestroyTexture(frame);
+    frame = nullptr;
+  }
+  if (!frame) {
+    frame = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
+    if (!frame || SDL_SetTextureBlendMode(frame, SDL_BLENDMODE_NONE) ||
+        SDL_SetTextureScaleMode(frame, SDL_ScaleModeNearest)) {
+      SDL_DestroyTexture(frame);
+      frame = nullptr;
+      return direct();
+    }
+  }
+  if (SDL_SetRenderTarget(renderer, frame)) return direct();
+  paint();
+  if (SDL_SetRenderTarget(renderer, nullptr))
+    throw std::runtime_error(SDL_GetError());
+
+  // Copy in physical pixels so fractional fits cover the exact last row/column.
+  // Restore SDL's logical event mapping before polling or presenting.
+  if (SDL_RenderSetLogicalSize(renderer, 0, 0)) return direct();
+  const auto color = sdl.clearColor;
+  bool ok = true;
+  if (fit.w != width || fit.h != height)
+    ok = !SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255) && !SDL_RenderClear(renderer);
+  ok = ok && !SDL_RenderCopy(renderer, frame, nullptr, &fit);
+  if (SDL_RenderSetLogicalSize(renderer, w, h)) throw std::runtime_error(SDL_GetError());
+  return ok || direct();
+}
+
 Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y) {
   // SDL's logical renderer already remaps finger events into the normalized
   // viewport before SDL_PollEvent. Applying the window transform again moves
@@ -1446,6 +1507,8 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     sdl.lighting.ambient.clear();
     break;
   case SDL_RENDER_DEVICE_RESET:
+    SDL_DestroyTexture(sdl.softwareFrame);
+    sdl.softwareFrame = nullptr;
     SDL_DestroyTexture(sdl.lighting.radial);
     SDL_DestroyTexture(sdl.lighting.map);
     for (auto mask : sdl.lighting.masks) SDL_DestroyTexture(mask.texture);
@@ -1686,6 +1749,7 @@ struct SDLSession::Impl {
   std::optional<LiveResize> resize;
   std::vector<render::DrawCommand> commands;
   void present();
+  void drawScene();
   Uint64 last = 0;
   double frequency = 0;
   double reloadPollSeconds = 0;
@@ -1862,7 +1926,7 @@ bool SDLSession::Impl::frame() {
   return running;
 }
 
-void SDLSession::Impl::present() {
+void SDLSession::Impl::drawScene() {
   renderCommands(sdl, shell.host().vm().interner(), commands);
   const auto& game = shell.host().definition();
   const int width = static_cast<int>(game.logicalSize.x);
@@ -1888,8 +1952,11 @@ void SDLSession::Impl::present() {
   } else if (!error.empty()) {
     drawReloadErrorOverlay(sdl.renderer, width, error);
   }
-  if (options.blackLetterbox) sdl.clearColor = {0, 0, 0, 255};
-  finishLetterbox(sdl);
+}
+
+void SDLSession::Impl::present() {
+  drawFrame(sdl, shell.host().definition().logicalSoftwareFrame, options.blackLetterbox,
+            commands, [&] { drawScene(); });
   SDL_RenderPresent(sdl.renderer);
 }
 

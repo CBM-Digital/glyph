@@ -35,13 +35,14 @@ struct FrameScene {
     for (int i = 0; i < 64; ++i) commands[actors+i].x = (i*89 + frame*3)%608;
   }
 
-  void draw(platform::SDLState& sdl) {
-    platform::renderCommands(sdl, vm.interner(), commands);
-    platform::finishLetterbox(sdl);
+  bool draw(platform::SDLState& sdl, bool logical, bool black = false) {
+    return platform::drawFrame(sdl, logical, black, commands, [&] {
+      platform::renderCommands(sdl, vm.interner(), commands);
+    });
   }
 };
 
-void benchmarkFrames() {
+void benchmarkFrames(bool logical) {
   SDL_SetMainReady();
   if (SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
   std::cout << SDL_GetCurrentVideoDriver() << " software, milliseconds through present\n";
@@ -64,9 +65,10 @@ void benchmarkFrames() {
         while (SDL_PollEvent(&event)) if (event.type == SDL_QUIT) throw std::runtime_error("quit");
         scene.move(moving ? i+20 : 0);
         const auto start = std::chrono::steady_clock::now();
-        scene.draw(sdl);
+        const bool used = scene.draw(sdl, logical);
         SDL_RenderPresent(sdl.renderer);
         const auto end = std::chrono::steady_clock::now();
+        if (used != (logical && scale > 1)) throw std::runtime_error(SDL_GetError());
         if (i >= 0) samples.push_back(std::chrono::duration<double,std::milli>(end-start).count());
       }
       std::sort(samples.begin(),samples.end());
