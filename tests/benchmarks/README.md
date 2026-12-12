@@ -1,0 +1,48 @@
+# Interpreter comparison
+
+Dots filters 180 values through a predicate passed to a function, maps 120 survivors and calls an indirect drawing function for each. The harness checks the draw count and the first moving rectangle every frame. It drives one fixed 1/60 s update and one view per iteration without sleeping. Timings include view compilation and exclude loading, display, input polling, audio and draw list destruction. Compare the sum to a 16.67 ms frame budget with room left for those costs.
+
+## Web
+
+Activate Emscripten 4.0.23 and the Python environment used by [the browser tests](../web/smoke.py). Use CMake 3.24+ and Ninja. From the repository root run
+
+```sh
+bash tests/benchmarks/build-web.sh
+python3 tests/benchmarks/web.py build/interpreter chromium firefox webkit
+python3 tests/web/smoke.py build/interpreter/wasm-exceptions/player chromium firefox webkit
+```
+
+The build script copies the engine sources to a temporary directory, substitutes the exception flag at compile and link time, and builds Release players and separate timing modules linked to the same interpreter libraries. It leaves the stock player and build/web alone. Each browser runs the pair in forward and reverse order with a fresh page per run. Each run discards 120 warm-up frames and records five 120-frame batch means. Reported medians for update, view and their sum are computed independently. Browser timer resolution, power settings and concurrent jobs can affect results. Use the same host and browser version for paired comparisons.
+
+The runner also starts each full player with malformed source and two nested execution failures. It checks the start result and the diagnostic received by the JavaScript error callback. A browser without support for the emitted Wasm exception instructions may reject the module before this callback exists. Check target devices before shipping.
+
+## Android
+
+Follow the [Android prerequisites](../../platform/android/README.md). To isolate Gradle outputs from a concurrent build, run these commands inside a clean copy of the repository. Set ANDROID_SERIAL to a dedicated arm64 emulator and ANDROID_HOME to its SDK. Use the NDK host directory for your machine.
+
+```sh
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+mkdir -p build/dots
+for variant in debug optimized; do
+    flags=()
+    if [ "$variant" = optimized ]; then flags+=(--optimized); fi
+    python3 tools/package_android.py tests/benchmarks/dots "build/dots/$variant.apk" \
+        --identifier org.example.glyphdots --title Dots --notices build/dots/notices "${flags[@]}"
+    adb install -r "build/dots/$variant.apk"
+    adb shell am start -W -n org.example.glyphdots/com.glyph.runtime.GlyphActivity
+    sleep 6
+    adb shell dumpsys meminfo org.example.glyphdots
+    adb shell am force-stop org.example.glyphdots
+    unzip -jo "build/dots/$variant.apk" 'lib/arm64-v8a/libglyph_script.so' \
+        'lib/arm64-v8a/libc++_shared.so' assets/game/game.glyph -d "build/dots/$variant"
+done
+ndk="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64"
+"$ndk/bin/aarch64-linux-android23-clang++" -std=c++20 -O3 -DNDEBUG -Isrc \
+    tests/benchmarks/interpreter.cpp -Lbuild/dots/optimized -lglyph_script -o build/dots/bench
+adb push build/dots/bench build/dots/debug build/dots/optimized /data/local/tmp/
+for variant in debug optimized optimized debug; do
+    adb shell "cd /data/local/tmp/$variant && LD_LIBRARY_PATH=. ../bench"
+done
+```
+
+Each line gives update and view milliseconds per frame. The same driver loads the actual packaged interpreter and C++ runtime for each variant. Keep the two library directories separate. Check the VM and SDL host flags in platform/android/app/.cxx/{Debug,Release}/*/arm64-v8a/compile_commands.json.
