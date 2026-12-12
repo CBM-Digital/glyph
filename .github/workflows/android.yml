@@ -17,7 +17,7 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           mapfile -t packages < <(python3 tools/build_android.py --sdk-packages)
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}"
-      - name: Build and verify arm64 debug APK
+      - name: Build and verify optimized arm64 APK
         run: |
           python3 tools/build_android.py --check
           python3 tools/package_android.py examples/moving-rect build/rect.apk \

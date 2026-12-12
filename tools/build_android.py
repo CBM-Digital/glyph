@@ -65,6 +65,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_source_options(parser)
     parser.add_argument(
+        "--debug", action="store_true",
+        help="Assemble debug instead of optimized when no Gradle task is supplied",
+    )
+    parser.add_argument(
         "--sdk-packages", action="store_true", help="Print required sdkmanager packages"
     )
     parser.add_argument(
@@ -86,9 +90,14 @@ def main():
             f"Android SDK {env['ANDROID_HOME']}, Java {env.get('JAVA_HOME', 'PATH')}, signer {signer}"
         )
         return
+    debug = args.pop("debug")
     flags = args.pop("gradle_args")
     if flags[:1] == ["--"]:
         flags = flags[1:]
+    if debug and any(not flag.startswith("-") for flag in flags):
+        parser.error("Use --debug or an explicit Gradle task, not both")
+    if debug or not flags:
+        flags.insert(0, ":app:assembleDebug" if debug else ":app:assembleOptimized")
     try:
         env = environment()
     except ValueError as error:
@@ -104,7 +113,7 @@ def main():
             f"-Pglyph.sdl2MixerRoot={roots['SDL2_MIXER']}",
             "-Pglyph.cmakeVersion=3.31.6",
             "-Pglyph.mediaPreset=wav-vorbis",
-            *(flags or [":app:assembleDebug"]),
+            *flags,
         ],
         cwd=PROJECT,
         env=env,

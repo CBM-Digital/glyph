@@ -65,7 +65,7 @@ def export(
     back_pauses,
     abi,
     media,
-    optimized=False,
+    optimized=True,
 ):
     bundle, notices = bundle.resolve(), notices.resolve()
     if (
@@ -129,10 +129,13 @@ if __name__ == "__main__":
     parser.add_argument("--orientation", default="fullSensor")
     parser.add_argument("--back-pauses", action="store_true")
     parser.add_argument("--abi", choices=MACHINES, default="arm64-v8a")
-    parser.add_argument(
-        "--optimized", action="store_true",
-        help="Build a non-debuggable local APK with native Release optimization and debug signing",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--debug", dest="optimized", action="store_false",
+        help="Build a debuggable APK instead of the optimized, debug-signed default",
     )
+    mode.add_argument("--optimized", action="store_true", help=argparse.SUPPRESS)
+    parser.set_defaults(optimized=True)
     parser.add_argument("--media", type=Path)
     try:
         export(**vars(parser.parse_args()))

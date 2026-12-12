@@ -25,7 +25,7 @@ export PATH="$ANDROID_HOME/platform-tools:$PATH"
 mkdir -p build/dots
 for variant in debug optimized; do
     flags=()
-    if [ "$variant" = optimized ]; then flags+=(--optimized); fi
+    if [ "$variant" = debug ]; then flags+=(--debug); fi
     python3 tools/package_android.py tests/benchmarks/dots "build/dots/$variant.apk" \
         --identifier org.example.glyphdots --title Dots --notices build/dots/notices "${flags[@]}"
     adb install -r "build/dots/$variant.apk"

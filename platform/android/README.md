@@ -8,7 +8,7 @@ This Gradle project builds the SDL host as `libglyph.so` and packages
 Install Python 3.12+, curl, JDK 17+ and Android SDK platform 35, build-tools 34.0.0, NDK 27.0.12077973 and CMake 3.31.6. Set `ANDROID_HOME` and `JAVA_HOME` if the SDK and Android Studio JDK are outside their default macOS locations.
 
 ```sh
-python3 tools/build_android.py -- :app:assembleDebug -Pglyph.abiFilters=arm64-v8a
+python3 tools/build_android.py -- -Pglyph.abiFilters=arm64-v8a
 ```
 
 This command downloads and verifies Gradle 8.10.2 and four SDL source archives. It uses WAV and Vorbis audio. Paths in Gradle arguments resolve from `platform/android`. To prefetch just the archives and source trees, run `python3 tools/mobile_deps.py --android`. Add `--offline` to check the cache without downloading. Gradle also needs its Maven dependencies on the first build. Use `--sdl-notices DIRECTORY` before `--` to collect the stock media notices, including vendored FreeType and stb Vorbis.
@@ -22,7 +22,7 @@ python3 tools/package_android.py examples/moving-rect build/rect.apk \
   --identifier org.example.movingrect --title "Moving Rect" --notices build/rect-notices
 ```
 
-Debug is the default. For local performance testing, add `--optimized` and choose a separate output file. This selects `:app:assembleOptimized` (native CMake Release, non-debuggable) and uses the same local debug keystore. Both builds install under the supplied ID, so one replaces the other on upgrade. Neither is intended for store distribution. The Gradle intermediate APK is `app/build/outputs/apk/optimized/app-optimized.apk`.
+The exporter and pinned build default to `:app:assembleOptimized` (native CMake Release, non-debuggable). For debugging, add `--debug` to either Python command before any `--` separator and choose a separate APK filename. Both variants use the local debug keystore. Both builds install under the supplied ID, so one replaces the other on upgrade. Neither is intended for store distribution. The Gradle intermediate APK is `app/build/outputs/apk/optimized/app-optimized.apk`.
 
 The default is arm64-v8a. Use `--abi x86_64` for Intel emulators. Pass `--asset-root`, `--entry`, `--version`, `--build`, `--icon`, `--orientation` and `--back-pauses` as needed. Keep the application ID and signing key stable for upgrades. The Android workflow runs the verifier tests and checks the sample APK signature.
 
@@ -52,16 +52,16 @@ glyph.sdl2MixerRoot=/absolute/path/to/SDL2_mixer
 
 ```bash
 cd platform/android
-./gradlew :app:assembleDebug
-./gradlew :app:installDebug
+./gradlew :app:assembleOptimized
+./gradlew :app:installOptimized
 adb shell monkey -p com.glyph.runtime 1
 ```
 
 Useful overrides:
 
 ```bash
-./gradlew :app:assembleDebug -Pglyph.abiFilters=arm64-v8a
-./gradlew :app:assembleDebug -Pglyph.compileSdk=35 -Pglyph.targetSdk=35
+./gradlew :app:assembleOptimized -Pglyph.abiFilters=arm64-v8a
+./gradlew :app:assembleOptimized -Pglyph.compileSdk=35 -Pglyph.targetSdk=35
 ```
 
 ## Export another game
@@ -69,12 +69,12 @@ Useful overrides:
 From `platform/android`, pass a directory containing only the files to ship. Relative paths resolve from this Gradle project. The entry is relative to that directory.
 
 ```sh
-./gradlew :app:assembleDebug -Pglyph.bundle=../../examples/moving-rect \
+./gradlew :app:assembleOptimized -Pglyph.bundle=../../examples/moving-rect \
   -Pglyph.applicationId=org.example.movingrect -Pglyph.title="Moving Rect" \
   -Pglyph.entry=game.glyph -Pglyph.versionCode=1 -Pglyph.versionName=1.0
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Keep the application ID and signing key stable to upgrade existing saves. The activity remains `com.glyph.runtime.GlyphActivity`. With no bundle, the project builds the arcade as before.
+For a debuggable build, run `./gradlew :app:assembleDebug`. The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Keep the application ID and signing key stable to upgrade existing saves. The activity remains `com.glyph.runtime.GlyphActivity`. With no bundle, the project builds the arcade as before.
 
 | Property | Effect |
 | --- | --- |

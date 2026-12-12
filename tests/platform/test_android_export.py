@@ -9,15 +9,33 @@ import subprocess
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import build_android
 from package_android import LIBRARIES, verify, export
 
 
 class AndroidExport(unittest.TestCase):
-    def test_bad_signature_preserves_output(self):
-        self.check_failed_export("debug")
+    def test_pinned_build_tasks(self):
+        roots = dict.fromkeys(("gradle", "SDL2", "SDL2_IMAGE", "SDL2_TTF", "SDL2_MIXER"), "stub")
+        for flags, task in [
+            ([], ":app:assembleOptimized"),
+            (["--debug"], ":app:assembleDebug"),
+            (["--", ":app:assembleDebug"], ":app:assembleDebug"),
+        ]:
+            with (
+                self.subTest(flags=flags),
+                patch.object(sys, "argv", ["build_android.py", *flags]),
+                patch.object(build_android, "environment", return_value={}),
+                patch.object(build_android, "export_sources", return_value=roots),
+                patch.object(subprocess, "run") as run,
+            ):
+                build_android.main()
+                self.assertEqual(run.call_args.args[0][-1], task)
 
-    def test_optimized_uses_its_own_signed_output(self):
-        self.check_failed_export("optimized", optimized=True)
+    def test_bad_signature_preserves_output(self):
+        self.check_failed_export("optimized")
+
+    def test_debug_uses_its_own_signed_output(self):
+        self.check_failed_export("debug", optimized=False)
 
     def check_failed_export(self, variant, **options):
         with tempfile.TemporaryDirectory() as tmp:
