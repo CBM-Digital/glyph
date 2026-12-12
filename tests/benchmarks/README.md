@@ -4,7 +4,7 @@ Dots filters 180 values through a predicate passed to a function, maps 120 survi
 
 ## Web
 
-Activate Emscripten 4.0.23 and the Python environment used by [the browser tests](../web/smoke.py). Use CMake 3.24+ and Ninja. From the repository root run
+Activate Emscripten 4.0.23 and the Python environment used by [the browser tests](../web/smoke.py). Use CMake 3.20+ and Ninja. From the repository root run
 
 ```sh
 bash tests/benchmarks/build-web.sh
@@ -12,7 +12,7 @@ python3 tests/benchmarks/web.py build/interpreter chromium firefox webkit
 python3 tests/web/smoke.py build/interpreter/wasm-exceptions/player chromium firefox webkit
 ```
 
-The build script copies the engine sources to a temporary directory, substitutes the exception flag at compile and link time, and builds Release players and separate timing modules linked to the same interpreter libraries. It leaves the stock player and build/web alone. Each browser runs the pair in forward and reverse order with a fresh page per run. Each run discards 120 warm-up frames and records five 120-frame batch means. Reported medians for update, view and their sum are computed independently. Browser timer resolution, power settings and concurrent jobs can affect results. Use the same host and browser version for paired comparisons.
+The build script sets `GLYPH_WEB_WASM_EXCEPTIONS` off and on in separate build directories and builds Release players and separate timing modules linked to the same interpreter libraries. It leaves the stock player and build/web alone. Each browser runs the pair in forward and reverse order with a fresh page per run. Each run discards 120 warm-up frames and records five 120-frame batch means. Reported medians for update, view and their sum are computed independently. Browser timer resolution, power settings and concurrent jobs can affect results. Use the same host and browser version for paired comparisons.
 
 The runner also starts each full player with malformed source and two nested execution failures. It checks the start result and the diagnostic received by the JavaScript error callback. A browser without support for the emitted Wasm exception instructions may reject the module before this callback exists. Check target devices before shipping.
 
@@ -60,4 +60,4 @@ The engine at `1898f83` and harness at `17a57a5` produced these median milliseco
 
 Other work on the host affected absolute timings. Android batch means ranged from 24.23 to 77.52 ms in debug and 3.73 to 9.41 ms optimized. A separate Firefox run overlapping compilation and emulator activity reversed the order (56.25 vs 60.36 ms). Repeat on target hardware before estimating any frame rate gain.
 
-Both APKs launched and rendered Dots. The optimized APK was 1,780,674 bytes versus 2,443,979 debug. Both contained the same script and 12 notices, seven arm64 libraries and the same local debug certificate. Only debug had the debuggable flag. The native-EH player saved 103,418 bytes across JS and Wasm (11,885 bytes when gzipped separately at level 9). All three engines passed the native-EH arcade smoke test and reported identical parse, update and view errors in both modes. Older browsers and embedded WebViews were untested. The stock web build keeps `-fexceptions`.
+Both APKs launched and rendered Dots. The optimized APK was 1,780,674 bytes versus 2,443,979 debug. Both contained the same script and 12 notices, seven arm64 libraries and the same local debug certificate. Only debug had the debuggable flag. The native-EH player saved 103,418 bytes across JS and Wasm (11,885 bytes when gzipped separately at level 9). All three engines passed the native-EH arcade smoke test and reported identical parse, update and view errors in both modes. Older browsers and embedded WebViews were untested. The stock web build now uses native EH. Run `tools/build-web.sh --no-wasm-exceptions` for the compatibility build.

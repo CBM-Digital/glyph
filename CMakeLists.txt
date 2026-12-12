@@ -113,12 +113,18 @@ endfunction()
 if(EMSCRIPTEN)
   add_executable(glyph_web src/platform/WebApp.cpp src/platform/SDLDesktopApp.cpp)
   target_link_libraries(glyph_web PRIVATE glyph_script)
-  target_compile_options(glyph_script PUBLIC -fexceptions)
+  option(GLYPH_WEB_WASM_EXCEPTIONS "Use native WebAssembly exception handling" ON)
+  if(GLYPH_WEB_WASM_EXCEPTIONS)
+    set(glyph_eh -fwasm-exceptions)
+  else()
+    set(glyph_eh -fexceptions)
+  endif()
+  target_compile_options(glyph_script PUBLIC ${glyph_eh})
   set(glyph_ports -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sUSE_SDL_TTF=2 -sUSE_SDL_MIXER=2
       -sSDL2_IMAGE_FORMATS=png,jpg -sSDL2_MIXER_FORMATS=ogg)
   target_compile_options(glyph_web PRIVATE ${glyph_ports})
   target_compile_definitions(glyph_web PRIVATE GLYPH_HAS_SDL_IMAGE=1 GLYPH_HAS_SDL_TTF=1 GLYPH_HAS_SDL_MIXER=1)
-  target_link_options(glyph_web PRIVATE ${glyph_ports} -fexceptions --no-entry -lidbfs.js
+  target_link_options(glyph_web PRIVATE ${glyph_ports} ${glyph_eh} --no-entry -lidbfs.js
       --pre-js "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
       "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/profile.js'"
       "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/bundle.js'"

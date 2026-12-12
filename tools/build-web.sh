@@ -2,6 +2,18 @@
 # Build the stock browser player from any working directory.
 set -eo pipefail
 cd "$(dirname "$0")/.."
+wasm_exceptions=ON
+usage() {
+    echo "Usage: tools/build-web.sh [--no-wasm-exceptions]"
+    echo "Use --no-wasm-exceptions for browsers without native Wasm exception handling."
+}
+if (( $# > 1 )); then usage >&2; exit 2; fi
+case "${1-}" in
+    "") ;;
+    --no-wasm-exceptions) wasm_exceptions=OFF ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+esac
 version=4.0.23
 revision=c0bb220cb6e6f4e0fabb6f6db9efd53390ef5e56
 for tool in cmake ninja python3; do
@@ -26,6 +38,7 @@ if ! pinned; then
     source "$sdk/emsdk_env.sh"
     pinned || { echo "Could not activate Emscripten $version" >&2; exit 1; }
 fi
-emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release
+emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DGLYPH_WEB_WASM_EXCEPTIONS="$wasm_exceptions"
 cmake --build build/web --target glyph_web
 python3 tools/media_notices.py web build/web/player/Notices "$(em-config PORTS)" "$(em-config EMSCRIPTEN_ROOT)"

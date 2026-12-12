@@ -300,6 +300,8 @@ With Bash, Git, Python 3, CMake and Ninja installed, run the following from the 
 tools/build-web.sh
 ```
 
+The Release build uses native WebAssembly exception handling by default. For older browsers or embedded WebViews without support, run `tools/build-web.sh --no-wasm-exceptions` to use Emscripten's JavaScript-assisted exception handling. Run `tools/build-web.sh` again to restore the default. Both commands replace the same player files. Direct CMake builds can set `-DGLYPH_WEB_WASM_EXCEPTIONS=OFF` or `ON`.
+
 The player files are `build/web/player/index.html`, `glyph.js`, and `glyph.wasm`. To add a game, use Python 3 with the bundle root, entry relative to that root, stable game ID, and destination. The packager copies the game files and lists them in `game.json`.
 
 ```sh
