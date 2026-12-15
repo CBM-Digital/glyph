@@ -2,8 +2,8 @@
   "version": "1.0.0-dev",
   "api": 1,
   "common": ["gamePause", "atomicProfileSet", "profileStatus", "pointerEdgePositions", "pixelAlignedLighting"],
-  "desktop": ["privateImages", "gameplayCapture", "windowScale", "liveResize", "exclusiveProfile", "visibleUnfocused", "windowFocusSignals"],
-  "web": ["privateImages", "gameplayCapture", "browserLifecycle", "inspectProfile", "transactionalProfiles", "bundleLoader"],
-  "ios": ["cancelOutsideTouch", "simulatorExport"],
-  "android": ["cancelOutsideTouch", "backPauses", "verifiedApk"]
+  "desktop": ["pngExport", "privateImages", "gameplayCapture", "windowScale", "liveResize", "exclusiveProfile", "visibleUnfocused", "windowFocusSignals"],
+  "web": ["pngExport", "privateImages", "gameplayCapture", "browserLifecycle", "inspectProfile", "transactionalProfiles", "bundleLoader"],
+  "ios": ["pngExport", "privateImages", "gameplayCapture", "cancelOutsideTouch", "simulatorExport"],
+  "android": ["pngExport", "privateImages", "gameplayCapture", "cancelOutsideTouch", "backPauses", "verifiedApk"]
 }
