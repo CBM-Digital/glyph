@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -40,6 +41,9 @@
 #include <vector>
 
 namespace glyph::platform {
+#ifdef __MACOSX__
+int SDLCALL recordMacFocus(void*, SDL_Event*);
+#endif
 namespace {
 
 constexpr float pi = 3.14159265358979323846f;
@@ -230,6 +234,7 @@ struct SDLState {
   bool hidden = false;
   bool minimized = false;
   bool suspended = false;
+  std::optional<std::deque<bool>> nativeFocusClicks;
   bool guardFocusClick = false;
   Uint32 focusTime = 0;
   std::atomic<bool> focusMuted{false};
@@ -1616,7 +1621,13 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
       clearControls(sdl, shell);
       break;
     case SDL_WINDOWEVENT_FOCUS_GAINED:
-      if (sdl.blurred) {
+      if (sdl.nativeFocusClicks) {
+        auto& clicks = *sdl.nativeFocusClicks;
+        if (!clicks.empty()) {
+          if (sdl.blurred && clicks.front()) shell.input().queueActivationClick();
+          clicks.pop_front();
+        }
+      } else if (sdl.blurred) {
         sdl.guardFocusClick = true;
         sdl.focusTime = event.common.timestamp;
       }
@@ -1804,6 +1815,9 @@ public:
 };
 
 void cleanup(SDLState& sdl) {
+#ifdef __MACOSX__
+  if (sdl.nativeFocusClicks) SDL_DelEventWatch(recordMacFocus, &*sdl.nativeFocusClicks);
+#endif
   if(sdl.controller) SDL_GameControllerClose(sdl.controller);
   clearLoadedAssets(sdl);
   if (sdl.audioDevice != 0) {
@@ -1871,7 +1885,6 @@ void SDLSession::setBackgrounded(bool paused) {
 void SDLSession::Impl::initialize() {
   SDL_SetMainReady();
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__IPHONEOS__)
-  // Cocoa's acceptsFirstMouse: otherwise swallows the activating press.
   SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 #endif
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
@@ -1903,6 +1916,13 @@ void SDLSession::Impl::initialize() {
   }
 #endif
 
+#ifdef __MACOSX__
+  if (std::string_view(SDL_GetCurrentVideoDriver()) == "cocoa") {
+    // Let AppKit consume the entire activating press, including a held click.
+    SDL_SetHintWithPriority(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "0", SDL_HINT_OVERRIDE);
+    SDL_AddEventWatch(recordMacFocus, &sdl.nativeFocusClicks.emplace());
+  }
+#endif
   const auto& initialHost = shell.host();
   sdl.window = createSceneWindow(initialHost.definition(), options);
   if (sdl.window) {
