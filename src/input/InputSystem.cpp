@@ -15,6 +15,8 @@ void InputSystem::beginFrame() {
 void InputSystem::endFrame() {}
 
 void InputSystem::beginTick() {
+  activationClick_ = pendingActivationClick_;
+  pendingActivationClick_ = false;
   beginFrame();
   for (auto& [action, events] : pendingButtons_) {
     if (events.empty()) continue;
@@ -39,7 +41,14 @@ void InputSystem::beginTick() {
   }
 }
 
-void InputSystem::clear() { *this = InputSystem{}; }
+void InputSystem::clear() {
+  // Clearing gameplay controls (including before :suspend) must not change
+  // window focus or discard an activation awaiting its first simulation tick.
+  InputSystem reset;
+  reset.focused_ = focused_;
+  reset.pendingActivationClick_ = pendingActivationClick_;
+  *this = std::move(reset);
+}
 
 void InputSystem::setActionDown(StringId action, bool down) {
   auto& state = buttons_[action];

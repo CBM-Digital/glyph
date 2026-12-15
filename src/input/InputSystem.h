@@ -37,6 +37,14 @@ public:
   void beginTick();
   void clear();
 
+  void setWindowFocused(bool focused) {
+    focused_ = focused;
+    if (!focused) activationClick_ = pendingActivationClick_ = false;
+  }
+  void queueActivationClick() { pendingActivationClick_ = true; }
+  bool windowFocused() const { return focused_; }
+  bool activationClick() const { return activationClick_; }
+
   void setActionDown(StringId action, bool down);
   void setAxis(StringId action, float value);
   void setPointerDown(bool down, Vec2 position);
@@ -59,6 +67,9 @@ public:
   bool swipe(SwipeDirection direction) const;
 
 private:
+  bool focused_ = true;
+  bool pendingActivationClick_ = false;
+  bool activationClick_ = false;
   ButtonState button(StringId action) const;
 
   std::unordered_map<StringId, ButtonState> buttons_;

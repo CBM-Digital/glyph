@@ -1051,6 +1051,12 @@ void registerCoreNatives(VM& vm) {
   define(vm, "pointer-pressed?", nativePointerPressed, 0, 0);
   define(vm, "pointer-released?", nativePointerReleased, 0, 0);
 
+  define(vm, "window/focused?", [](VM& vm, const std::vector<Value>&) {
+    return Value::booleanValue(!vm.input() || vm.input()->windowFocused());
+  }, 0, 0);
+  define(vm, "window/activation-click?", [](VM& vm, const std::vector<Value>&) {
+    return Value::booleanValue(vm.input() && vm.input()->activationClick());
+  }, 0, 0);
   define(vm, "window/unfocused", nativeWindowUnfocused, 1, 5);
   define(vm, "sound/play", nativeSoundPlay, 1, -1);
   define(vm, "music/play", nativeMusicPlay, 1, -1);

@@ -864,6 +864,7 @@ void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
 // Keep each reason independent. In particular, gaining focus is neither a
 // restore event nor permission to resume after a system suspension.
 void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview = false) {
+  shell.input().setWindowFocused(!sdl.blurred);
   const auto policy = shell.host().vm().unfocusedPolicy;
   const bool blocked = sdl.suspended || sdl.hidden || sdl.minimized ||
                        (sdl.blurred && !preview && !policy.keepUpdating);
@@ -1552,9 +1553,14 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
   if (input && (sdl.blurred || sdl.backgrounded)) return;
   // Some backends deliver the activating press after FOCUS_GAINED, others
   // only deliver its release. Never turn an unmatched release into a swipe.
-  if (event.type == SDL_MOUSEBUTTONDOWN && sdl.guardFocusClick) {
+  if (sdl.guardFocusClick &&
+      (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) &&
+      event.button.which != SDL_TOUCH_MOUSEID) {
     sdl.guardFocusClick = false;
-    if (event.common.timestamp - sdl.focusTime <= 100) return;
+    if (event.common.timestamp - sdl.focusTime <= 100) {
+      shell.input().queueActivationClick();
+      return;
+    }
   }
   if (event.type == SDL_MOUSEBUTTONUP && !sdl.mouseDown) return;
   // SDL can clamp contacts in the bars to exactly 0 or 1. Once cancelled,
@@ -1864,6 +1870,10 @@ void SDLSession::setBackgrounded(bool paused) {
 
 void SDLSession::Impl::initialize() {
   SDL_SetMainReady();
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__IPHONEOS__)
+  // Cocoa's acceptsFirstMouse: otherwise swallows the activating press.
+  SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+#endif
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
     throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
   }
@@ -1940,6 +1950,15 @@ void SDLSession::Impl::initialize() {
     sdl.audioSpec = desired;
   }
 
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__IPHONEOS__)
+  // A window launched behind another application may never receive FOCUS_LOST.
+  // Wait for queued launch events before applying the normal suspend policy.
+  const std::string_view driver = SDL_GetCurrentVideoDriver();
+  if (driver != "dummy" && driver != "offscreen" && SDL_GetKeyboardFocus() != sdl.window) {
+    sdl.blurred = true;
+    shell.input().setWindowFocused(false);
+  }
+#endif
   loadSDLAssets(sdl, shell);
   if (options.resizableWindow && !options.fullscreen)
     resize.emplace(sdl, [this] { if (!commands.empty()) present(); });
@@ -1985,6 +2004,7 @@ bool SDLSession::Impl::frame() {
     consumeEvent(sdl, shell, event, running, options.runUnfocused);
   }
 
+  if (sdl.blurred && !sdl.backgrounded) syncWindow(sdl, shell, options.runUnfocused);
   if (sdl.backgrounded) {
     shell.endFrame();
     return running;
@@ -2002,7 +2022,7 @@ bool SDLSession::Impl::frame() {
     if (shell.processNavigation()) {
       clearControls(sdl,shell);
       activateScene(sdl, shell);
-      if (sdl.blurred) syncWindow(sdl, shell, options.runUnfocused);
+      syncWindow(sdl, shell, options.runUnfocused);
       if (!options.titleSuffix.empty())
         SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + options.titleSuffix).c_str());
       std::cerr << "activated scene " << shell.currentScenePath() << '\n';
