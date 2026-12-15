@@ -2055,6 +2055,7 @@ bool SDLSession::Impl::frame() {
   }
 
   if (options.hotReload) pollReload(dt);
+  shell.host().vm().capture->supported = SDL_RenderTargetSupported(sdl.renderer);
 
   deliverPendingSuspend(sdl,shell);
   if(sdl.userPaused) shell.input().clear();
@@ -2132,6 +2133,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
                                [](const auto& c) { return c.type == Type::CaptureBoundary; });
   const bool playback = !commands.empty() && commands.front().type == Type::DrawImage;
   int next = -1;
+  state.supported = SDL_RenderTargetSupported(renderer);
   state.unavailable = ":no-frame";
   if (boundary == commands.end() && !playback) {
     drawFrame(sdl, logicalSoftware, blackBars, commands, [&] {
@@ -2183,8 +2185,10 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
       } else renderCommands(sdl, vm.interner(), commands);
-    } else if (!playback) {
-      renderCommands(sdl, vm.interner(), {boundary + 1, commands.end()}, SceneViewport(renderer));
+    }
+    if (playback || copied) {
+      auto ui = playback ? commands.begin() + 1 : boundary + 1;
+      if (ui != commands.end()) renderCommands(sdl, vm.interner(), {ui, commands.end()}, SceneViewport(renderer));
     }
     overlay();
     if (blackBars) sdl.clearColor = {0, 0, 0, 255};

@@ -32,7 +32,9 @@ std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) cons
       if (boundary || depth || !cleared) fail("capture-boundary requires a cleared world and closed groups, once per view");
       boundary = true;
     }
-    if (cmd.type == Type::DrawImage && commands.size() != 1) fail("draw-image must be the whole view");
+    if (cmd.type == Type::DrawImage && &cmd != &commands.front()) fail("draw-image must come first");
+    if (cmd.type == Type::CaptureBoundary && commands.front().type == Type::DrawImage)
+      fail("cannot capture image playback");
   }
   return commands;
 }

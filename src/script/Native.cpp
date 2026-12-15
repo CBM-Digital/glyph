@@ -1087,6 +1087,9 @@ void registerCoreNatives(VM& vm) {
   define(vm, "capture-boundary", [](VM& vm, const std::vector<Value>&) {
     return renderNode(vm, ":capture-boundary");
   }, 0, 0);
+  define(vm, "capture-supported?", [](VM& vm, const std::vector<Value>&) {
+    return Value::booleanValue(vm.capture->supported);
+  }, 0, 0);
   define(vm, "capture-frame", [](VM& vm, const std::vector<Value>&) {
     auto& state = *vm.capture;
     state.error = state.live ? ":busy" : state.presented < 0 ? state.unavailable : nullptr;

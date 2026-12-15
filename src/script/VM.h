@@ -37,6 +37,7 @@ struct UnfocusedPolicy {
 
 struct CaptureState {
   // The presenter never writes into the slot pinned by a live handle.
+  bool supported = false;
   int presented = -1;
   int pinned = -1;
   std::shared_ptr<ImageHandle> live;
