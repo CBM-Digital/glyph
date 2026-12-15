@@ -47,6 +47,8 @@ static void testWindowFocus() {
   send(SDL_FINGERDOWN);
   send(SDL_MOUSEBUTTONDOWN);
   const auto start = field(":time");
+  const auto asleep = [&] { return shell.host().state().map->at(vm.interner().intern(":sleeping")).boolean; };
+  const auto focusedTime = field(":focused-time");
   int frames = 0;
   for (int i = 0; i < 120; ++i) {
     tick();
@@ -54,6 +56,7 @@ static void testWindowFocus() {
   }
   check(frames == 60 && std::abs(field(":time") - start - 2) < 1e-6,
         "30 fps presentation preserves two seconds of fixed updates");
+  check(asleep() && field(":focused-time") == focusedTime, "focused counter freezes during blur");
   check(field(":actions") == 0 && shell.host().audio().commands().size() == 2,
         "background actions ignored while tone clock advances");
 #if GLYPH_HAS_SDL_MIXER
@@ -67,15 +70,36 @@ static void testWindowFocus() {
   platform::filterOutput(&sdl, samples, sizeof(samples));
   check(samples[0] == 42, "original mix passes through on focus");
 #endif
+  send(SDL_MOUSEMOTION, 0, 501);
+  tick();
+  check(asleep() && !shell.input().activationClick() && field(":focused-time") > focusedTime,
+        "keyboard refocus and pointer movement resume the counter without waking");
+  blur();
+  tick();
+  focus();
   send(SDL_MOUSEBUTTONDOWN, 0, 501);
+  shell.beginFrame();
+  shell.tick(0);
+  shell.endFrame();
+  tick();
+  check(!asleep() && vm.evalSource("(window/activation-click?)").boolean &&
+        !shell.input().pointerPressed(), "activation survives a render-only frame and wakes once");
   send(SDL_MOUSEBUTTONUP, 0, 650);
   tick();
+  check(!shell.input().activationClick() && !shell.input().pointerReleased(), "no second activation on release");
   check(!sdl.focusMuted && !sdl.presentationFps && field(":actions") == 0, "activation click consumed");
   send(SDL_MOUSEBUTTONDOWN, 0, 700);
   send(SDL_MOUSEBUTTONUP, 0, 710);
   tick();
   check(field(":actions") == 1, "next click counts once");
 
+  blur();
+  tick();
+  focus();
+  send(SDL_MOUSEBUTTONUP, 0, 550);
+  tick();
+  check(!asleep() && shell.input().activationClick() && field(":actions") == 1,
+        "release-only activation is consumed");
   press(SDLK_ESCAPE);
   blur();
   focus();
@@ -114,6 +138,34 @@ static void testWindowFocus() {
   press(SDLK_x);
   blur();
   check(sdl.backgrounded && !sdl.focusMuted, "late blur uses updated suspend policy");
+  focus();
+  press(SDLK_RETURN);
+  shell.host().loadSource(R"(
+    (game policy :title "Policy" :size [480 360] :pause :game :initial initial :update step :view view)
+    (def initial 0)
+    (defn step [dt n]
+      (do (window/unfocused :continue :mute true :fps 30)
+          (+ n (if (pressed? :suspend) 1 0))))
+    (defn view [n] (clear "#000")))");
+
+  for (int cycle = 1; cycle <= 2; ++cycle) {
+    tick();
+    blur();
+    check(!shell.paused() && sdl.presentationFps == 30, "game pause allows visible blur");
+    send(SDL_APP_WILLENTERBACKGROUND);
+    send(SDL_APP_DIDENTERBACKGROUND);
+    check(shell.paused(), "OS stops game-owned updates");
+    send(SDL_APP_DIDENTERFOREGROUND);
+    platform::deliverPendingSuspend(sdl, shell);
+    tick();
+    tick();
+    check(shell.host().state().number == cycle && !shell.input().windowFocused(),
+          "each suspension reaches the game once without claiming focus");
+    focus();
+  }
+  script::VM standalone;
+  check(standalone.evalSource("(and (window/focused?) (not (window/activation-click?)))").boolean,
+        "hosts without window input default to focused with no click");
 }
 
 static void testSceneLighting(platform::SDLState& sdl) {

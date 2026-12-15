@@ -114,7 +114,14 @@ Call either form from an update. Each call replaces the active scene’s policy.
 
 The SDL desktop capability is `visibleUnfocused`. The default is `:suspend`. With `:continue`, both options are optional. Omit `:mute` to retain normal audio and omit `:fps` for normal presentation. The cap accepts integers from 1 to 240 and leaves simulation at 60 fixed steps per second. SDL_mixer keeps playback advancing silently while muted. The queued fallback discards muted sounds.
 
-Blur clears held controls and blocks gameplay input. Glyph ignores unmatched mouse releases and the first mouse press within 100 ms of regaining focus to absorb activation clicks. Manual pause, controller disconnect, hiding, minimizing and OS suspension retain their normal pause behavior, including `:suspend` delivery for games with `:pause :game`. Browser, Android and iOS accept the calls but keep their normal lifecycle behavior.
+The desktop capability `windowFocusSignals` provides two reads in an update.
+
+- `(window/focused?)` reports keyboard focus. The demo’s Focused counter advances only while this is true.
+- `(window/activation-click?)` is true for one simulation step after a consumed focus click. Multiple reads in that step agree. Render-only frames leave the event pending. Switching back by keyboard restarts the counter and leaves the indicator sleeping. Switch away and click back into the window to wake it without incrementing Actions.
+
+Blur clears held controls and blocks gameplay input. Glyph requests activation clicks from SDL and consumes the first mouse button event within 100 ms of focus gain, including a release when the backend omitted the press. This timing heuristic can consume a quick click after keyboard refocus. Motion alone never activates. On web, mobile and headless hosts the reads return true and false respectively.
+
+Manual pause, controller disconnect, hiding, minimizing and OS suspension retain their normal pause behavior, including `:suspend` delivery for games with `:pause :game`. Browser, Android and iOS accept the calls but keep their normal lifecycle behavior.
 
 
 For smoke tests, `--frames` closes the SDL window after a fixed number of rendered frames:
