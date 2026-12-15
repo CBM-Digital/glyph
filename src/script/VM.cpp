@@ -24,6 +24,7 @@ VM& VM::operator=(VM&& other) noexcept {
   if (this == &other) return *this;
   if (globals_) globals_->bindings.clear();
   profile_=other.profile_;
+  unfocusedPolicy = other.unfocusedPolicy;
   random_=std::move(other.random_);
   interner_=std::move(other.interner_);
   globals_=std::move(other.globals_);

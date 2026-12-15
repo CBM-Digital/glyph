@@ -29,8 +29,15 @@ namespace glyph::profile { class ProfileStore; }
 
 namespace glyph::script {
 
+struct UnfocusedPolicy {
+  bool keepUpdating = false;
+  bool mute = false;
+  int fps = 0;
+};
+
 class VM {
 public:
+  UnfocusedPolicy unfocusedPolicy;
   VM();
   ~VM();
   VM(VM&&) noexcept = default;

@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstring>
@@ -225,6 +226,15 @@ struct SDLState {
   SDL_AudioSpec audioSpec {};
   std::optional<SDL_FingerID> activeFinger;
   bool backgrounded = false;
+  bool blurred = false;
+  bool hidden = false;
+  bool minimized = false;
+  bool suspended = false;
+  bool guardFocusClick = false;
+  Uint32 focusTime = 0;
+  std::atomic<bool> focusMuted{false};
+  int presentationFps = 0;
+  double nextPresent = 0;
   bool userPaused = false;
   bool pendingSuspend = false;
   float musicVolume = 0.2f;
@@ -729,6 +739,12 @@ Mix_Chunk* pitchedChunk(SDLState& sdl, StringId asset, Mix_Chunk* source, float 
 }
 #endif
 
+#if GLYPH_HAS_SDL_MIXER
+void SDLCALL filterOutput(void* data, Uint8* stream, int length) {
+  if (static_cast<SDLState*>(data)->focusMuted) SDL_memset(stream, 0, length);
+}
+#endif
+
 void processAudio(SDLState& sdl, game::GameHost& host) {
   const auto mute=host.vm().profile()?host.vm().profile()->get(":muted",script::Value::booleanValue(false),host.vm().interner()):script::Value::booleanValue(false);
   const bool muted=mute.kind==script::ValueKind::Bool && mute.boolean;
@@ -767,7 +783,7 @@ void processAudio(SDLState& sdl, game::GameHost& host) {
       }
 #endif
       auto found = sdl.audio.find(command.asset);
-      if (found != sdl.audio.end()) {
+      if (found != sdl.audio.end() && !sdl.focusMuted) {
         queueAudio(sdl.audioDevice, found->second, muted?0.0f:command.volume, command.pitch);
       }
       break;
@@ -836,7 +852,7 @@ void clearControls(SDLState& sdl, runtime::RuntimeShell& shell) {
   sdl.touchJump=sdl.mouseDown=false;
   shell.input().clear();
 }
-void setLifecyclePaused(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
+void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
   sdl.backgrounded=paused;
   if(paused) {
     clearControls(sdl,shell);
@@ -845,6 +861,51 @@ void setLifecyclePaused(SDLState& sdl, runtime::RuntimeShell& shell, bool paused
   }
   updatePause(sdl,shell);
 }
+// Keep each reason independent. In particular, gaining focus is neither a
+// restore event nor permission to resume after a system suspension.
+void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview = false) {
+  const auto policy = shell.host().vm().unfocusedPolicy;
+  const bool blocked = sdl.suspended || sdl.hidden || sdl.minimized ||
+                       (sdl.blurred && !preview && !policy.keepUpdating);
+  const bool active = sdl.blurred && !blocked && policy.keepUpdating;
+  const bool mute = active && policy.mute;
+  if (mute != sdl.focusMuted) {
+    sdl.focusMuted = mute;
+    if (mute && sdl.audioDevice) SDL_ClearQueuedAudio(sdl.audioDevice);
+  }
+  const int fps = active ? policy.fps : 0;
+  if (fps != sdl.presentationFps) {
+    sdl.presentationFps = fps;
+    sdl.nextPresent = 0;
+  }
+  if (blocked != sdl.backgrounded) applySuspension(sdl, shell, blocked);
+}
+
+void setLifecyclePaused(SDLState& sdl, runtime::RuntimeShell& shell, bool paused, bool preview = false) {
+  sdl.suspended = paused;
+  syncWindow(sdl, shell, preview);
+}
+
+[[maybe_unused]] void mobileWindowEvent(SDLState& sdl, runtime::RuntimeShell& shell, Uint8 event) {
+  switch (event) {
+  case SDL_WINDOWEVENT_FOCUS_LOST:
+  case SDL_WINDOWEVENT_HIDDEN:
+  case SDL_WINDOWEVENT_MINIMIZED: applySuspension(sdl, shell, true); break;
+  case SDL_WINDOWEVENT_FOCUS_GAINED:
+  case SDL_WINDOWEVENT_SHOWN:
+  case SDL_WINDOWEVENT_RESTORED: applySuspension(sdl, shell, sdl.suspended); break;
+  }
+}
+
+bool presentationDue(SDLState& sdl, double now) {
+  if (!sdl.presentationFps) return true;
+  if (now < sdl.nextPresent) return false;
+  const double period = 1.0 / sdl.presentationFps;
+  sdl.nextPresent += period;
+  if (sdl.nextPresent <= now) sdl.nextPresent = now + period;
+  return true;
+}
+
 void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected=false) {
   clearControls(sdl,shell);
   if(shell.host().definition().gameHandlesPause) {
@@ -1484,6 +1545,18 @@ void setSwipeFromPointerRelease(runtime::RuntimeShell& shell, Vec2 pos) {
 }
 
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused = false) {
+  const bool input = (event.type >= SDL_KEYDOWN && event.type <= SDL_KEYUP) ||
+                     (event.type >= SDL_MOUSEMOTION && event.type <= SDL_MOUSEWHEEL) ||
+                     (event.type >= SDL_CONTROLLERAXISMOTION && event.type <= SDL_CONTROLLERBUTTONUP) ||
+                     (event.type >= SDL_FINGERDOWN && event.type <= SDL_FINGERMOTION);
+  if (input && (sdl.blurred || sdl.backgrounded)) return;
+  // Some backends deliver the activating press after FOCUS_GAINED, others
+  // only deliver its release. Never turn an unmatched release into a swipe.
+  if (event.type == SDL_MOUSEBUTTONDOWN && sdl.guardFocusClick) {
+    sdl.guardFocusClick = false;
+    if (event.common.timestamp - sdl.focusTime <= 100) return;
+  }
+  if (event.type == SDL_MOUSEBUTTONUP && !sdl.mouseDown) return;
   // SDL can clamp contacts in the bars to exactly 0 or 1. Once cancelled,
   // the rest of that contact must not become a release or a swipe.
   if ((event.type == SDL_FINGERDOWN || event.type == SDL_FINGERUP || event.type == SDL_FINGERMOTION) &&
@@ -1522,21 +1595,35 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
 #ifndef __EMSCRIPTEN__
   case SDL_APP_WILLENTERBACKGROUND:
   case SDL_APP_DIDENTERBACKGROUND:
-    setLifecyclePaused(sdl, shell, true);
+    setLifecyclePaused(sdl, shell, true, runUnfocused);
     break;
   case SDL_APP_DIDENTERFOREGROUND:
-    setLifecyclePaused(sdl, shell, false);
+    setLifecyclePaused(sdl, shell, false, runUnfocused);
     break;
   case SDL_WINDOWEVENT:
-    if (runUnfocused && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+#if defined(__ANDROID__) || defined(__IPHONEOS__)
+    mobileWindowEvent(sdl, shell, event.window.event);
+#else
+    switch (event.window.event) {
+    case SDL_WINDOWEVENT_FOCUS_LOST:
+      sdl.blurred = true;
       clearControls(sdl, shell);
-    } else if (event.window.event == SDL_WINDOWEVENT_MINIMIZED || event.window.event == SDL_WINDOWEVENT_HIDDEN || event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-      setLifecyclePaused(sdl, shell, true);
-    } else if (event.window.event == SDL_WINDOWEVENT_RESTORED ||
-               event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED ||
-               event.window.event == SDL_WINDOWEVENT_SHOWN) {
-      setLifecyclePaused(sdl, shell, false);
+      break;
+    case SDL_WINDOWEVENT_FOCUS_GAINED:
+      if (sdl.blurred) {
+        sdl.guardFocusClick = true;
+        sdl.focusTime = event.common.timestamp;
+      }
+      sdl.blurred = false;
+      break;
+    case SDL_WINDOWEVENT_MINIMIZED: sdl.minimized = true; break;
+    case SDL_WINDOWEVENT_RESTORED: sdl.minimized = false; break;
+    case SDL_WINDOWEVENT_HIDDEN: sdl.hidden = true; break;
+    case SDL_WINDOWEVENT_SHOWN: sdl.hidden = false; break;
+    default: return;
     }
+    syncWindow(sdl, shell, runUnfocused);
+#endif
     break;
 #endif
   case SDL_KEYDOWN:
@@ -1718,6 +1805,7 @@ void cleanup(SDLState& sdl) {
   }
 #if GLYPH_HAS_SDL_MIXER
   if (sdl.mixerOpen) {
+    Mix_SetPostMix(nullptr, nullptr);
     Mix_CloseAudio();
   }
 #endif
@@ -1748,6 +1836,7 @@ struct SDLSession::Impl {
   std::string lastProfileError;
   std::optional<LiveResize> resize;
   std::vector<render::DrawCommand> commands;
+  bool presented = false;
   void present();
   void drawScene();
   Uint64 last = 0;
@@ -1798,6 +1887,8 @@ void SDLSession::Impl::initialize() {
               << '\n';
   } else {
     sdl.mixerOpen = true;
+    // Silence the output without changing channel gains or playback clocks.
+    Mix_SetPostMix(filterOutput, &sdl);
     Mix_ReserveChannels(1); // Channel zero loops synthesized music.
   }
 #endif
@@ -1878,6 +1969,7 @@ void SDLSession::Impl::pollReload(double dt) {
 }
 
 bool SDLSession::Impl::frame() {
+  presented = false;
 #ifdef __EMSCRIPTEN__
   const auto logical = shell.host().definition().logicalSize;
   fitWebSurface(sdl, static_cast<int>(logical.x), static_cast<int>(logical.y));
@@ -1903,12 +1995,14 @@ bool SDLSession::Impl::frame() {
   deliverPendingSuspend(sdl,shell);
   if(sdl.userPaused) shell.input().clear();
   shell.tick(std::min(dt, 0.25));
+  if (sdl.blurred) syncWindow(sdl, shell, options.runUnfocused);
   processAudio(sdl, shell.host());
   try {
     const std::string previousStatusError = shell.statusError();
     if (shell.processNavigation()) {
       clearControls(sdl,shell);
       activateScene(sdl, shell);
+      if (sdl.blurred) syncWindow(sdl, shell, options.runUnfocused);
       if (!options.titleSuffix.empty())
         SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + options.titleSuffix).c_str());
       std::cerr << "activated scene " << shell.currentScenePath() << '\n';
@@ -1919,8 +2013,15 @@ bool SDLSession::Impl::frame() {
     shell.setStatusError(error.what());
     std::cerr << "navigation failed: " << shell.statusError() << '\n';
   }
+  if (sdl.backgrounded || !presentationDue(sdl, now / static_cast<double>(frequency))) {
+    shell.endFrame();
+    // Skipping vsync must not turn the event loop into a busy spin.
+    SDL_Delay(1);
+    return running;
+  }
   commands = shell.renderView();
   present();
+  presented = true;
   if (resize) resize->presented();
   shell.endFrame();
   return running;
@@ -1978,7 +2079,7 @@ int SDLSession::run(int maxFrames) {
   int frames = 0;
   while (frame()) {
     if (backgrounded()) SDL_Delay(50);
-    else if (maxFrames >= 0 && ++frames >= maxFrames) break;
+    else if (impl_->presented && maxFrames >= 0 && ++frames >= maxFrames) break;
   }
   return 0;
 }

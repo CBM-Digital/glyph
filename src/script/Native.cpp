@@ -692,6 +692,33 @@ float optionNumber(VM& vm, const std::vector<Value>& args, std::string_view key,
   return fallback;
 }
 
+Value nativeWindowUnfocused(VM& vm, const std::vector<Value>& args) {
+  UnfocusedPolicy policy;
+  const auto mode = vm.interner().resolve(keywordArg(args[0]));
+  if (mode == ":continue") {
+    policy.keepUpdating = true;
+    if (args.size() % 2 == 0) throw RuntimeError("window/unfocused expects keyword/value pairs");
+    for (std::size_t i = 1; i < args.size(); i += 2) {
+      const auto option = vm.interner().resolve(keywordArg(args[i]));
+      const auto& value = args[i + 1];
+      if (option == ":mute" && value.kind == ValueKind::Bool) {
+        policy.mute = value.boolean;
+      } else if (option == ":fps") {
+        const double fps = numberArg(value);
+        if (!(fps >= 1 && fps <= 240 && fps == std::floor(fps)))
+          throw RuntimeError("window/unfocused :fps expects an integer from 1 to 240");
+        policy.fps = static_cast<int>(fps);
+      } else {
+        throw RuntimeError("window/unfocused expects :mute boolean or :fps integer");
+      }
+    }
+  } else if (mode != ":suspend" || args.size() != 1) {
+    throw RuntimeError("window/unfocused expects :suspend or :continue");
+  }
+  vm.unfocusedPolicy = policy;
+  return Value::nil();
+}
+
 Value nativeSoundPlay(VM& vm, const std::vector<Value>& args) {
   if ((args.size() - 1) % 2 != 0) {
     throw RuntimeError("sound/play expects asset and keyword/value options");
@@ -1024,6 +1051,7 @@ void registerCoreNatives(VM& vm) {
   define(vm, "pointer-pressed?", nativePointerPressed, 0, 0);
   define(vm, "pointer-released?", nativePointerReleased, 0, 0);
 
+  define(vm, "window/unfocused", nativeWindowUnfocused, 1, 5);
   define(vm, "sound/play", nativeSoundPlay, 1, -1);
   define(vm, "music/play", nativeMusicPlay, 1, -1);
   define(vm, "music/stop", nativeMusicStop, 0, 0);
