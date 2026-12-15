@@ -14,6 +14,7 @@ void testPrivateImages(platform::SDLState& sdl) {
   SDL_PumpEvents();
   SDL_RenderSetLogicalSize(sdl.renderer, 320, 180);
   std::vector<Uint32> frozen;
+  profile::Bytes encoded;
   Value id;
   for (bool restart : {false, true}) {
     runtime::RuntimeShell shell(entry);
@@ -45,6 +46,17 @@ void testPrivateImages(platform::SDLState& sdl) {
       for (int i = 0; i < 53; ++i) frame();
       frozen = frame(true);
       require(frozen[13*320+13] != 0xff2080, "UI captured");
+      vm.defineGlobal("source", shell.host().state().map->at(names.intern(":photo")));
+      expect("(= (png-status (png-prepare source 1.5)) :failed)");
+      vm.defineGlobal("p", vm.evalSource("(png-prepare source 3)"));
+      for (int i = 0; i < 6; ++i) {
+        expect("(= (png-status p) :preparing)");
+        vm.capture->png.step();
+      }
+      expect("(= (png-status p) :ready)");
+      encoded = vm.capture->png.bytes;
+      expect("(png-release! p)");
+      expect("(= (png-status p) :stale)");
       frame();
       frame(true);
       frame();
@@ -63,6 +75,43 @@ void testPrivateImages(platform::SDLState& sdl) {
     } else {
       require(frame() == frozen && vm.capture->loaded, "restart changed pixels");
       vm.defineGlobal("id", id);
+      vm.defineGlobal("source", shell.host().state().map->at(names.intern(":old")));
+      vm.defineGlobal("p", vm.evalSource("(png-prepare source 3)"));
+      auto& png = vm.capture->png;
+      for (int i = 0; i < 6; ++i) png.step();
+      require(encoded == png.bytes, "reloaded PNG differs");
+      png.routes = media::Share;
+      expect("(not (png-control! p :file 50 50 20 20))");
+      expect("(png-control! p :share 50 50 20 20)");
+      platform::publishPNG(sdl, shell);
+      SDL_Event down{};
+      down.type = SDL_MOUSEBUTTONDOWN;
+      down.button.button = SDL_BUTTON_LEFT;
+      down.button.x = 55;
+      down.button.y = 55;
+      bool running = true;
+      platform::consumeEvent(sdl, shell, down, running);
+      require(bool(sdl.pngDown), "press missed");
+      platform::setLifecyclePaused(sdl, shell, true);
+      platform::setLifecyclePaused(sdl, shell, false);
+      down.type = SDL_MOUSEBUTTONUP;
+      platform::consumeEvent(sdl, shell, down, running);
+      require(!sdl.pngDown && !sdl.handoff && !shell.input().pointerReleased(), "orphan export release");
+      expect("(png-control! p :share 50 50 20 20)");
+      platform::publishPNG(sdl, shell);
+      auto control = png.hit(55, 55).value();
+      auto active = png.begin(control);
+      require(active && !png.begin(control), "double handoff");
+      expect("(= (png-status p) :busy)");
+      active->result = media::Result::Cancelled;
+      expect("(= (png-status p) :cancelled)");
+      expect("(png-control! p :share 50 50 20 20)");
+      platform::publishPNG(sdl, shell);
+      auto retry = png.begin(control);
+      require(retry && retry != active, "cannot retry");
+      expect("(png-release! p)");
+      retry->result = media::Result::HandedOff;
+      expect("(= (png-status p) :stale)");
       expect("(= id (profile/get :last nil))");
       expect("(= (:error (image-result (image-load id))) :busy)");
       expect("(= (:error (image-result (image-delete! id))) :referenced)");

@@ -899,7 +899,12 @@ void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
   sdl.backgrounded=paused;
   if(paused) {
     clearControls(sdl,shell);
-    if (sdl.handoff) { updatePause(sdl, shell); return; }
+    bool exporting = bool(sdl.handoff);
+#ifdef __EMSCRIPTEN__
+    // The browser can blur synchronously inside share(), before the next tick.
+    exporting |= EM_ASM_INT({ return !!Module.png?.result; });
+#endif
+    if (exporting) { updatePause(sdl, shell); return; }
     if(shell.host().definition().gameHandlesPause) sdl.pendingSuspend=true;
     else sdl.userPaused=true;
   }
@@ -1622,6 +1627,10 @@ void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
     sdl.handoff.reset();
     sdl.ignorePNGUntil = SDL_GetTicks64() + 350;
   }
+#ifdef __EMSCRIPTEN__
+  if (png.routes && !sdl.handoff)
+    png.routes = EM_ASM_INT({ return Module.png?.routes(Module.png.file) || 0; });
+#endif
   if (png.status(png.token) != Result::Preparing) return;
   png.step();
   if (png.status(png.token) != Result::Ready) return;
@@ -1639,6 +1648,7 @@ void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
 #elif defined(__ANDROID__)
   png.routes = androidCanShare() ? Share : None;
 #endif
+  if (!png.routes) png.unsupported();
 }
 
 void publishPNG(SDLState& sdl, runtime::RuntimeShell& shell) {

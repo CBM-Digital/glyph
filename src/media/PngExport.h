@@ -21,6 +21,7 @@ class PngExport {
 public:
   unsigned prepare(profile::Pixels pixels, double scale);
   void step();
+  void unsupported() { state = Result::Unsupported; }
   bool release(unsigned id);
   Result status(unsigned id) const;
   bool capable(unsigned id, Route route) const;
