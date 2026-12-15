@@ -100,6 +100,41 @@ static void testWindowFocus() {
   tick();
   check(!asleep() && shell.input().activationClick() && field(":actions") == 1,
         "release-only activation is consumed");
+  // AppKit reports the cause during native dispatch, before SDL polling.
+  // Exercise several queued gains, including one with no corresponding SDL press.
+  sdl.nativeFocusClicks.emplace(std::initializer_list<bool>{false, true});
+  blur();
+  tick();
+  focus();
+  send(SDL_MOUSEMOTION, 0, 500);
+  send(SDL_MOUSEBUTTONDOWN, 0, 500);
+  tick();
+  check(asleep() && !shell.input().activationClick() && field(":actions") == 2,
+        "an immediate click after keyboard focus is gameplay input");
+  send(SDL_MOUSEBUTTONUP, 0, 501);
+  tick();
+  blur();
+  tick();
+  focus();
+  tick();
+  check(!asleep() && shell.input().activationClick() && !shell.input().pointerHeld(),
+        "native activation wakes on press without waiting for release");
+  for (int i = 0; i < 30; ++i) {
+    tick();
+    check(!shell.input().activationClick() && field(":actions") == 2,
+          "held activation neither repeats nor becomes gameplay input");
+  }
+  send(SDL_MOUSEBUTTONUP, 0, 1000);
+  tick();
+  check(!shell.input().pointerReleased() && !shell.input().activationClick(),
+        "a late unmatched release stays consumed");
+  send(SDL_MOUSEBUTTONDOWN, 0, 1001);
+  tick();
+  check(field(":actions") == 3, "the next press after held activation is playable");
+  send(SDL_MOUSEBUTTONUP, 0, 1002);
+  tick();
+  sdl.nativeFocusClicks.reset();
+
   press(SDLK_ESCAPE);
   blur();
   focus();

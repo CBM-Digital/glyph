@@ -119,7 +119,11 @@ The desktop capability `windowFocusSignals` provides two reads in an update.
 - `(window/focused?)` reports keyboard focus. The demo’s Focused counter advances only while this is true.
 - `(window/activation-click?)` is true for one simulation step after a consumed focus click. Multiple reads in that step agree. Render-only frames leave the event pending. Switching back by keyboard restarts the counter and leaves the indicator sleeping. Switch away and click back into the window to wake it without incrementing Actions.
 
-Blur clears held controls and blocks gameplay input. Glyph requests activation clicks from SDL and consumes the first mouse button event within 100 ms of focus gain, including a release when the backend omitted the press. This timing heuristic can consume a quick click after keyboard refocus. Motion alone never activates. On web, mobile and headless hosts the reads return true and false respectively.
+Blur clears held controls and blocks gameplay input. Motion alone never activates.
+
+- On macOS, Glyph checks the AppKit event that gave the window focus. A press in the game area wakes the indicator immediately, even if held. AppKit consumes the click. After Cmd-Tab, an immediate click counts as an action and leaves the indicator asleep.
+- Other SDL desktop backends use a 100 ms guard after focus gain. This can consume a quick click after keyboard refocus.
+- On web, mobile and headless hosts the reads return true and false respectively.
 
 Manual pause, controller disconnect, hiding, minimizing and OS suspension retain their normal pause behavior, including `:suspend` delivery for games with `:pause :game`. Browser, Android and iOS accept the calls but keep their normal lifecycle behavior.
 
