@@ -29,12 +29,16 @@ Check `pngExport` in the build capabilities. This means the preparation and inpu
 | Web | Secure context, permitted web-share policy and positive canShare for the prepared File | Top-level secure context exposing showSaveFilePicker | Chromium WebGL with real pointer input and local substitutes for the external APIs |
 | iOS and iPadOS | UIActivityViewController with a source view and popover rectangle | No separate route. System activities may offer Save to Files. | Simulator build |
 | Android | ACTION_SEND chooser with a private content URI and temporary read grant | No separate route | Android 35 arm64 emulator, chooser presentation, Back cancellation, cache removal and preview restoration |
+| Windows | Windows Share via HWND on supported MSVC builds | IFileSaveDialog | See desktop checks below |
+| Linux | Email portal with attachment and mail handler | FileChooser portal | See desktop checks below |
 | Other desktop platforms | No native bridge | No native bridge | Routes omitted |
 | Headless | No renderer | No renderer | Cannot prepare a drawable |
 
 The stock web lifecycle bridge invokes the host during a trusted pointer release on the canvas. Capability checks use the actual prepared file. There is no automatic download fallback. A browser can restrict sharing even after a positive check. Custom hosts must install the stock lifecycle bridge.
 
 Apple hosts hold a unique temporary PNG until the share service or activity finishes. Android deletes a cancelled file and leaves a selected file in private cache so a receiving activity can open it later. The provider accepts read-only opens of a single generated name. The grant is temporary. Cache files older than one day are swept on the next share. No recipient is chosen by Glyph.
+
+See [Windows and Linux decisions, dependencies and checks](desktop-png.md). The Linux share control opens an email composer. Describe it as “Share PNG by email” on hosts where the route is known, or use a generic share icon like the stock example.
 
 ## Reproduce
 
