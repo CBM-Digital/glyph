@@ -47,10 +47,6 @@ tools/build-web.sh
 python3 tests/web/capture.py build/web/player
 ```
 
-## Private storage and later export
+## Storage and export
 
-[Private images](private-images.md) describes the durable object and manifest API, including side-by-side playback.
-
-The following export and sharing operations remain proposals only. They would use the same request and polling pattern as private images.
-
-- `(image-export! h scale)` and `(image-share! h scale)` request PNG output only from an explicit user gesture. Enlarge by a positive integer with exact pixel replication. Browser hosts must invoke the picker or share sheet during native activation, using a prepared payload or a fresh confirmation gesture if needed. No automatic download or share on capture. Report `:gesture-required`, `:invalid-scale`, `:too-large` or `:unsupported` when appropriate. Dismissing a picker yields `:cancelled`. Keep the original unchanged and pin accepted input until completion.
+[Private images](private-images.md) covers durable objects, the ordered manifest and side-by-side playback. [PNG export](png-export.md) describes preparation, gesture-bound controls and host results for both captured and loaded handles.

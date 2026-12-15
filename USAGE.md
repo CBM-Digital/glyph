@@ -385,6 +385,8 @@ Place `(capture-boundary)` after the lit world and before controls. On a press, 
 
 For durable images, use the [private image store and ordered manifest](docs/private-images.md). The [album example](examples/private-images/game.glyph) restores the latest saved image and compares it with a new capture.
 
+Prepare a metadata-free PNG and register visible share or save controls using the [PNG export API](docs/png-export.md). Run the [Light Crossing PNG example](examples/png-export/game.glyph) to try the routes available on this host.
+
 ## Local time and scene lighting
 
 `(time/now)` reads the device clock once and returns a map with local `:year`, `:month` (1–12), `:day` (1–31), `:day-of-year` (1–366), `:hour` (0–23), `:minute`, and `:second`. The same map contains `:epoch`, whole seconds since the Unix epoch. Use the update function's `dt` for elapsed game time.
