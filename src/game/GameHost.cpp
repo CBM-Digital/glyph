@@ -350,6 +350,8 @@ script::Value GameHost::remapStateForReload(const script::Value& value, const St
     return script::Value::mapValue(std::move(entries));
   }
   case script::ValueKind::Function:
+  case script::ValueKind::Image:
+    return script::Value::nil();
   case script::ValueKind::NativeFunction:
     fail("cannot preserve non-serializable function value in game state during reload");
   }

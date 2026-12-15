@@ -35,8 +35,18 @@ struct UnfocusedPolicy {
   int fps = 0;
 };
 
+struct CaptureState {
+  // The presenter never writes into the slot pinned by a live handle.
+  int presented = -1;
+  int pinned = -1;
+  std::shared_ptr<ImageHandle> live;
+  const char* unavailable = ":no-frame";
+  const char* error = nullptr;
+};
+
 class VM {
 public:
+  std::shared_ptr<CaptureState> capture = std::make_shared<CaptureState>();
   UnfocusedPolicy unfocusedPolicy;
   VM();
   ~VM();

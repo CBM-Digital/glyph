@@ -1084,6 +1084,38 @@ void registerCoreNatives(VM& vm) {
   define(vm, "text", [](VM& vm, const std::vector<Value>& args) {
     return nativeRenderOptionsOnly(vm, args, ":text");
   }, 0, -1);
+  define(vm, "capture-boundary", [](VM& vm, const std::vector<Value>&) {
+    return renderNode(vm, ":capture-boundary");
+  }, 0, 0);
+  define(vm, "capture-frame", [](VM& vm, const std::vector<Value>&) {
+    auto& state = *vm.capture;
+    state.error = state.live ? ":busy" : state.presented < 0 ? state.unavailable : nullptr;
+    if (state.error) return Value::nil();
+    state.pinned = state.presented;
+    Value result;
+    result.kind = ValueKind::Image;
+    result.image = state.live = std::make_shared<ImageHandle>();
+    return result;
+  }, 0, 0);
+  define(vm, "capture-error", [](VM& vm, const std::vector<Value>&) {
+    auto error = vm.capture->error;
+    return error ? Value::keywordValue(vm.interner().intern(error)) : Value::nil();
+  }, 0, 0);
+  define(vm, "image-valid?", [](VM& vm, const std::vector<Value>& args) {
+    return Value::booleanValue(args[0].image && args[0].image == vm.capture->live);
+  }, 1, 1);
+  define(vm, "image-release!", [](VM& vm, const std::vector<Value>& args) {
+    auto& state = *vm.capture;
+    if (!args[0].image || args[0].image != state.live) return Value::booleanValue(false);
+    state.live.reset();
+    state.pinned = -1;
+    return Value::booleanValue(true);
+  }, 1, 1);
+  define(vm, "draw-image", [](VM& vm, const std::vector<Value>& args) {
+    auto node = renderNode(vm, ":draw-image");
+    (*node.map)[vm.interner().intern(":handle")] = args[0];
+    return node;
+  }, 1, 1);
   define(vm, "lighting", [](VM& vm, const std::vector<Value>& args) {
     return nativeParentRenderNode(vm, args, ":lighting");
   }, 0, -1);

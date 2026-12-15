@@ -26,6 +26,7 @@ enum class ValueKind {
   Vector,
   Map,
   Function,
+  Image,
   NativeFunction
 };
 
@@ -42,7 +43,11 @@ struct NativeFunctionObject {
   int maxArgs = -1;
 };
 
+// Identity only. Pixel storage belongs to the presenting session.
+struct ImageHandle {};
+
 struct Value {
+  std::shared_ptr<ImageHandle> image;
   ValueKind kind = ValueKind::Nil;
 
   bool boolean = false;

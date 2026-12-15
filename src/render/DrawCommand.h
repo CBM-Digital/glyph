@@ -2,6 +2,7 @@
 
 #include "assets/AssetManager.h"
 #include "core/Types.h"
+#include "script/Value.h"
 #include "render/ColorFilter.h"
 
 #include <string>
@@ -9,6 +10,8 @@
 namespace glyph::render {
 
 enum class DrawCommandType {
+  CaptureBoundary,
+  DrawImage,
   Clear,
   Rect,
   Circle,
@@ -62,6 +65,7 @@ struct DrawCommand {
   ColorFilter filter;
   std::string color;
   std::string text;
+  std::shared_ptr<script::ImageHandle> handle;
 };
 
 } // namespace glyph::render

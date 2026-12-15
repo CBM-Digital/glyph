@@ -113,6 +113,8 @@ bool valueEquals(const Value& lhs, const Value& rhs) {
     }
     return true;
   case ValueKind::Function:
+  case ValueKind::Image:
+    return lhs.image == rhs.image;
   case ValueKind::NativeFunction:
     return false;
   }
@@ -163,6 +165,8 @@ std::string valueToString(const Value& value, const StringInterner& interner) {
     return "<function>";
   case ValueKind::NativeFunction:
     return "<native>";
+  case ValueKind::Image:
+    return "<image>";
   }
 
   return "<unknown>";

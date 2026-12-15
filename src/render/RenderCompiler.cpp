@@ -21,6 +21,19 @@ RenderCompiler::RenderCompiler(StringInterner& interner, const assets::AssetMana
 std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) const {
   std::vector<DrawCommand> commands;
   compileNode(root, commands);
+  using Type = DrawCommandType;
+  bool boundary = false, cleared = false;
+  int depth = 0;
+  for (const auto& cmd : commands) {
+    if (cmd.type == Type::BeginLighting || cmd.type == Type::PushCamera || cmd.type == Type::PushTransform) ++depth;
+    if (cmd.type == Type::EndLighting || cmd.type == Type::PopCamera || cmd.type == Type::PopTransform) --depth;
+    if (cmd.type == Type::Clear) cleared = true;
+    if (cmd.type == Type::CaptureBoundary) {
+      if (boundary || depth || !cleared) fail("capture-boundary requires a cleared world and closed groups, once per view");
+      boundary = true;
+    }
+    if (cmd.type == Type::DrawImage && commands.size() != 1) fail("draw-image must be the whole view");
+  }
   return commands;
 }
 
@@ -42,6 +55,16 @@ void RenderCompiler::compileNode(const script::Value& node, std::vector<DrawComm
 
 void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawCommand>& commands, bool inLighting) const {
   if (nodeIs(node, ":empty")) {
+    return;
+  }
+  if (nodeIs(node, ":capture-boundary")) {
+    commands.push_back(DrawCommand{.type = DrawCommandType::CaptureBoundary});
+    return;
+  }
+  if (nodeIs(node, ":draw-image")) {
+    const auto* handle = get(node, ":handle");
+    commands.push_back(DrawCommand{.type = DrawCommandType::DrawImage,
+                                   .handle = handle ? handle->image : nullptr});
     return;
   }
   if (nodeIs(node, ":lighting")) {
