@@ -56,7 +56,7 @@ struct Portal final : DesktopExport {
   std::string parent;
   GDBusConnection* bus = nullptr;
   GMainContext* context = g_main_context_new();
-  guint subscription = 0;
+  guint subscription = 0, ownerWatch = 0;
   std::string handle;
   std::shared_ptr<media::Transfer> done;
   profile::Bytes bytes;
@@ -102,7 +102,8 @@ struct Portal final : DesktopExport {
 
   void finish(Result result) {
     if (subscription) g_dbus_connection_signal_unsubscribe(bus, subscription);
-    subscription = 0;
+    if (ownerWatch) g_dbus_connection_signal_unsubscribe(bus, ownerWatch);
+    ownerWatch = subscription = 0;
     handle.clear();
     bytes = {};
     file.reset();
@@ -167,6 +168,13 @@ struct Portal final : DesktopExport {
     g_main_context_push_thread_default(context);
     subscription = g_dbus_connection_signal_subscribe(bus, service, request, "Response", nullptr,
         nullptr, G_DBUS_SIGNAL_FLAGS_NONE, response, this, nullptr);
+    ownerWatch = g_dbus_connection_signal_subscribe(bus, "org.freedesktop.DBus",
+        "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus", service,
+        G_DBUS_SIGNAL_FLAGS_NONE, [](GDBusConnection*, const char*, const char*, const char*,
+                                    const char*, GVariant*, gpointer data) {
+          auto& self = *static_cast<Portal*>(data);
+          if (self.done) self.finish(Result::Failed);
+        }, this, nullptr);
     g_main_context_pop_thread_default(context);
     auto params = share ? g_variant_new("(s@a{sv})", parent.c_str(), g_variant_dict_end(&options))
                         : g_variant_new("(ss@a{sv})", parent.c_str(), "Save PNG", g_variant_dict_end(&options));

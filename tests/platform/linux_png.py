@@ -44,6 +44,9 @@ class Portal(dbus.service.Object):
     def SaveFile(self, parent, title, options, sender):
         assert options["current_name"] == "Glyph.png"
         self.calls.append("save")
+        if len(self.calls) == 5:
+            GLib.idle_add(lambda: (bus.release_name(DEST), False)[1])
+            return BASE + "/request/interrupted"
         return self.respond(parent, options, sender, int(len(self.calls) == 1))
 
     @dbus.service.method(PREFIX + "Email", in_signature="sa{sv}", out_signature="o",
@@ -119,6 +122,11 @@ with tempfile.TemporaryDirectory() as tmp:
         click(115, 150, 2)
         indicator("68c5ff")
         assert portal.calls == ["save", "save", "save", "share"]
+        click(200, 150)
+        indicator("d72661")
+        bus.request_name(DEST)
+        click(200, 150)
+        indicator("42ee91")
     finally:
         game.terminate()
         game.wait(timeout=5)
