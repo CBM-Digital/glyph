@@ -1,0 +1,61 @@
+(game light-print
+  :title "Light Crossing PNG"
+  :size [320 180]
+  :window-scale 3
+  :pause :game
+  :initial {:x 0 :photo nil :png nil}
+  :update update
+  :view view)
+
+(defn update [dt s]
+  (let [p (:png s) photo (:photo s)]
+    (cond
+      (not (image-valid? photo))
+        (if (pointer-pressed?)
+          (let [h (capture-frame)]
+            (if h (assoc s :photo h :png (png-prepare h 3)) s))
+          (assoc s :x (mod (+ (:x s) 2) 302)))
+      (= (png-status p) :busy) s
+      (and (pointer-pressed?) (< (pointer-y) 130))
+        (do (png-release! p) (image-release! photo) (assoc s :photo nil :png nil))
+      else
+        (do (png-control! p :share 80 140 72 32)
+            (png-control! p :file 168 140 72 32)
+            s))))
+
+(defn indicator [p]
+  (case (png-status p)
+    :preparing "#cccccc"
+    :busy "#ffcc55"
+    :cancelled "#ff9080"
+    :handed-off "#68c5ff"
+    :exported "#42ee91"
+    :ready "#ffffff"
+    else "#d72661"))
+
+(defn view [s]
+  (let [p (:png s)]
+    (if (image-valid? (:photo s))
+      (group
+        (draw-image (:photo s))
+        (rect :x 12 :y 12 :w 32 :h 8 :color (indicator p))
+        (if (png-capable? p :share)
+          (group
+            (rect :x 80 :y 140 :w 72 :h 32 :color "#006c89")
+            (rect :x 115 :y 147 :w 2 :h 17 :color "#fff")
+            (line :x1 109 :y1 154 :x2 116 :y2 147 :color "#fff")
+            (line :x1 116 :y1 147 :x2 123 :y2 154 :color "#fff")) nil)
+        (if (png-capable? p :file)
+          (group
+            (rect :x 168 :y 140 :w 72 :h 32 :color "#007651")
+            (rect :x 203 :y 147 :w 2 :h 14 :color "#fff")
+            (line :x1 197 :y1 154 :x2 204 :y2 161 :color "#fff")
+            (line :x1 204 :y1 161 :x2 211 :y2 154 :color "#fff")
+            (rect :x 195 :y 164 :w 18 :h 2 :color "#fff")) nil))
+      (group
+        (lighting :ambient "#556691" :pixel-aligned true
+          (clear "#497197")
+          (rect :x (:x s) :y 80 :w 20 :h 20 :color "#ffdc75")
+          (point-light :x 160 :y 90 :radius 72 :color "#ffdbab"))
+        (capture-boundary)
+        (rect :x 12 :y 12 :w 32 :h 8 :color "#ff2080")))))
