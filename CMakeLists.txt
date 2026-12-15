@@ -74,6 +74,7 @@ add_library(glyph_script
   src/audio/AudioSystem.cpp
   src/input/InputSystem.cpp
   src/profile/ProfileStore.cpp
+  src/profile/ImageStore.cpp
   src/render/ColorFilter.cpp
   src/render/RenderCompiler.cpp
   src/render/Renderer.cpp
@@ -160,6 +161,7 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   if(NOT SDL2_FOUND)
     string(JSON GLYPH_FEATURES REMOVE "${GLYPH_FEATURES}" liveResize)
     string(JSON GLYPH_FEATURES REMOVE "${GLYPH_FEATURES}" gameplayCapture)
+    string(JSON GLYPH_FEATURES REMOVE "${GLYPH_FEATURES}" privateImages)
   endif()
   configure_file(src/app/BuildInfo.h.in generated/BuildInfo.h @ONLY)
   target_include_directories(glyph PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

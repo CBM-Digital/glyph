@@ -20,6 +20,7 @@ public:
   explicit ProfileStore(std::filesystem::path path = {}, std::function<void()> onWrite = {},
                         History history = History::LatestOnly);
   ProfileStore(std::filesystem::path path, const std::string& gameKey, int schema);
+  const std::filesystem::path& path() const { return path_; }
   Status status() const { return status_; }
   script::Value get(const std::string& key, const script::Value& fallback, StringInterner&) const;
   bool set(const std::string& key, const script::Value&, const StringInterner&);

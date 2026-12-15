@@ -137,6 +137,7 @@ Module['createProfile'] = function (id, {
       if (record.backup) player.FS.writeFile(profilePath + ".bak", record.backup);
       saveRevision = record.revision;
       status = "ready";
+      player.mediaScope = {database, id, ready: () => status === "ready"};
       return profilePath;
     } catch {
       status = "recovery";
