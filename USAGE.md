@@ -379,6 +379,10 @@ iOS and Android should build SDL2, SDL_image, SDL_ttf, and SDL_mixer for the tar
 
 The SDL target now supports windowed rendering, input, PNG, TTF, WAV/mixer-backed sound, live reload, and scene-stack navigation. The browser target loads static game bundles and saves per-game progress in IndexedDB.
 
+## Gameplay capture
+
+Place `(capture-boundary)` after the lit world and before controls. On a press, keep `(capture-frame)` in state, draw it with `(draw-image h)`, then release with `(image-release! h)`. See the [API, errors and support matrix](docs/gameplay-capture.md) and [moving example](examples/capture/game.glyph).
+
 ## Local time and scene lighting
 
 `(time/now)` reads the device clock once and returns a map with local `:year`, `:month` (1–12), `:day` (1–31), `:day-of-year` (1–366), `:hour` (0–23), `:minute`, and `:second`. The same map contains `:epoch`, whole seconds since the Unix epoch. Use the update function's `dt` for elapsed game time.
