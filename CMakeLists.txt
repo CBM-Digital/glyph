@@ -287,6 +287,10 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
     target_compile_definitions(glyph_visual_snapshot_tests PRIVATE GLYPH_VISUAL_SNAPSHOT_HAS_TTF=0)
   endif()
 
+  add_executable(glyph_export_tests tests/platform/DesktopExportTests.cpp)
+  target_link_libraries(glyph_export_tests PRIVATE glyph_script)
+  add_test(NAME glyph_export_tests COMMAND glyph_export_tests)
+
   add_executable(glyph_runtime_tests
     tests/runtime/RuntimeShellTests.cpp
   )
