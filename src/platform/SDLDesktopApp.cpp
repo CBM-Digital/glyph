@@ -1632,6 +1632,10 @@ void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
   if (sdl.exporter && sdl.handoff) sdl.exporter->poll();
 #endif
   if (sdl.handoff && sdl.handoff->result != Result::Busy) {
+#ifdef GLYPH_DESKTOP_EXPORT
+    if (png.transfer == sdl.handoff && sdl.handoff->result == Result::Unsupported)
+      png.routes &= ~unsigned(png.lastRoute);
+#endif
     clearControls(sdl, shell);
     sdl.handoff.reset();
     sdl.ignorePNGUntil = SDL_GetTicks64() + 350;

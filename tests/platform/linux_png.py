@@ -125,6 +125,10 @@ with tempfile.TemporaryDirectory() as tmp:
         click(200, 150)
         indicator("d72661")
         bus.request_name(DEST)
+        portal.email = 2
+        click(115, 150)
+        indicator("d72661")
+        assert ImageGrab.grab().getpixel((left + 270, top + 453)) != bytes_to_rgb("006c89")
         click(200, 150)
         indicator("42ee91")
     finally:
