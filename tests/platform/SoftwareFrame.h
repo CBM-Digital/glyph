@@ -93,6 +93,97 @@ void benchmarkFrames(bool logical) {
   SDL_Quit();
 }
 
+void testCapture(platform::SDLState& sdl) {
+  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "examples/capture/game.glyph");
+  auto& vm = shell.host().vm();
+  auto* renderer = sdl.renderer;
+  SDL_RenderSetLogicalSize(renderer, 320, 180);
+  auto require = [](bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+  };
+  auto tick = [&](bool down) {
+    shell.beginFrame();
+    shell.input().setPointerDown(down, {100, 90});
+    shell.tick(game::GameHost::fixedDt);
+    shell.endFrame();
+  };
+  auto present = [&](const char* view = nullptr) {
+    int w, h;
+    SDL_GetRendererOutputSize(renderer, &w, &h);
+    std::vector<Uint32> pixels(w * h);
+    auto commands = view ? render::RenderCompiler(vm.interner()).compile(vm.evalSource(view)) : shell.renderView();
+    platform::presentScene(sdl, vm, commands, true, true, [&] {
+      // Read the complete display buffer, never the retained target.
+      sdl.clearColor = {0, 0, 0, 255};
+      platform::finishLetterbox(sdl);
+      if (SDL_GetRenderTarget(renderer) || SDL_RenderSetLogicalSize(renderer, 0, 0) ||
+          SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, pixels.data(), w * 4) ||
+          SDL_RenderSetLogicalSize(renderer, 320, 180)) throw std::runtime_error(SDL_GetError());
+    });
+    for (auto& pixel : pixels) pixel &= 0xffffff;
+    return pixels;
+  };
+  require(vm.evalSource("(do (capture-frame) (= (capture-error) :no-frame))").boolean, "premature capture");
+  for (int i = 0; i < 61; ++i) tick(false);
+  for (auto [w, h] : {std::pair{320, 180}, {773, 491}, {640, 360}}) {
+    SDL_SetWindowSize(sdl.window, w, h);
+    SDL_PumpEvents();
+    auto earlier = present();
+    tick(false);
+    auto world = present();
+    require(vm.evalSource("(capture-supported?)").boolean, "missing capture support");
+    require(earlier != world, "world did not move");
+    tick(true);
+    tick(false);
+    auto frozen = present();
+    require(vm.evalSource("(do (capture-frame) (= (capture-error) :busy))").boolean, "second capture");
+    int removed = 0;
+    for (size_t i = 0; i < world.size(); ++i) {
+      if (world[i] == 0xff2080) {
+        ++removed;
+        require(frozen[i] == frozen[w * (i / w) + w / 4], "overlay not removed");
+      } else if (world[i] != frozen[i]) throw std::runtime_error("capture mismatch at " + std::to_string(w) + " wide, pixel " + std::to_string(i));
+    }
+    require(removed > 0, "missing overlay");
+    if (w == 320) {
+      require(frozen[90 * w + 160] != frozen[90 * w + 8], "missing light");
+      auto icon = vm.interner().intern(":icon");
+      sdl.textures[icon] = platform::textureFromPixels(renderer, std::vector<Uint32>(64, 0xff00ff00), 8, 8);
+      auto photo = shell.host().state().map->at(vm.interner().intern(":photo"));
+      vm.defineGlobal("photo", photo);
+      auto controls = present(R"((group (draw-image photo)
+          (rect :x 12 :y 12 :w 32 :h 8 :color "#ff2080")
+          (camera :x 10 :y 0 :zoom 1 (sprite :image :icon :x 70 :y 20))))");
+      require(controls[12*w + 12] == 0xff2080 && controls[22*w + 62] == 0x00ff00, "missing playback UI");
+      present(R"((group (camera :x 0 :y 0 (clear "#fff")) (capture-boundary)
+                         (camera :x 0 :y 0 (sprite :image :icon :x 70 :y 20))))");
+      require(frozen == present(), "another world or UI mutated pinned pixels");
+      int tw, th;
+      require(!SDL_QueryTexture(sdl.capture.slots[vm.capture->pinned], nullptr, nullptr, &tw, &th)
+              && tw == 320 && th == 180, "wrong retained dimensions");
+    }
+    platform::setLifecyclePaused(sdl, shell, true);
+    platform::setLifecyclePaused(sdl, shell, false);
+    tick(false);
+    require(frozen == present(), "resume changed capture");
+    tick(true);
+    tick(false);
+    require(!vm.capture->live && present() != frozen, "release failed");
+    require(vm.evalSource("(and (not (image-valid? photo)) (not (image-release! photo)))").boolean,
+            "stale handle accepted");
+  }
+  tick(true);
+  require(bool(vm.capture->live), "retake failed");
+  SDL_Event reset{};
+  reset.type = SDL_RENDER_TARGETS_RESET;
+  bool running = true;
+  platform::consumeEvent(sdl, shell, reset, running);
+  require(!vm.capture->live && vm.evalSource("(= (capture-error) :context-lost)").boolean, "stale handle");
+  present();
+  require(bool(vm.evalSource("(capture-frame)").image), "capture after reset");
+  sdl.capture.reset();
+}
+
 void testFrames(const std::string& driver) {
   SDL_SetMainReady();
   const bool software = driver == "software";
@@ -217,6 +308,7 @@ void testFrames(const std::string& driver) {
     if (scene.draw(sdl, true) || sdl.softwareFrame) throw std::runtime_error("uncleared frame redirected");
   } else if (sdl.softwareFrame)
     throw std::runtime_error("accelerated renderer allocated software target");
+  testCapture(sdl);
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(sdl.window);
   SDL_Quit();

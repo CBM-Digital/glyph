@@ -21,6 +21,22 @@ void requireNumber(double actual, double expected, const std::string& message) {
   require(std::fabs(actual - expected) < 0.000001, message);
 }
 
+void testCaptureBoundary() {
+  glyph::script::VM vm;
+  glyph::render::RenderCompiler compiler(vm.interner());
+  require(!vm.evalSource("(capture-supported?)").boolean, "headless capture support");
+  for (auto source : {R"((capture-boundary))",
+                      R"((group (clear "#fff") (capture-boundary) (capture-boundary)))",
+                      R"((camera :x 0 :y 0 (clear "#fff") (capture-boundary)))",
+                      R"((lighting (clear "#fff") (capture-boundary)))",
+                      R"((group (clear "#fff") (draw-image nil)))"}) {
+    try {
+      compiler.compile(vm.evalSource(source));
+      require(false, source);
+    } catch (const glyph::script::RuntimeError&) {}
+  }
+}
+
 void testMilestoneAcceptance() {
   glyph::script::VM vm;
   const auto tree = vm.evalSource(R"(
@@ -144,6 +160,7 @@ void testNamedGridAtlasSource() {
 
 int main() {
   try {
+    testCaptureBoundary();
     testMilestoneAcceptance();
     testGroupAndPrimitiveCommands();
     testCameraTransformAndSpriteCommands();

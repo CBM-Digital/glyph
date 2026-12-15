@@ -502,6 +502,9 @@ public:
     for (const auto& command : commands) {
       const Transform current = stack.back();
       switch (command.type) {
+      case glyph::render::DrawCommandType::CaptureBoundary:
+      case glyph::render::DrawCommandType::DrawImage:
+        throw std::runtime_error("Gameplay capture requires the SDL platform pixel tests");
       case glyph::render::DrawCommandType::BeginLighting:
       case glyph::render::DrawCommandType::EndLighting:
       case glyph::render::DrawCommandType::Glow:
