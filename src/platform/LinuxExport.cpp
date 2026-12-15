@@ -22,9 +22,19 @@ std::string uuid() {
   return g_strdelimit(id, "-", '_');
 }
 
-bool mailHandler() {
+bool mailHandler(GDBusConnection* bus) {
+  // OpenURI v5 can query host support without launching anything.
+  g_autoptr(GVariant) reply = g_dbus_connection_call_sync(bus, service, object,
+      "org.freedesktop.portal.OpenURI", "SchemeSupported",
+      g_variant_new("(sa{sv})", "mailto", nullptr), G_VARIANT_TYPE("(b)"),
+      G_DBUS_CALL_FLAGS_NONE, 1500, nullptr, nullptr);
+  if (reply) {
+    gboolean supported;
+    g_variant_get(reply, "(b)", &supported);
+    return supported;
+  }
   // A sandbox's local app database doesn't describe the host.
-  if (g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS) || g_getenv("SNAP")) return true;
+  if (g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS) || g_getenv("SNAP")) return false;
   g_autoptr(GAppInfo) app = g_app_info_get_default_for_uri_scheme("mailto");
   return app != nullptr;
 }
@@ -86,7 +96,7 @@ struct Portal final : DesktopExport {
     if (!bus) return 0;
     unsigned mask = version(chooser) >= 1 ? media::File : 0;
     if ((g_dbus_connection_get_capabilities(bus) & G_DBUS_CAPABILITY_FLAGS_UNIX_FD_PASSING) &&
-        mailHandler() && version(email) >= 3) mask |= media::Share;
+        version(email) >= 3 && mailHandler(bus)) mask |= media::Share;
     return mask;
   }
 

@@ -25,6 +25,11 @@ class Portal(dbus.service.Object):
         assert key == "version"
         return dbus.UInt32(self.email if iface == PREFIX + "Email" else 1)
 
+    @dbus.service.method(PREFIX + "OpenURI", in_signature="sa{sv}", out_signature="b")
+    def SchemeSupported(self, scheme, options):
+        assert scheme == "mailto" and not options
+        return True
+
     def respond(self, parent, options, sender, code):
         assert parent == f"x11:{int(window):x}"
         path = BASE + "/request/" + sender[1:].replace(".", "_") + "/" + options["handle_token"]
@@ -82,7 +87,7 @@ name = dbus.service.BusName(DEST, bus, do_not_queue=True)
 portal = Portal(bus, BASE)
 with tempfile.TemporaryDirectory() as tmp:
     output = Path(tmp) / "test image.png"
-    env = dict(os.environ, XDG_CACHE_HOME=tmp, SDL_AUDIODRIVER="dummy", SNAP=tmp,
+    env = dict(os.environ, XDG_CACHE_HOME=tmp, SDL_AUDIODRIVER="dummy",
                G_DEBUG="fatal-criticals", SDL_VIDEODRIVER="x11")
     game = sp.Popen([sys.argv[1], "--desktop", "examples/png-export/game.glyph"], env=env)
     try:
