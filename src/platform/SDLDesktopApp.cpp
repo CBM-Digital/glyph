@@ -6,6 +6,9 @@
 #include "script/Error.h"
 
 #include <SDL.h>
+#ifdef GLYPH_DESKTOP_EXPORT
+#include "platform/DesktopExport.h"
+#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -246,6 +249,9 @@ struct CaptureTargets {
 
 struct SDLState {
   CaptureTargets capture;
+#ifdef GLYPH_DESKTOP_EXPORT
+  std::unique_ptr<DesktopExport> exporter;
+#endif
   std::shared_ptr<media::Transfer> handoff;
   std::optional<media::Control> pngDown;
   std::optional<SDL_FingerID> pngFinger;
@@ -1622,6 +1628,9 @@ void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
 #elif defined(__ANDROID__)
   if (sdl.handoff) androidPoll(*sdl.handoff);
 #endif
+#ifdef GLYPH_DESKTOP_EXPORT
+  if (sdl.exporter && sdl.handoff) sdl.exporter->poll();
+#endif
   if (sdl.handoff && sdl.handoff->result != Result::Busy) {
     clearControls(sdl, shell);
     sdl.handoff.reset();
@@ -1647,6 +1656,9 @@ void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
   png.routes = Share;
 #elif defined(__ANDROID__)
   png.routes = androidCanShare() ? Share : None;
+#elif defined(GLYPH_DESKTOP_EXPORT)
+  if (!sdl.exporter) sdl.exporter = desktopExport(sdl.window);
+  if (sdl.exporter) png.routes = sdl.exporter->routes();
 #endif
   if (!png.routes) png.unsupported();
 }
@@ -1702,6 +1714,9 @@ bool pngPointer(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& ev
   appleExport(sdl.window, normalizedControl(sdl, *hit), png.bytes, done);
 #elif defined(__ANDROID__)
   androidShare(png.bytes, *done);
+#elif defined(GLYPH_DESKTOP_EXPORT)
+  if (sdl.exporter) sdl.exporter->start(hit->route, png.bytes, done);
+  else done->result = media::Result::Unsupported;
 #else
   done->result = media::Result::Unsupported;
 #endif
@@ -2003,6 +2018,9 @@ void cleanup(SDLState& sdl) {
   if (sdl.renderer) {
     SDL_DestroyRenderer(sdl.renderer);
   }
+#ifdef GLYPH_DESKTOP_EXPORT
+  sdl.exporter.reset();
+#endif
   if (sdl.window) {
     SDL_DestroyWindow(sdl.window);
   }
