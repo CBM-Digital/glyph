@@ -34,6 +34,7 @@
 #include <iostream>
 #include <map>
 #include <set>
+#include <span>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -202,6 +203,7 @@ struct LightingCache {
 
   bool composite(SDL_Renderer* renderer, const std::string& tint, const std::vector<Light>& points) {
     if (ambient != tint || lights != points) {
+      auto* previous = SDL_GetRenderTarget(renderer);
       if (SDL_SetRenderTarget(renderer, map) < 0) return false;
       const auto color = parseColor(tint);
       bool ok = SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255) == 0 &&
@@ -209,7 +211,7 @@ struct LightingCache {
       const float sx = alignedMap ? 1.f : ((width + 1) / 2) / float(width);
       const float sy = alignedMap ? 1.f : ((height + 1) / 2) / float(height);
       for (const auto& light : points) ok = ok && draw(renderer, light, sx, sy, 1);
-      if (SDL_SetRenderTarget(renderer, nullptr) < 0 || !ok) return false;
+      if (SDL_SetRenderTarget(renderer, previous) < 0 || !ok) return false;
       ambient = tint;
       lights = points;
     }
@@ -217,7 +219,23 @@ struct LightingCache {
   }
 };
 
+struct CaptureTargets {
+  std::shared_ptr<script::CaptureState> owner;
+  SDL_Texture* slots[2]{};
+  Color margins[2]{};
+
+  void reset() {
+    if (owner) {
+      *owner = {};
+      owner->unavailable = owner->error = ":context-lost";
+    }
+    for (auto* slot : slots) if (slot) SDL_DestroyTexture(slot);
+    *this = {};
+  }
+};
+
 struct SDLState {
+  CaptureTargets capture;
   LightingCache lighting;
   SDL_Texture* softwareFrame = nullptr;
   SDL_Window* window = nullptr;
@@ -1262,7 +1280,8 @@ struct SceneViewport {
 };
 
 void renderCommands(SDLState& sdl, const StringInterner& interner,
-                    const std::vector<render::DrawCommand>& commands, const SceneViewport& viewport) {
+                    std::span<const render::DrawCommand> commands, const SceneViewport& viewport) {
+  auto* destination = SDL_GetRenderTarget(sdl.renderer);
   std::vector<Transform> stack;
   stack.push_back(Transform{});
 
@@ -1286,7 +1305,7 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
       if (useMap && !cache.composite(sdl.renderer, lighting->color, points)) {
         // Replay the world with ambient tint if a target fails mid-frame.
         cache.fallback = true;
-        if (SDL_GetRenderTarget(sdl.renderer) && SDL_SetRenderTarget(sdl.renderer, nullptr) < 0)
+        if (SDL_SetRenderTarget(sdl.renderer, destination) < 0)
           throw script::RuntimeError(SDL_GetError());
         renderCommands(sdl, interner, commands, viewport);
         return;
@@ -1324,6 +1343,8 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
     const auto& command = tinted ? *tinted : source;
     Transform current = stack.back();
     switch (command.type) {
+    case Type::CaptureBoundary:
+    case Type::DrawImage:
     case Type::BeginLighting:
     case Type::EndLighting:
     case Type::Glow:
@@ -1588,9 +1609,11 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
   }
   switch (event.type) {
   case SDL_RENDER_TARGETS_RESET:
+    sdl.capture.reset();
     sdl.lighting.ambient.clear();
     break;
   case SDL_RENDER_DEVICE_RESET:
+    sdl.capture.reset();
     SDL_DestroyTexture(sdl.softwareFrame);
     sdl.softwareFrame = nullptr;
     SDL_DestroyTexture(sdl.lighting.radial);
@@ -1818,6 +1841,7 @@ void cleanup(SDLState& sdl) {
 #ifdef __MACOSX__
   if (sdl.nativeFocusClicks) SDL_DelEventWatch(recordMacFocus, &*sdl.nativeFocusClicks);
 #endif
+  sdl.capture.reset();
   if(sdl.controller) SDL_GameControllerClose(sdl.controller);
   clearLoadedAssets(sdl);
   if (sdl.audioDevice != 0) {
@@ -2068,7 +2092,6 @@ bool SDLSession::Impl::frame() {
 }
 
 void SDLSession::Impl::drawScene() {
-  renderCommands(sdl, shell.host().vm().interner(), commands);
   const auto& game = shell.host().definition();
   const int width = static_cast<int>(game.logicalSize.x);
   // Reload and navigation failures are already logged at their source.
@@ -2095,10 +2118,85 @@ void SDLSession::Impl::drawScene() {
   }
 }
 
+// Render the opted-in world once. Only publish its slot after presenting the
+// complete frame. A pinned slot is never reused, even during live resize.
+template<class Overlay>
+void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawCommand>& commands,
+                  bool logicalSoftware, bool blackBars, Overlay overlay) {
+  using Type = render::DrawCommandType;
+  auto& targets = sdl.capture;
+  auto& state = *vm.capture;
+  if (targets.owner && targets.owner != vm.capture) targets.reset();
+  auto* renderer = sdl.renderer;
+  auto boundary = std::find_if(commands.begin(), commands.end(),
+                               [](const auto& c) { return c.type == Type::CaptureBoundary; });
+  const bool playback = !commands.empty() && commands.front().type == Type::DrawImage;
+  int next = -1;
+  state.unavailable = ":no-frame";
+  if (boundary == commands.end() && !playback) {
+    drawFrame(sdl, logicalSoftware, blackBars, commands, [&] {
+      renderCommands(sdl, vm.interner(), commands);
+      overlay();
+    });
+  } else {
+    int w, h, width, height;
+    SDL_RenderGetLogicalSize(renderer, &w, &h);
+    if (SDL_GetRendererOutputSize(renderer, &width, &height) || width <= 0 || height <= 0) return;
+    int slot = -1;
+    if (playback) {
+      if (state.live && commands.front().handle == state.live) slot = state.pinned;
+      else state.error = ":invalid-image";
+    } else {
+      targets.owner = vm.capture;
+      const int candidate = state.pinned == 0 ? 1 : 0;
+      auto& texture = targets.slots[candidate];
+      if (!texture) {
+        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
+        if (texture && (SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE) ||
+                        SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest))) {
+          SDL_DestroyTexture(texture);
+          texture = nullptr;
+        }
+      }
+      if (texture && !SDL_SetRenderTarget(renderer, texture)) {
+        renderCommands(sdl, vm.interner(), {commands.begin(), boundary}, SceneViewport(renderer));
+        if (SDL_SetRenderTarget(renderer, nullptr)) throw std::runtime_error(SDL_GetError());
+        targets.margins[candidate] = sdl.clearColor;
+        next = slot = candidate;
+      }
+    }
+    bool copied = false;
+    if (slot >= 0) {
+      sdl.clearColor = targets.margins[slot];
+      const auto fit = fittedViewport(width, height, w, h, SDL_RenderGetIntegerScale(renderer));
+      if (!SDL_RenderSetLogicalSize(renderer, 0, 0)) {
+        copied = !SDL_RenderCopy(renderer, targets.slots[slot], nullptr, &fit);
+        if (SDL_RenderSetLogicalSize(renderer, w, h)) throw std::runtime_error(SDL_GetError());
+      }
+    }
+    if (!copied) {
+      next = -1;
+      state.unavailable = ":unavailable";
+      if (playback) {
+        if (slot >= 0) state.error = ":unavailable";
+        sdl.clearColor = {0, 0, 0, 255};
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+      } else renderCommands(sdl, vm.interner(), commands);
+    } else if (!playback) {
+      renderCommands(sdl, vm.interner(), {boundary + 1, commands.end()}, SceneViewport(renderer));
+    }
+    overlay();
+    if (blackBars) sdl.clearColor = {0, 0, 0, 255};
+    finishLetterbox(sdl);
+  }
+  SDL_RenderPresent(renderer);
+  state.presented = next;
+}
+
 void SDLSession::Impl::present() {
-  drawFrame(sdl, shell.host().definition().logicalSoftwareFrame, options.blackLetterbox,
-            commands, [&] { drawScene(); });
-  SDL_RenderPresent(sdl.renderer);
+  presentScene(sdl, shell.host().vm(), commands, shell.host().definition().logicalSoftwareFrame,
+               options.blackLetterbox, [&] { drawScene(); });
 }
 
 #ifndef __EMSCRIPTEN__

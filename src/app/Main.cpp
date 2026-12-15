@@ -56,6 +56,8 @@ std::string commandName(glyph::render::DrawCommandType type) {
   case glyph::render::DrawCommandType::PushCamera:
     return "push-camera";
   case glyph::render::DrawCommandType::BeginLighting: return "lighting";
+  case glyph::render::DrawCommandType::CaptureBoundary: return "capture-boundary";
+  case glyph::render::DrawCommandType::DrawImage: return "draw-image";
   case glyph::render::DrawCommandType::EndLighting: return "end-lighting";
   case glyph::render::DrawCommandType::PointLight: return "point-light";
   case glyph::render::DrawCommandType::Glow: return "glow";

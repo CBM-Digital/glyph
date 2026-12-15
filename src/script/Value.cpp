@@ -112,9 +112,9 @@ bool valueEquals(const Value& lhs, const Value& rhs) {
       }
     }
     return true;
-  case ValueKind::Function:
   case ValueKind::Image:
     return lhs.image == rhs.image;
+  case ValueKind::Function:
   case ValueKind::NativeFunction:
     return false;
   }

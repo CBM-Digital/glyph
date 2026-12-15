@@ -1,0 +1,28 @@
+(game capture
+  :title "Light Crossing"
+  :size [320 180]
+  :window-scale 3
+  :pause :game
+  :initial {:x 0 :photo nil}
+  :update update
+  :view view)
+
+(defn update [dt state]
+  (let [photo (:photo state)
+        moved (assoc state :x (mod (+ (:x state) 2) 302))]
+    (if (pointer-pressed?)
+      (if (image-valid? photo)
+        (do (image-release! photo) (assoc moved :photo nil))
+        (assoc moved :photo (capture-frame)))
+      moved)))
+
+(defn view [state]
+  (if (image-valid? (:photo state))
+    (draw-image (:photo state))
+    (group
+      (lighting :ambient "#556691" :pixel-aligned true
+        (clear "#497197")
+        (rect :x (:x state) :y 80 :w 20 :h 20 :color "#ffdc75")
+        (point-light :x 160 :y 90 :radius 72 :color "#ffdbab"))
+      (capture-boundary)
+      (rect :x 12 :y 12 :w 32 :h 8 :color "#ff2080"))))

@@ -7,6 +7,8 @@ std::unique_ptr<glyph::platform::SDLSession> session;
 
 void frame() {
   try {
+    if (EM_ASM_INT({ return !!Module.glyphContextLost; }))
+      throw std::runtime_error("Graphics context lost. Reload to restart.");
     if (session->frame()) return;
   } catch (const std::exception& error) {
     EM_ASM({ Module.reportError(UTF8ToString($0)); }, error.what());
@@ -36,6 +38,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE int glyph_start(const char* entry, const char* p
     shell.loadGameBundle(std::make_shared<glyph::assets::FilesystemAssetSource>("/game"), entry);
     session = std::make_unique<glyph::platform::SDLSession>(std::move(shell), glyph::platform::SDLAppOptions{});
     session->initialize();
+    EM_ASM({
+      Module.canvas.addEventListener("webglcontextlost", () => { Module.glyphContextLost = true; }, {once: true});
+    });
     emscripten_set_main_loop(frame, 0, false);
     return 1;
   } catch (const std::exception& error) {
