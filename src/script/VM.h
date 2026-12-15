@@ -3,6 +3,7 @@
 #include "core/StringInterner.h"
 #include "script/Env.h"
 #include "profile/ImageStore.h"
+#include "media/PngExport.h"
 #include "script/Value.h"
 
 #include <functional>
@@ -37,6 +38,7 @@ struct UnfocusedPolicy {
 };
 
 struct CaptureState {
+  media::PngExport png;
   // The presenter never writes into the slot pinned by a live handle.
   bool supported = false;
   int presented = -1;

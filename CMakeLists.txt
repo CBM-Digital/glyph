@@ -75,6 +75,7 @@ add_library(glyph_script
   src/input/InputSystem.cpp
   src/profile/ProfileStore.cpp
   src/profile/ImageStore.cpp
+  src/media/PngExport.cpp
   src/render/ColorFilter.cpp
   src/render/RenderCompiler.cpp
   src/render/Renderer.cpp

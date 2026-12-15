@@ -1120,6 +1120,40 @@ void registerCoreNatives(VM& vm) {
     state.pinned = -1;
     return Value::booleanValue(true);
   }, 1, 1);
+  auto token = [](const Value& v) -> unsigned {
+    return v.kind == ValueKind::Number && v.number >= 0 && v.number < UINT32_MAX &&
+           v.number == std::floor(v.number) ? unsigned(v.number) : UINT32_MAX;
+  };
+  auto route = [](VM& vm, const Value& v) {
+    auto name = vm.interner().resolve(keywordArg(v));
+    return name == ":file" ? media::File : name == ":share" ? media::Share : media::None;
+  };
+  define(vm, "png-prepare", [](VM& vm, const std::vector<Value>& args) {
+    auto& state = *vm.capture;
+    auto scale = numberArg(args[1]);
+    profile::Pixels source;
+    if (state.read && args[0].image) {
+      try { source = state.read(args[0].image); }
+      catch (const std::exception&) { source = {}; }
+    }
+    return Value::numberValue(state.png.prepare(std::move(source), scale));
+  }, 2, 2);
+  define(vm, "png-status", [token](VM& vm, const std::vector<Value>& args) {
+    constexpr const char* names[] = {":preparing", ":ready", ":busy", ":cancelled", ":unsupported",
+                                     ":failed", ":handed-off", ":exported", ":stale"};
+    auto status = vm.capture->png.status(token(args[0]));
+    return Value::keywordValue(vm.interner().intern(names[int(status)]));
+  }, 1, 1);
+  define(vm, "png-capable?", [token, route](VM& vm, const std::vector<Value>& args) {
+    return Value::booleanValue(vm.capture->png.capable(token(args[0]), route(vm, args[1])));
+  }, 2, 2);
+  define(vm, "png-control!", [token, route](VM& vm, const std::vector<Value>& args) {
+    return Value::booleanValue(vm.capture->png.arm(token(args[0]), {route(vm, args[1]),
+        numberArg(args[2]), numberArg(args[3]), numberArg(args[4]), numberArg(args[5])}));
+  }, 6, 6);
+  define(vm, "png-release!", [token](VM& vm, const std::vector<Value>& args) {
+    return Value::booleanValue(vm.capture->png.release(token(args[0])));
+  }, 1, 1);
   define(vm, "draw-image", [](VM& vm, const std::vector<Value>& args) {
     auto entries = renderOptionMap(vm, ":draw-image", args, 1, args.size());
     entries[vm.interner().intern(":handle")] = args[0];

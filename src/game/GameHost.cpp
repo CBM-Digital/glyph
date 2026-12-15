@@ -169,6 +169,7 @@ void GameHost::tick(double deltaSeconds) {
   instance_.accumulator += deltaSeconds;
   while (instance_.accumulator >= fixedDt) {
     input_.beginTick();
+    vm_.capture->png.controls.clear();
     instance_.state = vm_.call(instance_.definition.updateFn,
                               {script::Value::numberValue(fixedDt), instance_.state});
     instance_.accumulator -= fixedDt;
