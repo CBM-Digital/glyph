@@ -80,5 +80,5 @@ jobs:
       run: |
         vcpkg install sdl2:x64-windows
         cmake -S . -B build-win-png -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
-        cmake --build build-win-png --config Release --target glyph glyph_platform_tests glyph_export_tests
+        cmake --build build-win-png --config Release --target glyph glyph_platform_tests glyph_export_tests glyph_windows_export_tests
         ctest --test-dir build-win-png -C Release -R glyph_export_tests --output-on-failure
