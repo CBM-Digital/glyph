@@ -42,6 +42,13 @@
 #include <vector>
 
 namespace glyph::platform {
+#if defined(__MACOSX__) || defined(__IPHONEOS__)
+void appleExport(SDL_Window*, media::Control, const profile::Bytes&, std::shared_ptr<media::Transfer>);
+#elif defined(__ANDROID__)
+bool androidCanShare();
+void androidShare(const profile::Bytes&, media::Transfer&);
+void androidPoll(media::Transfer&);
+#endif
 #ifdef __MACOSX__
 int SDLCALL recordMacFocus(void*, SDL_Event*);
 #endif
@@ -239,6 +246,11 @@ struct CaptureTargets {
 
 struct SDLState {
   CaptureTargets capture;
+  std::shared_ptr<media::Transfer> handoff;
+  std::optional<media::Control> pngDown;
+  std::optional<SDL_FingerID> pngFinger;
+  unsigned pngToken = 0;
+  Uint64 ignorePNGUntil = 0;
   LightingCache lighting;
   SDL_Texture* softwareFrame = nullptr;
   SDL_Window* window = nullptr;
@@ -872,6 +884,11 @@ void updatePause(SDLState& sdl, runtime::RuntimeShell& shell) {
   setNativeAudioPaused(sdl, shell.paused());
 }
 void clearControls(SDLState& sdl, runtime::RuntimeShell& shell) {
+  sdl.pngDown.reset();
+  shell.host().vm().capture->png.disarm();
+#ifdef __EMSCRIPTEN__
+  EM_ASM({ Module.png?.clear(); });
+#endif
   sdl.keys.clear(); sdl.controllerButtons.clear();
   sdl.activeFinger.reset(); sdl.steeringFinger.reset();
   sdl.touchX=sdl.touchY=sdl.controllerX=sdl.controllerY=0;
@@ -882,6 +899,7 @@ void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
   sdl.backgrounded=paused;
   if(paused) {
     clearControls(sdl,shell);
+    if (sdl.handoff) { updatePause(sdl, shell); return; }
     if(shell.host().definition().gameHandlesPause) sdl.pendingSuspend=true;
     else sdl.userPaused=true;
   }
@@ -1574,12 +1592,119 @@ void setSwipeFromPointerRelease(runtime::RuntimeShell& shell, Vec2 pos) {
   }
 }
 
+media::Control normalizedControl(SDLState& sdl, media::Control c) {
+  int w, h, width, height;
+  SDL_RenderGetLogicalSize(sdl.renderer, &w, &h);
+  if (!w || !h || SDL_GetRendererOutputSize(sdl.renderer, &width, &height) || !width || !height)
+    return {};
+  auto fit = fittedViewport(width, height, w, h, SDL_RenderGetIntegerScale(sdl.renderer));
+  return {c.route, (fit.x + c.x * fit.w / w) / width, (fit.y + c.y * fit.h / h) / height,
+          c.w * fit.w / w / width, c.h * fit.h / h / height};
+}
+
+void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
+  using namespace media;
+  auto& png = shell.host().vm().capture->png;
+#ifdef __EMSCRIPTEN__
+  int status = EM_ASM_INT({ return Module.png?.result || 0; });
+  if (status) {
+    if (!sdl.handoff) sdl.handoff = png.transfer = std::make_shared<Transfer>();
+    if (status != int(Result::Busy)) {
+      sdl.handoff->result = Result(status);
+      EM_ASM({ Module.png.result = 0; });
+    }
+  }
+#elif defined(__ANDROID__)
+  if (sdl.handoff) androidPoll(*sdl.handoff);
+#endif
+  if (sdl.handoff && sdl.handoff->result != Result::Busy) {
+    clearControls(sdl, shell);
+    sdl.handoff.reset();
+    sdl.ignorePNGUntil = SDL_GetTicks64() + 350;
+  }
+  if (png.status(png.token) != Result::Preparing) return;
+  png.step();
+  if (png.status(png.token) != Result::Ready) return;
+#ifdef __EMSCRIPTEN__
+  png.routes = EM_ASM_INT({
+    const bridge = Module.png;
+    if (!bridge || typeof File === 'undefined') return 0;
+    bridge.file = new File([HEAPU8.subarray($0, $0 + $1)], "Image.png", {type:"image/png", lastModified:0});
+    return bridge.routes(bridge.file);
+  }, png.bytes.data(), png.bytes.size());
+#elif defined(__MACOSX__)
+  png.routes = Share | File;
+#elif defined(__IPHONEOS__)
+  png.routes = Share;
+#elif defined(__ANDROID__)
+  png.routes = androidCanShare() ? Share : None;
+#endif
+}
+
+void publishPNG(SDLState& sdl, runtime::RuntimeShell& shell) {
+  auto& png = shell.host().vm().capture->png;
+  if (shell.paused() || sdl.blurred || sdl.backgrounded || sdl.handoff) png.disarm();
+  png.visible = png.controls;
+#ifdef __EMSCRIPTEN__
+  EM_ASM({
+    if (Module.png) {
+      Module.png.controls = [];
+      if (!$0) Module.png.file = null;
+    }
+  }, png.routes);
+  for (auto c : png.visible) {
+    auto r = normalizedControl(sdl, c);
+    EM_ASM({ Module.png.controls.push({route:$0,x:$1,y:$2,w:$3,h:$4}); }, int(r.route), r.x,r.y,r.w,r.h);
+  }
+#endif
+}
+
+#ifndef __EMSCRIPTEN__
+bool pngPointer(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event) {
+  bool mouse = event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP;
+  bool touch = event.type == SDL_FINGERDOWN || event.type == SDL_FINGERUP;
+  if (!mouse && !touch) return false;
+  if (SDL_GetTicks64() < sdl.ignorePNGUntil) return true;
+  if (mouse && (event.button.button != SDL_BUTTON_LEFT || event.button.which == SDL_TOUCH_MOUSEID)) return false;
+  auto& png = shell.host().vm().capture->png;
+  Vec2 pos = mouse ? Vec2{float(event.button.x), float(event.button.y)}
+                   : normalizedTouchToLogical(sdl, event.tfinger.x, event.tfinger.y);
+  auto hit = png.hit(pos.x, pos.y);
+  const auto finger = mouse ? std::optional<SDL_FingerID>{} : std::optional{event.tfinger.fingerId};
+  if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_FINGERDOWN) {
+    if (sdl.pngDown) return true;
+    if (!hit || sdl.userPaused || sdl.mouseDown || sdl.activeFinger) return false;
+    sdl.pngDown = hit;
+    sdl.pngToken = png.token;
+    sdl.pngFinger = finger;
+    return true;
+  }
+  if (!sdl.pngDown) return false;
+  if (sdl.pngFinger != finger) return true;
+  auto pressed = sdl.pngDown;
+  sdl.pngDown.reset();
+  if (pressed != hit || png.token != sdl.pngToken) return true;
+  auto done = png.begin(*hit);
+  if (!done) return true;
+  sdl.handoff = done;
+  clearControls(sdl, shell);
+#if defined(__MACOSX__) || defined(__IPHONEOS__)
+  appleExport(sdl.window, normalizedControl(sdl, *hit), png.bytes, done);
+#elif defined(__ANDROID__)
+  androidShare(png.bytes, *done);
+#else
+  done->result = media::Result::Unsupported;
+#endif
+  return true;
+}
+#endif
+
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused = false) {
   const bool input = (event.type >= SDL_KEYDOWN && event.type <= SDL_KEYUP) ||
                      (event.type >= SDL_MOUSEMOTION && event.type <= SDL_MOUSEWHEEL) ||
                      (event.type >= SDL_CONTROLLERAXISMOTION && event.type <= SDL_CONTROLLERBUTTONUP) ||
                      (event.type >= SDL_FINGERDOWN && event.type <= SDL_FINGERMOTION);
-  if (input && (sdl.blurred || sdl.backgrounded)) return;
+  if (input && (sdl.blurred || sdl.backgrounded || sdl.handoff)) return;
   // Some backends deliver the activating press after FOCUS_GAINED, others
   // only deliver its release. Never turn an unmatched release into a swipe.
   if (sdl.guardFocusClick &&
@@ -1591,6 +1716,9 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
       return;
     }
   }
+#ifndef __EMSCRIPTEN__
+  if (input && pngPointer(sdl, shell, event)) return;
+#endif
   if (event.type == SDL_MOUSEBUTTONUP && !sdl.mouseDown) return;
   // SDL can clamp contacts in the bars to exactly 0 or 1. Once cancelled,
   // the rest of that contact must not become a release or a swipe.
@@ -2084,6 +2212,7 @@ bool SDLSession::Impl::frame() {
   if (options.hotReload) pollReload(dt);
   shell.host().vm().capture->supported = SDL_RenderTargetSupported(sdl.renderer);
   bindImages(sdl, shell.host().vm(), *images);
+  advancePNG(sdl, shell);
 
   deliverPendingSuspend(sdl,shell);
   if(sdl.userPaused) shell.input().clear();
@@ -2114,6 +2243,7 @@ bool SDLSession::Impl::frame() {
   }
   commands = shell.renderView();
   present();
+  publishPNG(sdl, shell);
   presented = true;
   if (resize) resize->presented();
   shell.endFrame();

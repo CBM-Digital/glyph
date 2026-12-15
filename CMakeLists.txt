@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(Glyph LANGUAGES CXX)
+if(APPLE)
+  set_source_files_properties(src/platform/AppleExport.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()
 
 # Match the stock exporters for standalone single-configuration builds.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
@@ -133,6 +136,7 @@ if(EMSCRIPTEN)
   target_compile_definitions(glyph_web PRIVATE GLYPH_HAS_SDL_IMAGE=1 GLYPH_HAS_SDL_TTF=1 GLYPH_HAS_SDL_MIXER=1)
   target_link_options(glyph_web PRIVATE ${glyph_ports} ${glyph_eh} --no-entry -lidbfs.js
       --pre-js "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
+      "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/png.js'"
       "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/profile.js'"
       "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/bundle.js'"
       -sEXPORTED_FUNCTIONS=_malloc,_free
@@ -146,6 +150,7 @@ if(EMSCRIPTEN)
   # Publish capabilities only after a successful player link.
   set_property(TARGET glyph_web APPEND PROPERTY LINK_DEPENDS
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
+      "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/png.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/profile.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/bundle.js"
       "${CMAKE_CURRENT_BINARY_DIR}/web-capabilities.json")
@@ -172,7 +177,7 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
     target_sources(glyph PRIVATE src/platform/SDLDesktopApp.cpp)
     if(APPLE)
       enable_language(OBJCXX)
-      target_sources(glyph PRIVATE src/platform/MacBundle.mm src/platform/MacFocus.mm)
+      target_sources(glyph PRIVATE src/platform/MacBundle.mm src/platform/MacFocus.mm src/platform/AppleExport.mm)
       set_target_properties(glyph PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
       target_link_libraries(glyph PRIVATE "-framework Foundation" "-framework AppKit")
       find_package(Python3 QUIET COMPONENTS Interpreter)
@@ -292,7 +297,7 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   if(SDL2_FOUND)
     add_executable(glyph_platform_tests tests/platform/SDLInputTests.cpp)
     if(APPLE)
-      target_sources(glyph_platform_tests PRIVATE src/platform/MacFocus.mm)
+      target_sources(glyph_platform_tests PRIVATE src/platform/MacFocus.mm src/platform/AppleExport.mm)
       target_link_libraries(glyph_platform_tests PRIVATE "-framework AppKit")
       set_target_properties(glyph_platform_tests PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
     endif()
@@ -699,11 +704,14 @@ if(GLYPH_TARGET_IOS)
     endforeach()
 
   endif()
+  enable_language(OBJCXX)
   add_executable(glyph_ios MACOSX_BUNDLE
+    src/platform/AppleExport.mm
     src/platform/IOSApp.cpp
     src/platform/SDLDesktopApp.cpp
     ${GLYPH_IOS_ARCADE_RESOURCES}
   )
+  set_target_properties(glyph_ios PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
   set(GLYPH_IOS_BUNDLE_DEVELOPMENT_LANGUAGE "en")
   set(GLYPH_IOS_BUNDLE_EXECUTABLE "glyph_ios")
   set(GLYPH_IOS_BUNDLE_IDENTIFIER "com.glyph.runtime")

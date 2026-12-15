@@ -6,6 +6,7 @@ Module['installLifecycle'] = function () {
   const {signal} = controller;
   Module['removeLifecycle'] = () => controller.abort();
   const canvas = Module['canvas'];
+  Module.installPNG(canvas, signal);
   let suspended = false;
   function unlock() {
     const audio = Module['SDL2']?.audioContext;
@@ -14,6 +15,7 @@ Module['installLifecycle'] = function () {
   function suspend() {
     if (suspended) return;
     suspended = true;
+    Module.png.clear();
     Module['_glyph_background'](1);
   }
   function resume() {
