@@ -73,3 +73,12 @@ jobs:
       # Execute tests defined by the CMake configuration. Note that --build-config is needed because the default Windows generator is a multi-config generator (Visual Studio generator).
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
       run: ctest --build-config ${{ matrix.build_type }}
+
+    - name: Compile desktop PNG bridge with the Windows SDK
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        vcpkg install sdl2:x64-windows
+        cmake -S . -B build-win-png -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+        cmake --build build-win-png --config Release --target glyph glyph_platform_tests glyph_export_tests
+        ctest --test-dir build-win-png -C Release -R glyph_export_tests --output-on-failure
