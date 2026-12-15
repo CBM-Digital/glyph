@@ -490,6 +490,7 @@ if(GLYPH_TARGET_ANDROID)
 
   add_library(glyph SHARED
     src/platform/AndroidApp.cpp
+    src/platform/AndroidExport.cpp
     src/platform/SDLDesktopApp.cpp
   )
   target_link_libraries(glyph PRIVATE

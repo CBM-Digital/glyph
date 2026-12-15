@@ -1,6 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-feature android:glEsVersion="0x00020000" android:required="false" />
 
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.SEND" />
+      <data android:mimeType="image/png" />
+    </intent>
+  </queries>
   <application
       android:allowBackup="false"
       android:extractNativeLibs="true"
@@ -9,6 +15,9 @@
       android:icon="${glyphIcon}"
       android:enableOnBackInvokedCallback="${glyphPredictiveBack}"
       android:theme="@style/GlyphTheme">
+    <provider android:name=".PngProvider" android:authorities="${applicationId}.glyph.png"
+        android:exported="false" android:grantUriPermissions="true" />
+    <receiver android:name=".GlyphActivity$Choice" android:exported="false" />
     <activity
         android:name=".GlyphActivity"
         android:alwaysRetainTaskState="true"
