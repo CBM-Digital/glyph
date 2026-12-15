@@ -67,5 +67,5 @@
                (draw-image (:photo s) :x 0 :y 45 :scale 0.5)
                (draw-image (:old s) :x 160 :y 45 :scale 0.5)
                (rect :x 144 :y 152 :w 32 :h 8 :color "#ff2080"))
-    :error (clear "#b32345")
+    :error (clear (if (= (:error s) :quota) "#ffaa00" "#b32345"))
     else (clear "#162538")))

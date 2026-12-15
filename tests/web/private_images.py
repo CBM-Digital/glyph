@@ -49,6 +49,13 @@ def run(api, work):
         loaded = press(page)
         assert loaded.tobytes() == frozen.tobytes(), loaded.getpixel((0, 0))
         ctx.close()
+        # The same app, game and local browser profile on a different origin.
+        with ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticFiles, directory=work)) as other:
+            Thread(target=other.serve_forever, daemon=True).start()
+            ctx, page = start(api, directory, f"http://127.0.0.1:{other.server_port}/album/")
+            assert screenshot(page).getpixel((13, 13)) == PINK
+            ctx.close()
+            other.shutdown()
         server.shutdown()
 
     ctx, page = start(api, directory, url, offline=True)
@@ -65,6 +72,45 @@ def run(api, work):
                 assert half.getpixel((col, y)) in {image.getpixel((2*col+i, 2*y+j))
                                                     for i in range(2) for j in range(2)}
     assert press(page).tobytes() == other.tobytes()
+    # Abort only the second transaction, after the object save has committed.
+    page.evaluate("""() => {
+        const put = IDBObjectStore.prototype.put;
+        window.writes = 0;
+        IDBObjectStore.prototype.put = function(...args) {
+            const req = put.apply(this, args);
+            if (this.name === "albums" && ++window.writes === 2) this.transaction.abort();
+            return req;
+        };
+    }""")
+    assert press(page).getpixel((0, 0)) == (179, 35, 69)
+    assert page.evaluate("window.writes") == 2
+    ctx.close()
+
+    ctx, page = start(api, directory, url, offline=True)
+    assert screenshot(page).tobytes() == frozen.tobytes()
+    press(page)
+    press(page)
+    page.evaluate("""() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function(...args) {
+            if (this.name === "albums") throw new DOMException("full", "QuotaExceededError");
+            return put.apply(this, args);
+        };
+    }""")
+    assert press(page).getpixel((0, 0)) == (255, 170, 0)
+    ctx.close()
+
+    ctx, page = start(api, directory, url, offline=True)
+    assert screenshot(page).tobytes() == frozen.tobytes()
+    # Evict only private images. The service worker stays installed.
+    page.evaluate("""() => new Promise((resolve, reject) => {
+        const drop = indexedDB.deleteDatabase('glyph-private-images-v1');
+        drop.onsuccess = () => resolve(true);
+        drop.onerror = () => reject(drop.error);
+    })""")
+    ctx.close()
+    ctx, page = start(api, directory, url, offline=True)
+    assert screenshot(page).getpixel((13, 13)) == PINK
     ctx.close()
 
 

@@ -194,7 +194,7 @@ EM_JS(void, mediaBegin, (const char* app, const char* revision, const char* next
         const tx = db.transaction('albums', update ? 'readwrite' : 'readonly', {durability: 'strict'});
         const store = tx.objectStore('albums');
         const read = store.get(key);
-        let status = 1;
+        let status = 1, failure;
         read.onsuccess = () => {
           const prior = read.result;
           if (prior !== undefined && (!(prior.data instanceof Uint8Array) ||
@@ -203,11 +203,14 @@ EM_JS(void, mediaBegin, (const char* app, const char* revision, const char* next
           }
           const current = prior?.revision || '-';
           if (expected && expected !== current) { status = -3; return; }
-          if (update) store.put(update, key);
+          if (update) {
+            try { store.put(update, key); }
+            catch (e) { failure = e; tx.abort(); }
+          }
           else { state.data = prior?.data; state.revision = current; }
         };
         tx.oncomplete = () => { state.status = status; };
-        tx.onabort = () => fail(tx.error);
+        tx.onabort = () => fail(failure || tx.error);
       } catch (e) { fail(e); }
       finally { db.close(); }
     };
