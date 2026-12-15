@@ -22,7 +22,7 @@ std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) cons
   std::vector<DrawCommand> commands;
   compileNode(root, commands);
   using Type = DrawCommandType;
-  bool boundary = false, cleared = false;
+  bool boundary = false, cleared = false, controls = false;
   int depth = 0;
   for (const auto& cmd : commands) {
     if (cmd.type == Type::BeginLighting || cmd.type == Type::PushCamera || cmd.type == Type::PushTransform) ++depth;
@@ -32,7 +32,8 @@ std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) cons
       if (boundary || depth || !cleared) fail("capture-boundary requires a cleared world and closed groups, once per view");
       boundary = true;
     }
-    if (cmd.type == Type::DrawImage && &cmd != &commands.front()) fail("draw-image must come first");
+    if (cmd.type == Type::DrawImage && controls) fail("draw images before controls");
+    if (cmd.type != Type::DrawImage) controls = true;
     if (cmd.type == Type::CaptureBoundary && commands.front().type == Type::DrawImage)
       fail("cannot capture image playback");
   }
@@ -65,7 +66,11 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
   }
   if (nodeIs(node, ":draw-image")) {
     const auto* handle = get(node, ":handle");
+    const double scale = numberField(node, ":scale", 1);
+    if (!std::isfinite(scale) || scale <= 0) fail("draw-image requires positive scale");
     commands.push_back(DrawCommand{.type = DrawCommandType::DrawImage,
+                                   .x = numberField(node, ":x", 0), .y = numberField(node, ":y", 0),
+                                   .scale = scale,
                                    .handle = handle ? handle->image : nullptr});
     return;
   }

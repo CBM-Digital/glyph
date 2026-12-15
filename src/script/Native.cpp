@@ -1105,19 +1105,54 @@ void registerCoreNatives(VM& vm) {
     return error ? Value::keywordValue(vm.interner().intern(error)) : Value::nil();
   }, 0, 0);
   define(vm, "image-valid?", [](VM& vm, const std::vector<Value>& args) {
-    return Value::booleanValue(args[0].image && args[0].image == vm.capture->live);
+    return Value::booleanValue(args[0].image && (args[0].image == vm.capture->live ||
+                                                  args[0].image == vm.capture->loaded));
   }, 1, 1);
   define(vm, "image-release!", [](VM& vm, const std::vector<Value>& args) {
     auto& state = *vm.capture;
+    if (args[0].image && args[0].image == state.loaded) {
+      state.loaded.reset();
+      state.pixels = {};
+      return Value::booleanValue(true);
+    }
     if (!args[0].image || args[0].image != state.live) return Value::booleanValue(false);
     state.live.reset();
     state.pinned = -1;
     return Value::booleanValue(true);
   }, 1, 1);
   define(vm, "draw-image", [](VM& vm, const std::vector<Value>& args) {
-    auto node = renderNode(vm, ":draw-image");
-    (*node.map)[vm.interner().intern(":handle")] = args[0];
-    return node;
+    auto entries = renderOptionMap(vm, ":draw-image", args, 1, args.size());
+    entries[vm.interner().intern(":handle")] = args[0];
+    return Value::mapValue(std::move(entries));
+  }, 1, -1);
+  auto operation = [&](const char* name, const char* op, int arity) {
+    define(vm, name, [op](VM& vm, const std::vector<Value>& args) {
+      auto& state = *vm.capture;
+      if (!state.store) return Value::nil();
+      return state.store->request(op, args, state.read);
+    }, arity, arity);
+  };
+  operation("image-save!", "save", 1);
+  operation("image-load", "load", 1);
+  operation("image-delete!", "delete", 1);
+  operation("image-list", "list", 0);
+  operation("image-manifest", "manifest", 0);
+  operation("image-manifest-set!", "set", 1);
+  operation("image-collect!", "collect", 0);
+  define(vm, "image-result", [](VM& vm, const std::vector<Value>& args) {
+    auto& state = *vm.capture;
+    auto& names = vm.interner();
+    if (!state.store || args[0].kind == ValueKind::Nil)
+      return Value::mapValue(makeMap(vm, {{":status", Value::keywordValue(names.intern(":error"))},
+                                          {":error", Value::keywordValue(names.intern(":unavailable"))}}));
+    return state.store->result(args[0], names, [&](profile::Pixels pixels) {
+      if (state.loaded) return Value::nil();
+      state.pixels = std::move(pixels);
+      Value result;
+      result.kind = ValueKind::Image;
+      result.image = state.loaded = std::make_shared<ImageHandle>();
+      return result;
+    });
   }, 1, 1);
   define(vm, "lighting", [](VM& vm, const std::vector<Value>& args) {
     return nativeParentRenderNode(vm, args, ":lighting");

@@ -222,6 +222,8 @@ struct LightingCache {
 struct CaptureTargets {
   std::shared_ptr<script::CaptureState> owner;
   SDL_Texture* slots[2]{};
+  SDL_Texture* loaded = nullptr;
+  std::weak_ptr<script::ImageHandle> uploaded;
   Color margins[2]{};
 
   void reset() {
@@ -229,6 +231,7 @@ struct CaptureTargets {
       *owner = {};
       owner->unavailable = owner->error = ":context-lost";
     }
+    if (loaded) SDL_DestroyTexture(loaded);
     for (auto* slot : slots) if (slot) SDL_DestroyTexture(slot);
     *this = {};
   }
@@ -1870,6 +1873,27 @@ void cleanup(SDLState& sdl) {
 
 } // namespace
 
+// Read only on a save request, before the game can release or reuse the slot.
+void bindImages(SDLState& sdl, script::VM& vm, profile::ImageStore& store) {
+  auto& state = *vm.capture;
+  state.store = &store;
+  state.read = [&sdl, &state](const std::shared_ptr<script::ImageHandle>& handle) -> profile::Pixels {
+    if (!handle) return {};
+    if (handle == state.loaded) return state.pixels;
+    if (handle != state.live || state.pinned < 0 || sdl.capture.owner.get() != &state) return {};
+    auto* texture = sdl.capture.slots[state.pinned];
+    profile::Pixels image;
+    if (!texture || SDL_QueryTexture(texture, nullptr, nullptr, &image.width, &image.height))
+      throw std::runtime_error(SDL_GetError());
+    image.rgba.resize(size_t(image.width) * image.height * 4);
+    if (SDL_SetRenderTarget(sdl.renderer, texture)) throw std::runtime_error(SDL_GetError());
+    int status = SDL_RenderReadPixels(sdl.renderer, nullptr, SDL_PIXELFORMAT_RGBA32,
+                                      image.rgba.data(), image.width * 4);
+    if (SDL_SetRenderTarget(sdl.renderer, nullptr) || status) throw std::runtime_error(SDL_GetError());
+    return image;
+  };
+}
+
 struct SDLSession::Impl {
   runtime::RuntimeShell shell;
   SDLAppOptions options;
@@ -1877,6 +1901,7 @@ struct SDLSession::Impl {
       : shell(std::move(value)), options(appOptions) {}
 
   SDLState sdl;
+  std::unique_ptr<profile::ImageStore> images;
   std::string lastProfileError;
   std::optional<LiveResize> resize;
   std::vector<render::DrawCommand> commands;
@@ -1948,6 +1973,8 @@ void SDLSession::Impl::initialize() {
   }
 #endif
   const auto& initialHost = shell.host();
+  images = std::make_unique<profile::ImageStore>(shell.profile().path(),
+      std::string(shell.host().vm().interner().resolve(initialHost.definition().id)));
   sdl.window = createSceneWindow(initialHost.definition(), options);
   if (sdl.window) {
 #ifdef __EMSCRIPTEN__
@@ -2056,6 +2083,7 @@ bool SDLSession::Impl::frame() {
 
   if (options.hotReload) pollReload(dt);
   shell.host().vm().capture->supported = SDL_RenderTargetSupported(sdl.renderer);
+  bindImages(sdl, shell.host().vm(), *images);
 
   deliverPendingSuspend(sdl,shell);
   if(sdl.userPaused) shell.input().clear();
@@ -2119,6 +2147,23 @@ void SDLSession::Impl::drawScene() {
   }
 }
 
+static SDL_Texture* loadedTexture(SDLState& sdl, const script::CaptureState& state) {
+  auto& targets = sdl.capture;
+  if (targets.loaded && targets.uploaded.lock() == state.loaded) return targets.loaded;
+  if (targets.loaded) SDL_DestroyTexture(targets.loaded);
+  const auto& pixels = state.pixels;
+  auto* texture = SDL_CreateTexture(sdl.renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
+                                    pixels.width, pixels.height);
+  if (texture && (SDL_UpdateTexture(texture, nullptr, pixels.rgba.data(), pixels.width * 4) ||
+                  SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE) ||
+                  SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest))) {
+    SDL_DestroyTexture(texture);
+    texture = nullptr;
+  }
+  targets.uploaded = state.loaded;
+  return targets.loaded = texture;
+}
+
 // Render the opted-in world once. Only publish its slot after presenting the
 // complete frame. A pinned slot is never reused, even during live resize.
 template<class Overlay>
@@ -2144,12 +2189,37 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
     int w, h, width, height;
     SDL_RenderGetLogicalSize(renderer, &w, &h);
     if (SDL_GetRendererOutputSize(renderer, &width, &height) || width <= 0 || height <= 0) return;
-    int slot = -1;
+    targets.owner = vm.capture;
+    const auto fit = fittedViewport(width, height, w, h, SDL_RenderGetIntegerScale(renderer));
+    auto ui = commands.end();
     if (playback) {
-      if (state.live && commands.front().handle == state.live) slot = state.pinned;
-      else state.error = ":invalid-image";
+      sdl.clearColor = {0, 0, 0, 255};
+      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+      SDL_RenderClear(renderer);
+      if (SDL_RenderSetLogicalSize(renderer, 0, 0)) throw std::runtime_error(SDL_GetError());
+      ui = commands.begin();
+      for (; ui != commands.end() && ui->type == Type::DrawImage; ++ui) {
+        SDL_Texture* texture = nullptr;
+        if (state.live && ui->handle == state.live) {
+          texture = targets.slots[state.pinned];
+          sdl.clearColor = targets.margins[state.pinned];
+        } else if (state.loaded && ui->handle == state.loaded) {
+          texture = loadedTexture(sdl, state);
+        } else {
+          state.error = ":invalid-image";
+          continue;
+        }
+        int tw, th;
+        if (!texture || SDL_QueryTexture(texture, nullptr, nullptr, &tw, &th)) {
+          state.error = ":unavailable";
+          continue;
+        }
+        SDL_FRect dst{float(fit.x + ui->x * fit.w / w), float(fit.y + ui->y * fit.h / h),
+                      float(tw * ui->scale * fit.w / w), float(th * ui->scale * fit.h / h)};
+        if (SDL_RenderCopyF(renderer, texture, nullptr, &dst)) state.error = ":unavailable";
+      }
+      if (SDL_RenderSetLogicalSize(renderer, w, h)) throw std::runtime_error(SDL_GetError());
     } else {
-      targets.owner = vm.capture;
       const int candidate = state.pinned == 0 ? 1 : 0;
       auto& texture = targets.slots[candidate];
       if (!texture) {
@@ -2164,32 +2234,17 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
         renderCommands(sdl, vm.interner(), {commands.begin(), boundary}, SceneViewport(renderer));
         if (SDL_SetRenderTarget(renderer, nullptr)) throw std::runtime_error(SDL_GetError());
         targets.margins[candidate] = sdl.clearColor;
-        next = slot = candidate;
+        if (!SDL_RenderSetLogicalSize(renderer, 0, 0)) {
+          if (!SDL_RenderCopy(renderer, texture, nullptr, &fit)) next = candidate;
+          if (SDL_RenderSetLogicalSize(renderer, w, h)) throw std::runtime_error(SDL_GetError());
+        }
       }
+      if (next < 0) {
+        state.unavailable = ":unavailable";
+        renderCommands(sdl, vm.interner(), commands);
+      } else ui = boundary + 1;
     }
-    bool copied = false;
-    if (slot >= 0) {
-      sdl.clearColor = targets.margins[slot];
-      const auto fit = fittedViewport(width, height, w, h, SDL_RenderGetIntegerScale(renderer));
-      if (!SDL_RenderSetLogicalSize(renderer, 0, 0)) {
-        copied = !SDL_RenderCopy(renderer, targets.slots[slot], nullptr, &fit);
-        if (SDL_RenderSetLogicalSize(renderer, w, h)) throw std::runtime_error(SDL_GetError());
-      }
-    }
-    if (!copied) {
-      next = -1;
-      state.unavailable = ":unavailable";
-      if (playback) {
-        if (slot >= 0) state.error = ":unavailable";
-        sdl.clearColor = {0, 0, 0, 255};
-        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-        SDL_RenderClear(renderer);
-      } else renderCommands(sdl, vm.interner(), commands);
-    }
-    if (playback || copied) {
-      auto ui = playback ? commands.begin() + 1 : boundary + 1;
-      if (ui != commands.end()) renderCommands(sdl, vm.interner(), {ui, commands.end()}, SceneViewport(renderer));
-    }
+    if (ui != commands.end()) renderCommands(sdl, vm.interner(), {ui, commands.end()}, SceneViewport(renderer));
     overlay();
     if (blackBars) sdl.clearColor = {0, 0, 0, 255};
     finishLetterbox(sdl);

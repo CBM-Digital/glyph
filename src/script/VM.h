@@ -2,6 +2,7 @@
 
 #include "core/StringInterner.h"
 #include "script/Env.h"
+#include "profile/ImageStore.h"
 #include "script/Value.h"
 
 #include <functional>
@@ -41,6 +42,10 @@ struct CaptureState {
   int presented = -1;
   int pinned = -1;
   std::shared_ptr<ImageHandle> live;
+  std::shared_ptr<ImageHandle> loaded;
+  profile::Pixels pixels;
+  profile::ImageStore* store = nullptr;
+  profile::ImageStore::Read read;
   const char* unavailable = ":no-frame";
   const char* error = nullptr;
 };

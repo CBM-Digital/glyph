@@ -1,0 +1,71 @@
+(game light-album
+  :title "Light Crossing Album"
+  :size [320 180]
+  :window-scale 3
+  :pause :game
+  :initial {:phase :start :x 0 :ids [] :photo nil :old nil}
+  :update update
+  :view view)
+
+(defn wait-for [s phase token]
+  (assoc s :phase phase :request token))
+
+(defn restore [s ids]
+  (if (empty? ids)
+    (assoc s :phase :moving :ids ids)
+    (wait-for (assoc s :ids ids) :loading (image-load (last ids)))))
+
+(defn poll [s]
+  (let [r (image-result (:request s)) phase (:phase s) value (:value r)]
+    (cond
+      (= (:status r) :pending) s
+      (= (:status r) :error) (assoc s :phase :error :error (:error r))
+      (= phase :opening) (restore s value)
+      (= phase :loading) (assoc s :phase :restored :old value)
+      (= phase :saving)
+        (let [ids (conj (:ids s) value)]
+          (wait-for (assoc s :next ids) :committing (image-manifest-set! ids)))
+      (= phase :committing)
+        (do (image-release! (:photo s))
+            (image-release! (:old s))
+            (restore (assoc s :photo nil :old nil) (:next s)))
+      else s)))
+
+(defn update [dt s]
+  (let [phase (:phase s) press (pointer-pressed?)]
+    (cond
+      (= phase :start) (wait-for s :opening (image-manifest))
+      (= phase :moving)
+        (if press (assoc s :photo (capture-frame) :phase :frozen)
+          (assoc s :x (mod (+ (:x s) 2) 302)))
+      (= phase :restored) (if press (assoc s :phase :moving) s)
+      (= phase :compare) (if press (assoc s :phase :frozen) s)
+      (= phase :frozen)
+        (cond
+          (not (image-valid? (:photo s))) (assoc s :phase :moving)
+          (not press) s
+          (> (pointer-y) 140) (do (image-release! (:photo s)) (assoc s :phase :moving :photo nil))
+          (>= (pointer-x) 160) (wait-for s :saving (image-save! (:photo s)))
+          (image-valid? (:old s)) (assoc s :phase :compare)
+          else s)
+      (= phase :error) s
+      else (poll s))))
+
+(defn view [s]
+  (case (:phase s)
+    :moving
+      (group
+        (lighting :ambient "#556691" :pixel-aligned true
+          (clear "#497197")
+          (rect :x (:x s) :y 80 :w 20 :h 20 :color "#ffdc75")
+          (point-light :x 160 :y 90 :radius 72 :color "#ffdbab"))
+        (capture-boundary)
+        (rect :x 12 :y 12 :w 32 :h 8 :color "#ff2080"))
+    :restored (draw-image (:old s))
+    :frozen (draw-image (:photo s))
+    :compare (group
+               (draw-image (:photo s) :x 0 :y 45 :scale 0.5)
+               (draw-image (:old s) :x 160 :y 45 :scale 0.5)
+               (rect :x 144 :y 152 :w 32 :h 8 :color "#ff2080"))
+    :error (clear "#b32345")
+    else (clear "#162538")))
