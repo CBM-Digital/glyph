@@ -50,11 +50,19 @@ struct ShareFile {
     if (ec || !fs::is_directory(fs::symlink_status(root, ec))) return false;
     auto cutoff = fs::file_time_type::clock::now() - std::chrono::hours(24);
     for (fs::directory_iterator it(root, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+      if (!it->path().filename().native().starts_with(fs::path("share-").native())) continue;
       auto time = it->last_write_time(ec);
       if (!ec && time < cutoff) remove(it->path());
     }
-    auto dir = root / id;
+    auto dir = root / ("share-" + id);
     if (!fs::create_directory(dir, ec)) return false;
+#ifndef _WIN32
+    fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace, ec);
+    if (ec) {
+      fs::remove(dir, ec);
+      return false;
+    }
+#endif
     path = dir / "Glyph.png";
     return writePNG(path, bytes) == Result::Exported;
   }

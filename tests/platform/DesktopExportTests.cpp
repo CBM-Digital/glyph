@@ -32,6 +32,9 @@ int main() {
     ShareFile file;
     check(file.stage(root, "first", bytes));
     check(matchesPNG(file.path, bytes));
+#ifndef _WIN32
+    check(fs::status(file.path.parent_path()).permissions() == fs::perms::owner_all);
+#endif
     std::ofstream(file.path, std::ios::app).put('x');
     check(!matchesPNG(file.path, bytes));
     check(writePNG(root, bytes) == Result::Failed);
@@ -42,11 +45,11 @@ int main() {
     check(file.stage(root, "later", bytes));
     file.retain = true;
   }
-  check(matchesPNG(root/"later"/"Glyph.png", bytes));
-  fs::last_write_time(root/"later", fs::file_time_type::clock::now()-std::chrono::hours(25));
+  check(matchesPNG(root/"share-later"/"Glyph.png", bytes));
+  fs::last_write_time(root/"share-later", fs::file_time_type::clock::now()-std::chrono::hours(25));
   {
     ShareFile file;
-    check(file.stage(root, "again", bytes) && !fs::exists(root/"later"));
+    check(file.stage(root, "again", bytes) && !fs::exists(root/"share-later"));
   }
   check(fs::remove(root));
 }
