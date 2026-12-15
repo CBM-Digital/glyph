@@ -47,9 +47,10 @@ tools/build-web.sh
 python3 tests/web/capture.py build/web/player
 ```
 
-## Proposed later API only
+## Private storage and later export
 
-These operations are not implemented. Keep durable identifiers separate from live image handles. Each operation would return a request token. Poll with `(image-result request)` for a map with `:status` of `:pending`, `:ok`, `:cancelled` or `:error`, and `:value` or `:error` as applicable.
+[Private images](private-images.md) describes the durable object and manifest API, including side-by-side playback.
 
-- `(image-save! h)` stores lossless logical pixels privately for this app and returns an opaque serializable ID on success. `(image-list)` returns IDs with dimensions, `(image-load id)` returns a live handle using the same draw, validity and release contract, and `(image-delete! id)` deletes the durable object. IDs never expose paths. Loading into a busy slot fails. Deletion leaves an already loaded image valid. Failures include `:quota`, `:missing`, `:busy`, `:unavailable` and `:io`. Failed writes leave existing objects intact.
+The following export and sharing operations remain proposals only. They would use the same request and polling pattern as private images.
+
 - `(image-export! h scale)` and `(image-share! h scale)` request PNG output only from an explicit user gesture. Enlarge by a positive integer with exact pixel replication. Browser hosts must invoke the picker or share sheet during native activation, using a prepared payload or a fresh confirmation gesture if needed. No automatic download or share on capture. Report `:gesture-required`, `:invalid-scale`, `:too-large` or `:unsupported` when appropriate. Dismissing a picker yields `:cancelled`. Keep the original unchanged and pin accepted input until completion.

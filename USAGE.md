@@ -383,6 +383,8 @@ The SDL target now supports windowed rendering, input, PNG, TTF, WAV/mixer-backe
 
 Place `(capture-boundary)` after the lit world and before controls. On a press, keep `(capture-frame)` in state, draw it with `(draw-image h)`, then release with `(image-release! h)`. See the [API, errors and support matrix](docs/gameplay-capture.md) and [moving example](examples/capture/game.glyph).
 
+For durable images, use the [private image store and ordered manifest](docs/private-images.md). The [album example](examples/private-images/game.glyph) restores the latest saved image and compares it with a new capture.
+
 ## Local time and scene lighting
 
 `(time/now)` reads the device clock once and returns a map with local `:year`, `:month` (1–12), `:day` (1–31), `:day-of-year` (1–366), `:hour` (0–23), `:minute`, and `:second`. The same map contains `:epoch`, whole seconds since the Unix epoch. Use the update function's `dt` for elapsed game time.
