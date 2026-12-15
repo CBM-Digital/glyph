@@ -41,6 +41,12 @@ static NSURL* temporaryPNG(NSData* data) {
 // service finishes, including the interval after the picker disappears.
 static GlyphPicker* activePicker;
 
+static Result writeVerifiedPNG(NSData* data, NSURL* file) {
+  if (!file.isFileURL || ![data writeToURL:file options:NSDataWritingAtomic error:nullptr])
+    return Result::Failed;
+  return [data isEqualToData:[NSData dataWithContentsOfURL:file]] ? Result::Exported : Result::Failed;
+}
+
 @implementation GlyphPicker
 - (void)finish:(Result)result {
   if (activePicker != self) return;
@@ -54,9 +60,7 @@ static GlyphPicker* activePicker;
   panel.allowedFileTypes = @[@"png"];
   [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
     if (response != NSModalResponseOK) { [self finish:Result::Cancelled]; return; }
-    BOOL ok = [self.data writeToURL:panel.URL options:NSDataWritingAtomic error:nullptr] &&
-              [self.data isEqualToData:[NSData dataWithContentsOfURL:panel.URL]];
-    [self finish:ok ? Result::Exported : Result::Failed];
+    [self finish:writeVerifiedPNG(self.data, panel.URL)];
   }];
 }
 - (NSArray*)sharingServicePicker:(NSSharingServicePicker*)picker sharingServicesForItems:(NSArray*)items
