@@ -26,7 +26,10 @@ static NSURL* temporaryPNG(NSData* data) {
 @interface GlyphPicker : NSObject <NSSharingServicePickerDelegate, NSSharingServiceDelegate> {
 @public
   Completion completion;
+  Result sheetResult;
+  bool detached;
 }
+@property BOOL saving;
 @property(strong) NSSharingServicePicker* picker;
 @property(strong) NSSharingService* local;
 @property(strong) NSSharingService* chosen;
@@ -54,13 +57,34 @@ static Result writeVerifiedPNG(NSData* data, NSURL* file) {
   completion->result = result;
   activePicker = nil;
 }
+- (void)sheetEnded:(NSNotification*)notification {
+  [NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowDidEndSheetNotification object:self.window];
+  detached = true;
+  [self finishSaveIfReady];
+}
+- (void)finishSaveIfReady {
+  if (!detached || sheetResult == Result::Busy) return;
+  // The sheet callback can precede the dismissal animation. AppKit can leave
+  // an active SDL window without keyboard focus once the sheet detaches.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (activePicker != self) return;
+    NSWindow* host = self.window;
+    if (NSApp.active && !NSApp.hidden && !NSApp.keyWindow && host.visible &&
+        !host.miniaturized && host.onActiveSpace && !host.attachedSheet)
+      [host makeKeyWindow];
+    [self finish:self->sheetResult];
+  });
+}
 - (void)save {
   NSSavePanel* panel = [NSSavePanel savePanel];
   panel.nameFieldStringValue = @"Image.png";
   panel.allowedFileTypes = @[@"png"];
+  sheetResult = Result::Busy;
+  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(sheetEnded:)
+      name:NSWindowDidEndSheetNotification object:self.window];
   [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
-    if (response != NSModalResponseOK) { [self finish:Result::Cancelled]; return; }
-    [self finish:writeVerifiedPNG(self.data, panel.URL)];
+    self->sheetResult = response == NSModalResponseOK ? writeVerifiedPNG(self.data, panel.URL) : Result::Cancelled;
+    [self finishSaveIfReady];
   }];
 }
 - (NSArray*)sharingServicePicker:(NSSharingServicePicker*)picker sharingServicesForItems:(NSArray*)items
@@ -68,6 +92,9 @@ static Result writeVerifiedPNG(NSData* data, NSURL* file) {
   __weak GlyphPicker* weak = self;
   self.local = [[NSSharingService alloc] initWithTitle:@"Save PNG…"
       image:[NSImage imageNamed:NSImageNameFolder] alternateImage:nil handler:^{
+        // AppKit may copy the service and report success as soon as this
+        // handler returns. Claim the transfer before scheduling the panel.
+        weak.saving = YES;
         dispatch_async(dispatch_get_main_queue(), ^{ [weak save]; });
       }];
   return [@[self.local] arrayByAddingObjectsFromArray:proposed];
@@ -81,10 +108,10 @@ static Result writeVerifiedPNG(NSData* data, NSURL* file) {
   if (!service) [self finish:Result::Cancelled];
 }
 - (void)sharingService:(NSSharingService*)service didShareItems:(NSArray*)items {
-  if (service != self.local) [self finish:Result::HandedOff];
+  if (!self.saving && service != self.local) [self finish:Result::HandedOff];
 }
 - (void)sharingService:(NSSharingService*)service didFailToShareItems:(NSArray*)items error:(NSError*)error {
-  if (service != self.local) [self finish:error.code == NSUserCancelledError ? Result::Cancelled : Result::Failed];
+  if (!self.saving && service != self.local) [self finish:error.code == NSUserCancelledError ? Result::Cancelled : Result::Failed];
 }
 - (void)sharingService:(NSSharingService*)service didCompleteForItems:(NSArray*)items error:(NSError*)error {
   if (error) [self sharingService:service didFailToShareItems:items error:error];

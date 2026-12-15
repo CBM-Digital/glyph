@@ -43,6 +43,7 @@ int main() {
     }
     auto saved = std::make_shared<Transfer>();
     glyph::platform::appleExport(window, {File,0.6,0.7,0.2,0.15}, png.bytes, saved);
+    NSWindow* host = activePicker.window;
     png.release(token);
     pump(800);
     NSSavePanel* panel = (NSSavePanel*)activePicker.window.attachedSheet;
@@ -57,6 +58,29 @@ int main() {
     [panel cancel:nil];
     pump(800);
     if (saved->result != Result::Cancelled || ![retained isEqualToData:reference]) return 6;
+    if (NSApp.active && (!host.keyWindow || SDL_GetKeyboardFocus() != window)) return 8;
+
+    // AppKit reports the custom service as complete before its panel closes,
+    // sometimes with a different service object. Only run our local handler.
+    auto local = std::make_shared<Transfer>();
+    activePicker = [GlyphPicker new];
+    activePicker->completion = local;
+    activePicker.window = host;
+    activePicker.data = retained;
+    activePicker.picker = [[NSSharingServicePicker alloc] initWithItems:@[retained]];
+    [activePicker sharingServicePicker:activePicker.picker sharingServicesForItems:@[retained] proposedSharingServices:@[]];
+    [activePicker.local performWithItems:@[retained]];
+    pump(800);
+    NSSharingService* other = [[NSSharingService alloc] initWithTitle:@"Save PNG…"
+        image:[NSImage imageNamed:NSImageNameFolder] alternateImage:nil handler:^{}];
+    [activePicker sharingService:other didCompleteForItems:@[] error:nil];
+    if (local->result != Result::Busy || !activePicker.saving) return 9;
+    panel = (NSSavePanel*)host.attachedSheet;
+    if (![panel isKindOfClass:NSSavePanel.class]) return 10;
+    [panel cancel:nil];
+    pump(900);
+    if (local->result != Result::Cancelled || activePicker || host.attachedSheet) return 11;
+    if (NSApp.active && (!host.keyWindow || SDL_GetKeyboardFocus() != window)) return 12;
     auto status = writeVerifiedPNG(retained, [dir URLByAppendingPathComponent:@"Local.png"]);
     NSData* bytes = [NSData dataWithContentsOfURL:[dir URLByAppendingPathComponent:@"Local.png"]];
     [[NSFileManager defaultManager] removeItemAtURL:dir error:nullptr];
