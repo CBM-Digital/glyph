@@ -99,7 +99,23 @@ pointer: mouse position and button
 
 Add `:pause :game` to a game declaration to draw your own pause screen. Escape, controller Start and Android Back send `(pressed? :pause)`. On return from the background or controller disconnect, `(pressed? :suspend)` requests a pause even if already paused. Handle it idempotently. The game owns updates, audio and resume while its pause screen is visible.
 
-Default pause menu: Enter/A resumes, Backspace/B returns to the arcade, Q/Y quits. Losing focus pauses the game; resume deliberately after returning. Alpine supports two touch contacts: drag on the left to steer/tuck/brake and tap on the right to jump. Touch behavior has automated adapter coverage, but still requires device testing.
+Default pause menu: Enter/A resumes, Backspace/B returns to the arcade, Q/Y quits. By default, losing focus pauses the game. Resume deliberately after returning. Alpine supports two touch contacts: drag on the left to steer/tuck/brake and tap on the right to jump. Touch behavior has automated adapter coverage, but still requires device testing.
+
+### Visible desktop windows without focus
+
+Run `build/glyph --desktop examples/window-focus/game.glyph`. Press X to switch modes. Click or press Space to increment the counter. In Continue mode, switch to another window while leaving Glyph visible. The marker and seconds keep moving silently. Click back into Glyph and check that the counter stays unchanged and the once-per-second tone returns.
+
+Call either form from an update. Each call replaces the active scene’s policy.
+
+```clojure
+(window/unfocused :continue :mute true :fps 30)
+(window/unfocused :suspend)
+```
+
+The SDL desktop capability is `visibleUnfocused`. The default is `:suspend`. With `:continue`, both options are optional. Omit `:mute` to retain normal audio and omit `:fps` for normal presentation. The cap accepts integers from 1 to 240 and leaves simulation at 60 fixed steps per second. SDL_mixer keeps playback advancing silently while muted. The queued fallback discards muted sounds.
+
+Blur clears held controls and blocks gameplay input. Glyph ignores unmatched mouse releases and the first mouse press within 100 ms of regaining focus to absorb activation clicks. Manual pause, controller disconnect, hiding, minimizing and OS suspension retain their normal pause behavior, including `:suspend` delivery for games with `:pause :game`. Browser, Android and iOS accept the calls but keep their normal lifecycle behavior.
+
 
 For smoke tests, `--frames` closes the SDL window after a fixed number of rendered frames:
 

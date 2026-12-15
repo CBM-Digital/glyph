@@ -3,6 +3,119 @@
 #include <stdexcept>
 using namespace glyph;
 
+static void testWindowFocus() {
+  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "examples/window-focus/game.glyph");
+  platform::SDLState sdl;
+  bool running = true;
+  auto& vm = shell.host().vm();
+  const auto check = [](bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+  };
+  const auto send = [&](Uint32 type, int code = 0, Uint32 time = 0) {
+    SDL_Event e{};
+    e.type = type;
+    e.common.timestamp = time;
+    if (type == SDL_WINDOWEVENT) e.window.event = code;
+    else if (type == SDL_KEYDOWN || type == SDL_KEYUP) e.key.keysym.sym = code;
+    else if (type == SDL_CONTROLLERBUTTONDOWN) e.cbutton.button = code;
+    platform::consumeEvent(sdl, shell, e, running);
+  };
+  const auto blur = [&] { send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_FOCUS_LOST); };
+  const auto focus = [&] { send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_FOCUS_GAINED, 500); };
+  const auto tick = [&] { shell.tick(game::GameHost::fixedDt); };
+  const auto field = [&](const char* name) { return shell.host().state().map->at(vm.interner().intern(name)).number; };
+  const auto press = [&](int key) {
+    send(SDL_KEYDOWN, key);
+    send(SDL_KEYUP, key);
+    tick();
+    tick();
+  };
+
+  blur();
+  tick();
+  check(shell.paused() && field(":time") == 0, "blur before first update suspends by default");
+  focus();
+  press(SDLK_RETURN);
+  press(SDLK_x);
+  send(SDL_KEYDOWN, SDLK_SPACE);
+  send(SDL_KEYDOWN, SDLK_LEFT);
+  blur();
+  check(!shell.paused() && sdl.focusMuted && sdl.keys.empty() &&
+        shell.input().axis(vm.interner().intern(":move-x")) == 0, "opt-in clears held controls");
+  send(SDL_KEYDOWN, SDLK_ESCAPE);
+  send(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_A);
+  send(SDL_FINGERDOWN);
+  send(SDL_MOUSEBUTTONDOWN);
+  const auto start = field(":time");
+  int frames = 0;
+  for (int i = 0; i < 120; ++i) {
+    tick();
+    if (platform::presentationDue(sdl, 10.0 + i / 60.0)) ++frames;
+  }
+  check(frames == 60 && std::abs(field(":time") - start - 2) < 1e-6,
+        "30 fps presentation preserves two seconds of fixed updates");
+  check(field(":actions") == 0 && shell.host().audio().commands().size() == 2,
+        "background actions ignored while tone clock advances");
+#if GLYPH_HAS_SDL_MIXER
+  Uint8 samples[] = {42, 17};
+  platform::filterOutput(&sdl, samples, sizeof(samples));
+  check(!samples[0] && !samples[1], "post-mix output silenced");
+#endif
+  focus();
+#if GLYPH_HAS_SDL_MIXER
+  samples[0] = 42;
+  platform::filterOutput(&sdl, samples, sizeof(samples));
+  check(samples[0] == 42, "original mix passes through on focus");
+#endif
+  send(SDL_MOUSEBUTTONDOWN, 0, 501);
+  send(SDL_MOUSEBUTTONUP, 0, 650);
+  tick();
+  check(!sdl.focusMuted && !sdl.presentationFps && field(":actions") == 0, "activation click consumed");
+  send(SDL_MOUSEBUTTONDOWN, 0, 700);
+  send(SDL_MOUSEBUTTONUP, 0, 710);
+  tick();
+  check(field(":actions") == 1, "next click counts once");
+
+  press(SDLK_ESCAPE);
+  blur();
+  focus();
+  check(shell.paused(), "manual pause survives focus changes");
+  press(SDLK_RETURN);
+  for (auto [off, on] : {std::pair{SDL_WINDOWEVENT_MINIMIZED, SDL_WINDOWEVENT_RESTORED},
+                         std::pair{SDL_WINDOWEVENT_HIDDEN, SDL_WINDOWEVENT_SHOWN}}) {
+    blur();
+    send(SDL_WINDOWEVENT, off);
+    focus();
+    check(sdl.backgrounded && shell.paused(), "focus cannot clear an invisible window");
+    send(SDL_WINDOWEVENT, on);
+    check(!sdl.backgrounded && shell.paused(), "restore still needs deliberate resume");
+    press(SDLK_RETURN);
+  }
+  blur();
+  send(SDL_APP_WILLENTERBACKGROUND);
+  focus();
+  send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_RESTORED);
+  check(sdl.backgrounded, "OS suspension wins over window events");
+  send(SDL_APP_DIDENTERFOREGROUND);
+  press(SDLK_RETURN);
+  blur();
+  platform::requestPause(sdl, shell, true);
+  focus();
+  check(shell.paused(), "controller disconnect overrides continuation");
+  press(SDLK_RETURN);
+  platform::mobileWindowEvent(sdl, shell, SDL_WINDOWEVENT_FOCUS_LOST);
+  check(shell.paused() && sdl.backgrounded, "mobile ignores desktop opt-in");
+  platform::mobileWindowEvent(sdl, shell, SDL_WINDOWEVENT_FOCUS_GAINED);
+  press(SDLK_RETURN);
+  platform::setLifecyclePaused(sdl, shell, true);
+  check(shell.paused() && sdl.backgrounded, "browser visibility overrides desktop opt-in");
+  platform::setLifecyclePaused(sdl, shell, false);
+  press(SDLK_RETURN);
+  press(SDLK_x);
+  blur();
+  check(sdl.backgrounded && !sdl.focusMuted, "late blur uses updated suspend policy");
+}
+
 static void testSceneLighting(platform::SDLState& sdl) {
   runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "examples/seasonal-light/game.glyph");
   auto& vm = shell.host().vm();
@@ -265,6 +378,7 @@ int main(int argc, char** argv){try {
    testPixelLighting(argv[2]);
    return 0;
  }
+ testWindowFocus();
  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/comet-courier/game.glyph");
  platform::SDLState sdl;bool running=true;
  const auto check=[](bool v,const char* why){if(!v)throw std::runtime_error(why);};
