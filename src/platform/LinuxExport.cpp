@@ -5,6 +5,9 @@
 #include <unistd.h>
 #include <SDL_syswm.h>
 #undef None
+#if defined(GLYPH_FOREIGN) && defined(SDL_VIDEO_DRIVER_WAYLAND)
+#include "platform/WaylandParent.h"
+#endif
 
 namespace glyph::platform {
 namespace {
@@ -37,6 +40,9 @@ Result saveSelection(GVariant* options, const profile::Bytes& bytes) {
 }
 
 struct Portal final : DesktopExport {
+#if defined(GLYPH_FOREIGN) && defined(SDL_VIDEO_DRIVER_WAYLAND)
+  WaylandParent wayland;
+#endif
   std::string parent;
   GDBusConnection* bus = nullptr;
   GMainContext* context = g_main_context_new();
@@ -51,6 +57,10 @@ struct Portal final : DesktopExport {
     SDL_SysWMinfo info{};
     SDL_VERSION(&info.version);
     if (!SDL_GetWindowWMInfo(window, &info)) return;
+#if defined(GLYPH_FOREIGN) && defined(SDL_VIDEO_DRIVER_WAYLAND)
+    if (info.subsystem == SDL_SYSWM_WAYLAND)
+      parent = wayland.bind(info.info.wl.display, info.info.wl.surface);
+#endif
 #ifdef SDL_VIDEO_DRIVER_X11
     if (info.subsystem == SDL_SYSWM_X11) {
       char xid[32];
