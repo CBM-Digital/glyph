@@ -309,6 +309,7 @@ void testFrames(const std::string& driver) {
   } else if (sdl.softwareFrame)
     throw std::runtime_error("accelerated renderer allocated software target");
   testCapture(sdl);
+  testPrivateImages(sdl);
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(sdl.window);
   SDL_Quit();

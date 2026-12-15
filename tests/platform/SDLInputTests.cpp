@@ -454,6 +454,7 @@ static void testPixelLighting(const std::string& driver) {
   SDL_Quit();
 }
 
+#include "PrivateImages.h"
 #include "SoftwareFrame.h"
 int main(int argc, char** argv){try {
  if (argc == 3 && std::string(argv[1]) == "--frames") { testFrames(argv[2]); return 0; }
