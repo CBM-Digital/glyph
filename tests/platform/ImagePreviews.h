@@ -1,0 +1,108 @@
+// Included by SDLInputTests.cpp. Exercise the same scene on both SDL drivers.
+namespace {
+void testImagePreviews(platform::SDLState& sdl) {
+  namespace fs = std::filesystem;
+  auto dir = fs::temp_directory_path() / ("glyph-preview-" + std::to_string(std::random_device{}()));
+  if (!fs::create_directory(dir)) throw std::runtime_error("temporary preview profile");
+  auto root = fs::path(GLYPH_SOURCE_DIR) / "examples/image-previews";
+  runtime::RuntimeShell shell(root / "game.glyph");
+  auto& vm = shell.host().vm();
+  auto& names = vm.interner();
+  auto* renderer = sdl.renderer;
+  auto icon = names.intern(":pin");
+  sdl.textures[icon] = platform::loadTexture(renderer, root / "pin.ppm", icon);
+  profile::ImageStore store(dir / "save", "contact-sheet");
+  platform::bindImages(sdl, vm, store);
+  auto require = [](bool ok, const char* text) { if (!ok) throw std::runtime_error(text); };
+  auto expect = [&](const char* expr) { require(vm.evalSource(expr).boolean, expr); };
+  auto size = [&](int scale) {
+    SDL_SetWindowSize(sdl.window, 640 * scale, 360 * scale);
+    SDL_PumpEvents();
+    SDL_RenderSetLogicalSize(renderer, 640, 360);
+  };
+  size(1);
+  for (int i = 0; i < 150 && vm.capture->previews.size() < 5; ++i) {
+    shell.beginFrame();
+    shell.tick(game::GameHost::fixedDt);
+    platform::presentScene(sdl, vm, shell.renderView(), true, false, [] {});
+    shell.endFrame();
+  }
+  require(vm.capture->previews.size() == 5 && vm.capture->loaded && vm.capture->live, "preview slots");
+  vm.defineGlobal("album", shell.host().state());
+  vm.defineGlobal("card", vm.evalSource("(first (:cards album))"));
+  vm.defineGlobal("id", vm.evalSource("(first (:ids album))"));
+  auto cache = sdl.capture.uploaded;
+  require(cache.size() == 5, "expected five uploads");
+  std::vector<Uint32> base;
+  for (int scale : {1, 2, 4}) {
+    size(scale);
+    int w = 640 * scale, h = 360 * scale;
+    std::vector<Uint32> pixels(w * h);
+    platform::presentScene(sdl, vm, shell.renderView(), true, false, [&] {
+      require(!SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888,
+                                   pixels.data(), w * 4), "preview readback");
+    });
+    require(cache == sdl.capture.uploaded, "resize replaced preview textures");
+    if (scale == 1) {
+      base = pixels;
+      require((base[20*640+25] & 0xffffff) == 0x4e7f8f, "lost thin line");
+      require((base[16*640+15] & 0xffffff) == 0xfff3c9, "missing sprite");
+      require((base[121*640+216] & 0xffffff) == 0xa55111, "misplaced transformed preview");
+    }
+    for (int i = 0; i < w*h; ++i)
+      require(pixels[i] == base[i/w/scale*640 + i%w/scale], "preview scaling");
+  }
+  size(1);
+  // Move an existing texture through a camera without any store binding.
+  vm.capture->store = nullptr;
+  for (int i = 0; i < 12; ++i) {
+    auto commands = render::RenderCompiler(names).compile(vm.evalSource(
+        R"((group (clear "#88aacc") (camera :x 7 :y 0 (draw-image card :x 20))))"));
+    commands[1].x += i;
+    platform::presentScene(sdl, vm, commands, true, false, [] {});
+    require(cache == sdl.capture.uploaded, "motion replaced textures");
+  }
+  platform::bindImages(sdl, vm, store);
+  auto original = vm.capture->pixels.rgba;
+  auto encode = [&] {
+    auto token = vm.evalSource("(png-prepare (:full album) 3)").number;
+    auto& png = vm.capture->png;
+    while (png.status(token) == media::Result::Preparing) png.step();
+    require(png.status(token) == media::Result::Ready, "full export");
+    auto bytes = png.bytes;
+    png.release(token);
+    return bytes;
+  };
+  auto png = encode();
+  platform::setLifecyclePaused(sdl, shell, true);
+  platform::setLifecyclePaused(sdl, shell, false);
+  expect("(image-valid? card)");
+  expect("(= (:error (image-result (image-preview id 0 90))) :invalid-size)");
+  expect("(= (:error (image-result (image-preview id 160.5 90))) :invalid-size)");
+  expect("(= (:error (image-result (image-preview id 321 180))) :invalid-size)");
+  expect("(= (:error (image-result (image-preview nil 160 90))) :invalid-image)");
+  expect("(= (:error (image-result (image-preview \"0123456789abcdef0123456789abcdef\" 160 90))) :missing)");
+  for (int i = 0; i < 3; ++i)
+    expect("(image-valid? (:value (image-result (image-preview (:full album) 160 90))))");
+  expect("(= (:error (image-result (image-preview id 160 90))) :preview-limit)");
+  expect("(image-release! card)");
+  expect("(not (image-release! card))");
+  expect("(not (image-valid? card))");
+  expect("(image-valid? (:value (image-result (image-preview id 160 90))))");
+  require(vm.capture->pixels.rgba == original && encode() == png, "preview changed full export");
+  expect("(image-release! (:photo album))");
+  expect("(image-valid? (last (:cards album)))");
+  expect("(= (:error (image-result (image-preview (:photo album) 160 90))) :invalid-image)");
+  platform::presentScene(sdl, vm, shell.renderView(), true, false, [] {});
+  require(sdl.capture.uploaded.size() == 4, "released preview still cached");
+  expect("(= (capture-error) :invalid-image)");
+  SDL_Event reset{};
+  reset.type = SDL_RENDER_TARGETS_RESET;
+  bool running = true;
+  platform::consumeEvent(sdl, shell, reset, running);
+  expect("(not (image-valid? (last (:cards album))))");
+  expect("(= (capture-error) :context-lost)");
+  require(sdl.capture.uploaded.empty(), "reset retained preview texture");
+  fs::remove_all(dir);
+}
+}
