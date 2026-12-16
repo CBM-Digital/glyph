@@ -157,6 +157,8 @@ Glyph loads each normalized path once, in order at its first include. Nested inc
 
 ## Live Reload
 
+Each simulation tick consumes at most one queued pointer edge. On a release, `(pointer-pos)` gives the release location and `(swipe? :left)`, `:right`, `:up` or `:down` reports the direction for that contact only. A swipe requires more than 32 logical units of travel on either axis. The larger displacement determines direction, with ties going to the vertical axis.
+
 Set `:touch-bounds :cancel` to reject touches starting in the margins and cancel contacts leaving the scene. The normalized endpoints 0 and 1 count as margins because SDL can clamp letterbox touches there. A cancelled pointer stops being held without emitting a release or swipe.
 
 Games that draw their own interface can declare `:diagnostics :console` to keep reload, navigation and profile diagnostics off the canvas. Check stderr for failures. Pause ownership is configured separately with `:pause :game`.

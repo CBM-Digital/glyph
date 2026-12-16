@@ -304,6 +304,98 @@ static void testLetterboxedFinger(platform::SDLState& sdl, runtime::RuntimeShell
   SDL_RenderSetLogicalSize(sdl.renderer, 480, 360);
 }
 
+static void testQueuedSwipes(platform::SDLState& sdl, runtime::RuntimeShell& shell, bool touch) {
+  shell.host().loadSource(R"(
+    (game trace :title "Trace" :size [640 360] :touch-bounds :cancel
+      :initial 0 :update update :view view)
+    (defn update [dt count] (if (swipe? :left) (+ count 1) count))
+    (defn view [count] empty))");
+  platform::clearControls(sdl, shell);
+  sdl.userPaused = false;
+  shell.resume();
+  SDL_RenderSetLogicalSize(sdl.renderer, 640, 360);
+  bool running = true;
+  auto edge = [&](bool down, int x, int y = 180) {
+    SDL_Event e{};
+    if (touch) {
+      e.type = down ? SDL_FINGERDOWN : SDL_FINGERUP;
+      e.tfinger.fingerId = 5;
+      e.tfinger.x = x / 640.0f;
+      e.tfinger.y = y / 360.0f;
+    } else {
+      e.common.timestamp = 500; // Past the focus activation guard.
+      e.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+      e.button.x = x;
+      e.button.y = y;
+    }
+    platform::consumeEvent(sdl, shell, e, running);
+  };
+  using D = input::SwipeDirection;
+  auto& input = shell.input();
+  auto expect = [&](bool down, int x, D direction = D::None, int y = 180, int ticks = 1) {
+    shell.tick(ticks * game::GameHost::fixedDt);
+    auto pos = input.pointerPosition();
+    if (input.pointerPressed() != down || input.pointerHeld() != down ||
+        input.pointerReleased() == down || !input.swipe(direction) ||
+        std::abs(pos.x - x) > .001f || std::abs(pos.y - y) > .001f)
+      throw std::runtime_error(touch ? "wrong touch edge or swipe" : "wrong mouse edge or swipe");
+  };
+  shell.beginFrame();
+  for (int x : {300, 170, 300, 430, 170}) {
+    edge(true, 300);
+    edge(false, x);
+  }
+  shell.tick(0);
+  shell.endFrame();
+  shell.beginFrame();
+  expect(true, 300);
+  expect(false, 300);
+  expect(true, 300);
+  expect(false, 170, D::Left);
+  expect(true, 300);
+  expect(false, 300);
+  expect(false, 430, D::Right, 180, 2);
+  expect(false, 170, D::Left, 180, 2);
+  shell.tick(2 * game::GameHost::fixedDt);
+  if (input.pointerReleased() || !input.swipe(D::None) || shell.host().state().number != 2)
+    throw std::runtime_error("swipe count across catch-up ticks");
+  shell.endFrame();
+
+  // Replay an older press while the next physical contact is still held.
+  edge(true, 100);
+  edge(false, 100);
+  edge(true, 300);
+  expect(true, 100);
+  edge(false, 170);
+  expect(false, 100);
+  expect(true, 300);
+  expect(false, 170, D::Left);
+
+  // Strict threshold and vertical tie-break remain unchanged.
+  edge(true, 300);
+  edge(false, 332);
+  edge(true, 300);
+  edge(false, 255, 135);
+  expect(true, 300);
+  expect(false, 332);
+  expect(true, 300);
+  expect(false, 255, D::Up, 135);
+
+  edge(true, 300);
+  edge(false, 170);
+  SDL_Event focus{};
+  focus.type = SDL_WINDOWEVENT;
+  for (auto event : {SDL_WINDOWEVENT_FOCUS_LOST, SDL_WINDOWEVENT_FOCUS_GAINED}) {
+    focus.window.event = event;
+    platform::consumeEvent(sdl, shell, focus, running, true);
+  }
+  edge(true, 300);
+  edge(false, 300);
+  expect(true, 300);
+  expect(false, 300);
+  SDL_RenderSetLogicalSize(sdl.renderer, 480, 360);
+}
+
 static void testTouchCancellation(platform::SDLState& sdl, runtime::RuntimeShell& shell) {
   shell.host().loadSource(R"(
     (game touch :title "Touch" :size [480 360] :touch-bounds :cancel
@@ -529,6 +621,8 @@ int main(int argc, char** argv){try {
  SDL_RenderSetLogicalSize(sdl.renderer,480,360);
  testSceneLighting(sdl);
  testLetterboxedFinger(sdl,shell);
+ testQueuedSwipes(sdl,shell,false);
+ testQueuedSwipes(sdl,shell,true);
  testTouchCancellation(sdl,shell);
  testFractionalLetterbox(1344,1032);
  testFractionalLetterbox(1424,998);
