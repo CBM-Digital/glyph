@@ -1,0 +1,86 @@
+(game contact-sheet
+  :title "Colour Studies"
+  :size [640 360]
+  :window-scale 1
+  :assets {:pin "pin.ppm"}
+  :pause :game
+  :initial {:phase :start :ids [] :cards [] :ticks 0}
+  :update update
+  :view view)
+
+(defn wait-for [s phase token]
+  (assoc s :phase phase :request token))
+
+(defn next-card [s]
+  (let [i (count (:cards s))]
+    (if (= i 4)
+      (wait-for s :card (image-preview (:photo s) 208 117))
+      (wait-for s :card (image-preview (nth (:ids s) i)
+        (nth [160 192 208 160] i) (nth [90 108 117 90] i))))))
+
+(defn poll [s]
+  (let [r (image-result (:request s)) phase (:phase s) v (:value r)]
+    (cond
+      (= (:status r) :pending) s
+      (= (:status r) :error) (assoc s :phase :error :error (:error r))
+      (= phase :open)
+        (if (= (count v) 4) (assoc s :ids v :phase :paint)
+          (wait-for s :clean (image-collect!)))
+      (= phase :clean) (assoc s :phase :paint)
+      (= phase :save)
+        (let [ids (conj (:ids s) v) next (assoc s :ids ids :ticks 0)]
+          (do (image-release! (:photo s))
+              (if (= (count ids) 4)
+                (wait-for next :commit (image-manifest-set! ids))
+                (assoc next :phase :paint))))
+      (= phase :commit) (assoc s :phase :paint)
+      (= phase :load) (next-card (assoc s :full v))
+      (= phase :card)
+        (let [cards (conj (:cards s) v) next (assoc s :cards cards)]
+          (if (= (count cards) 5) (assoc next :phase :show) (next-card next)))
+      else s)))
+
+(defn update [dt s]
+  (case (:phase s)
+    :start (wait-for s :open (image-manifest))
+    :paint (if (< (:ticks s) 12) (assoc s :ticks (+ 1 (:ticks s)))
+      (let [h (capture-frame) next (assoc s :photo h)]
+        (cond
+          (not h) s
+          (= (count (:ids s)) 4) (wait-for next :load (image-load (first (:ids s))))
+          else (wait-for next :save (image-save! h)))))
+    :show (cond
+            (not (image-valid? (:full s))) (assoc s :phase :error :error :invalid-image)
+            (pointer-pressed?) (assoc s :phase :original)
+            else s)
+    :original (if (pointer-pressed?) (assoc s :phase :show) s)
+    :error s
+    else (poll s)))
+
+(defn pattern [i]
+  (group
+    (clear (nth ["#135469" "#a44036" "#40509e" "#097255" "#a55111"] i))
+    (rect :x (+ 40 (* i 70)) :y 55 :w 200 :h 250 :color "#ffca62")
+    (rect :x 23 :y 0 :w 1 :h 360 :color "#ffffff")
+    (rect :x 0 :y 123 :w 640 :h 1 :color "#ffffff")
+    (capture-boundary)))
+
+(defn view [s]
+  (let [v (:cards s)]
+    (case (:phase s)
+      :paint (pattern (count (:ids s)))
+      :show (group
+        (clear "#132136")
+        (capture-boundary)
+        (sprite :image :pin :x 15 :y 16 :scale 3)
+        (camera :x 10 :y 4 :zoom 1
+          (draw-image (nth v 0) :x 30 :y 24)
+          (draw-image (nth v 1) :x 438 :y 24))
+        (draw-image (nth v 2) :x 20 :y 223)
+        (draw-image (nth v 3) :x 460 :y 250)
+        (sprite :image :pin :x 211 :y 116 :scale 4)
+        (transform :x 216 :y 121 (draw-image (nth v 4)))
+        (rect :x 314 :y 115 :w 12 :h 8 :color "#fff3c9"))
+      :original (draw-image (:full s))
+      :error (clear "#ee0044")
+      else (clear "#132136"))))
