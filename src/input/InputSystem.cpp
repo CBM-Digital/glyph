@@ -31,13 +31,10 @@ void InputSystem::beginTick() {
     pointer_.pressed = event.down;
     pointer_.released = !event.down;
     pointer_.position = event.position;
+    swipe_ = event.swipe;
     if (event.down) pointer_.startPosition = event.position;
   } else {
     pointer_.position = physicalPointerPosition_;
-  }
-  if (!pendingSwipes_.empty() && pointer_.released) {
-    swipe_ = pendingSwipes_.front();
-    pendingSwipes_.pop_front();
   }
 }
 
@@ -75,9 +72,10 @@ void InputSystem::setPointerDown(bool down, Vec2 position) {
   pointer_.down = down;
   pointer_.pressed = down;
   pointer_.released = !down;
-  if (down) {
-    pointer_.startPosition = position;
-  }
+  // An older queued press may have ticked since this contact began.
+  if (down) physicalPointerStart_ = position;
+  pointer_.startPosition = physicalPointerStart_;
+  swipe_ = SwipeDirection::None;
 }
 
 void InputSystem::cancelPointer() {
@@ -99,8 +97,10 @@ void InputSystem::cancelAction(StringId action) {
 void InputSystem::setPointerPosition(Vec2 position) { physicalPointerPosition_ = position; pointer_.position = position; }
 
 void InputSystem::setSwipe(SwipeDirection direction) {
+  // SDL recognises a swipe immediately after queuing its release.
+  if (!pointer_.released || pendingPointer_.empty() || pendingPointer_.back().down) return;
+  pendingPointer_.back().swipe = direction;
   swipe_ = direction;
-  if (direction != SwipeDirection::None) pendingSwipes_.push_back(direction);
 }
 
 bool InputSystem::pressed(StringId action) const { return button(action).pressed; }

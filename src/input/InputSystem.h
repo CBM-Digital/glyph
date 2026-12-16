@@ -75,11 +75,15 @@ private:
   std::unordered_map<StringId, ButtonState> buttons_;
   std::unordered_map<StringId, bool> physicalButtons_;
   std::unordered_map<StringId, std::deque<bool>> pendingButtons_;
-  struct PointerTransition { bool down; Vec2 position; };
+  struct PointerTransition {
+    bool down;
+    Vec2 position;
+    SwipeDirection swipe = SwipeDirection::None;
+  };
   std::deque<PointerTransition> pendingPointer_;
   bool physicalPointerDown_ = false;
   Vec2 physicalPointerPosition_{};
-  std::deque<SwipeDirection> pendingSwipes_;
+  Vec2 physicalPointerStart_{};
   std::unordered_map<StringId, float> axes_;
   PointerState pointer_;
   SwipeDirection swipe_ = SwipeDirection::None;
