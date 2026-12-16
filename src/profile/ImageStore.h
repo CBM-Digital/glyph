@@ -19,6 +19,8 @@ struct ImageRequest {
   std::string op;
   std::vector<std::string> ids;
   Bytes encoded;
+  int width = 0, height = 0;
+  Pixels preview;
   std::string error;
 };
 
@@ -32,7 +34,7 @@ public:
   ImageStore(const ImageStore&) = delete;
   ImageStore& operator=(const ImageStore&) = delete;
   script::Value request(std::string op, const std::vector<script::Value>& args, Read read);
-  script::Value result(const script::Value& token, StringInterner& names, Load load);
+  script::Value result(const script::Value& token, StringInterner& names, Load load, Load preview = {});
 private:
   void advance();
   void apply();

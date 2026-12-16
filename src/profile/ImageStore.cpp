@@ -1,6 +1,7 @@
 #include "profile/ImageStore.h"
 #include <algorithm>
 #include <cstring>
+#include <cmath>
 #include <fstream>
 #include <random>
 #include <stdexcept>
@@ -25,6 +26,35 @@ constexpr size_t maxObjects = 4096;
 constexpr size_t maxPixels = 4096 * 4096;
 struct Failure { const char* code; };
 void check(bool valid, const char* code = ":corrupt") { if (!valid) throw Failure{code}; }
+
+// Integrate each footprint in units of 1/w by 1/h source pixels. The
+// denominator is constant even for non-divisible ratios and thin lines.
+Pixels reduce(const Pixels& src, int w, int h) {
+  check(src.width > 0 && src.height > 0 && src.width <= 16384 && src.height <= 16384 &&
+        size_t(src.width) * src.height <= maxPixels &&
+        src.rgba.size() == size_t(src.width) * src.height * 4, ":invalid-image");
+  check(w <= src.width && h <= src.height, ":invalid-size");
+  Pixels out{w, h, Bytes(size_t(w) * h * 4, 255)};
+  const uint64_t area = uint64_t(src.width) * src.height;
+  for (int y = 0; y < h; ++y) {
+    const int top = y * src.height, bottom = top + src.height;
+    for (int x = 0; x < w; ++x) {
+      const int left = x * src.width, right = left + src.width;
+      uint64_t sums[3]{};
+      for (int j = top / h; j * h < bottom; ++j) {
+        const int dy = std::min(bottom, (j+1)*h) - std::max(top, j*h);
+        for (int i = left / w; i * w < right; ++i) {
+          const int dx = std::min(right, (i+1)*w) - std::max(left, i*w);
+          for (int c = 0; c < 3; ++c)
+            sums[c] += src.rgba[4 * (j * src.width + i) + c] * dx * dy;
+        }
+      }
+      for (int c = 0; c < 3; ++c)
+        out.rgba[4 * (y*w+x) + c] = uint8_t((sums[c] + area/2) / area);
+    }
+  }
+  return out;
+}
 
 std::string hex(std::string_view bytes) {
   constexpr char digits[] = "0123456789abcdef";
@@ -354,7 +384,22 @@ Value ImageStore::request(std::string op, const std::vector<Value>& args, Read r
         request_.ids.push_back(id.text);
       }
     }
-    if (op == "load" || op == "delete") {
+    if (op == "preview") {
+      auto dimension = [](const Value& v, int bound) {
+        check(v.kind == ValueKind::Number && v.number >= 1 && v.number <= bound &&
+              v.number == std::floor(v.number), ":invalid-size");
+        return int(v.number);
+      };
+      request_.width = dimension(args[1], 320);
+      request_.height = dimension(args[2], 180);
+      if (args[0].kind != ValueKind::String) {
+        check(args[0].image && read, ":invalid-image");
+        request_.preview = reduce(read(args[0].image), request_.width, request_.height);
+        phase_ = Phase::Done;
+        return Value::numberValue(token_);
+      }
+    }
+    if (op == "load" || op == "delete" || op == "preview") {
       check(args[0].kind == ValueKind::String && args[0].text.size() == 32, ":missing");
       request_.ids.push_back(args[0].text);
     }
@@ -366,7 +411,7 @@ Value ImageStore::request(std::string op, const std::vector<Value>& args, Read r
   return Value::numberValue(token_);
 }
 
-Value ImageStore::result(const Value& token, StringInterner& names, Load load) {
+Value ImageStore::result(const Value& token, StringInterner& names, Load load, Load preview) {
   auto key = [&](const char* k) { return names.intern(k); };
   auto kw = [&](const char* k) { return Value::keywordValue(key(k)); };
   auto error = [&](const char* e) {
@@ -378,12 +423,16 @@ Value ImageStore::result(const Value& token, StringInterner& names, Load load) {
   try {
     auto& r = request_;
     if (!r.error.empty()) throw Failure{r.error.c_str()};
-    advance();
+    if (phase_ != Phase::Done) advance();
     if (phase_ != Phase::Done) return Value::mapValue({{key(":status"), kw(":pending")}});
     Value value = Value::booleanValue(true);
     if (r.op == "save") {
       staged_.insert(r.ids.front());
       value = Value::stringValue(r.ids.front());
+    } else if (r.op == "preview") {
+      if (!r.ids.empty()) r.preview = reduce(decode(objects_.at(r.ids.front())), r.width, r.height);
+      value = preview(std::move(r.preview));
+      check(bool(value.image), ":preview-limit");
     } else if (r.op == "load") {
       value = load(decode(objects_.at(r.ids.front())));
       check(bool(value.image), ":busy");

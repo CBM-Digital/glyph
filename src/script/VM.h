@@ -46,6 +46,7 @@ struct CaptureState {
   std::shared_ptr<ImageHandle> live;
   std::shared_ptr<ImageHandle> loaded;
   profile::Pixels pixels;
+  std::map<std::shared_ptr<ImageHandle>, profile::Pixels> previews;
   profile::ImageStore* store = nullptr;
   profile::ImageStore::Read read;
   const char* unavailable = ":no-frame";

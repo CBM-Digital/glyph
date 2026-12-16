@@ -1106,10 +1106,12 @@ void registerCoreNatives(VM& vm) {
   }, 0, 0);
   define(vm, "image-valid?", [](VM& vm, const std::vector<Value>& args) {
     return Value::booleanValue(args[0].image && (args[0].image == vm.capture->live ||
-                                                  args[0].image == vm.capture->loaded));
+                                                  args[0].image == vm.capture->loaded ||
+                                                  vm.capture->previews.contains(args[0].image)));
   }, 1, 1);
   define(vm, "image-release!", [](VM& vm, const std::vector<Value>& args) {
     auto& state = *vm.capture;
+    if (state.previews.erase(args[0].image)) return Value::booleanValue(true);
     if (args[0].image && args[0].image == state.loaded) {
       state.loaded.reset();
       state.pixels = {};
@@ -1167,6 +1169,7 @@ void registerCoreNatives(VM& vm) {
     }, arity, arity);
   };
   operation("image-save!", "save", 1);
+  operation("image-preview", "preview", 3);
   operation("image-load", "load", 1);
   operation("image-delete!", "delete", 1);
   operation("image-list", "list", 0);
@@ -1185,6 +1188,13 @@ void registerCoreNatives(VM& vm) {
       Value result;
       result.kind = ValueKind::Image;
       result.image = state.loaded = std::make_shared<ImageHandle>();
+      return result;
+    }, [&](profile::Pixels pixels) {
+      if (state.previews.size() >= 8) return Value::nil();
+      Value result;
+      result.kind = ValueKind::Image;
+      result.image = std::make_shared<ImageHandle>();
+      state.previews.emplace(result.image, std::move(pixels));
       return result;
     });
   }, 1, 1);
