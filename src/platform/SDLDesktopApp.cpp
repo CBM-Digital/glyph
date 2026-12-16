@@ -232,8 +232,7 @@ struct LightingCache {
 struct CaptureTargets {
   std::shared_ptr<script::CaptureState> owner;
   SDL_Texture* slots[2]{};
-  SDL_Texture* loaded = nullptr;
-  std::weak_ptr<script::ImageHandle> uploaded;
+  std::map<std::shared_ptr<script::ImageHandle>, SDL_Texture*> uploaded;
   Color margins[2]{};
 
   void reset() {
@@ -241,7 +240,7 @@ struct CaptureTargets {
       *owner = {};
       owner->unavailable = owner->error = ":context-lost";
     }
-    if (loaded) SDL_DestroyTexture(loaded);
+    for (auto& entry : uploaded) SDL_DestroyTexture(entry.second);
     for (auto* slot : slots) if (slot) SDL_DestroyTexture(slot);
     *this = {};
   }
@@ -1311,6 +1310,30 @@ struct SceneViewport {
   }
 };
 
+static SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::ImageHandle>& handle) {
+  auto& targets = sdl.capture;
+  auto& state = *targets.owner;
+  if (handle && handle == state.live) return targets.slots[state.pinned];
+  auto preview = state.previews.find(handle);
+  if (!handle || (handle != state.loaded && preview == state.previews.end())) {
+    state.error = ":invalid-image";
+    return nullptr;
+  }
+  if (auto found = targets.uploaded.find(handle); found != targets.uploaded.end()) return found->second;
+  const auto& pixels = handle == state.loaded ? state.pixels : preview->second;
+  auto* texture = SDL_CreateTexture(sdl.renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
+                                    pixels.width, pixels.height);
+  if (texture && (SDL_UpdateTexture(texture, nullptr, pixels.rgba.data(), pixels.width * 4) ||
+                  SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE) ||
+                  SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest))) {
+    SDL_DestroyTexture(texture);
+    texture = nullptr;
+  }
+  if (texture) targets.uploaded.emplace(handle, texture);
+  else state.error = ":unavailable";
+  return texture;
+}
+
 void renderCommands(SDLState& sdl, const StringInterner& interner,
                     std::span<const render::DrawCommand> commands, const SceneViewport& viewport) {
   auto* destination = SDL_GetRenderTarget(sdl.renderer);
@@ -1366,7 +1389,7 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
     }
     if (source.type == Type::Clear) drawn = false;
     else if (source.type == Type::Rect || source.type == Type::Circle || source.type == Type::Line ||
-             source.type == Type::Sprite || source.type == Type::Text) drawn = true;
+             source.type == Type::DrawImage || source.type == Type::Sprite || source.type == Type::Text) drawn = true;
     std::optional<render::DrawCommand> tinted;
     if (lighting && !useMap) {
       tinted = source;
@@ -1375,8 +1398,28 @@ void renderCommands(SDLState& sdl, const StringInterner& interner,
     const auto& command = tinted ? *tinted : source;
     Transform current = stack.back();
     switch (command.type) {
+    case Type::DrawImage: {
+      if (!sdl.capture.owner) break;
+      auto* texture = imageTexture(sdl, command.handle);
+      if (!texture) break;
+      int w, h;
+      auto& state = *sdl.capture.owner;
+      if (SDL_QueryTexture(texture, nullptr, nullptr, &w, &h)) {
+        state.error = ":unavailable";
+        break;
+      }
+      const auto p = apply(current, float(command.x), float(command.y));
+      const float scale = float(command.scale) * std::hypot(current.a, current.b);
+      SDL_FRect dst{p.x, p.y, w * scale, h * scale};
+      SDL_FPoint origin{};
+      int status = current.b == 0 && current.a >= 0
+          ? SDL_RenderCopyF(sdl.renderer, texture, nullptr, &dst)
+          : SDL_RenderCopyExF(sdl.renderer, texture, nullptr, &dst,
+                              std::atan2(current.b, current.a) * 180 / pi, &origin, SDL_FLIP_NONE);
+      if (status) state.error = ":unavailable";
+      break;
+    }
     case Type::CaptureBoundary:
-    case Type::DrawImage:
     case Type::BeginLighting:
     case Type::EndLighting:
     case Type::Glow:
@@ -2309,23 +2352,6 @@ void SDLSession::Impl::drawScene() {
   }
 }
 
-static SDL_Texture* loadedTexture(SDLState& sdl, const script::CaptureState& state) {
-  auto& targets = sdl.capture;
-  if (targets.loaded && targets.uploaded.lock() == state.loaded) return targets.loaded;
-  if (targets.loaded) SDL_DestroyTexture(targets.loaded);
-  const auto& pixels = state.pixels;
-  auto* texture = SDL_CreateTexture(sdl.renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
-                                    pixels.width, pixels.height);
-  if (texture && (SDL_UpdateTexture(texture, nullptr, pixels.rgba.data(), pixels.width * 4) ||
-                  SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE) ||
-                  SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest))) {
-    SDL_DestroyTexture(texture);
-    texture = nullptr;
-  }
-  targets.uploaded = state.loaded;
-  return targets.loaded = texture;
-}
-
 // Render the opted-in world once. Only publish its slot after presenting the
 // complete frame. A pinned slot is never reused, even during live resize.
 template<class Overlay>
@@ -2338,7 +2364,13 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
   auto* renderer = sdl.renderer;
   auto boundary = std::find_if(commands.begin(), commands.end(),
                                [](const auto& c) { return c.type == Type::CaptureBoundary; });
-  const bool playback = !commands.empty() && commands.front().type == Type::DrawImage;
+  targets.owner = vm.capture;
+  std::erase_if(targets.uploaded, [&](const auto& entry) {
+    if (entry.first == state.loaded || state.previews.contains(entry.first)) return false;
+    SDL_DestroyTexture(entry.second);
+    return true;
+  });
+  const bool playback = boundary == commands.end() && !commands.empty() && commands.front().type == Type::DrawImage;
   int next = -1;
   state.supported = SDL_RenderTargetSupported(renderer);
   state.unavailable = ":no-frame";
@@ -2351,7 +2383,6 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
     int w, h, width, height;
     SDL_RenderGetLogicalSize(renderer, &w, &h);
     if (SDL_GetRendererOutputSize(renderer, &width, &height) || width <= 0 || height <= 0) return;
-    targets.owner = vm.capture;
     const auto fit = fittedViewport(width, height, w, h, SDL_RenderGetIntegerScale(renderer));
     auto ui = commands.end();
     if (playback) {
@@ -2361,16 +2392,9 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
       if (SDL_RenderSetLogicalSize(renderer, 0, 0)) throw std::runtime_error(SDL_GetError());
       ui = commands.begin();
       for (; ui != commands.end() && ui->type == Type::DrawImage; ++ui) {
-        SDL_Texture* texture = nullptr;
-        if (state.live && ui->handle == state.live) {
-          texture = targets.slots[state.pinned];
-          sdl.clearColor = targets.margins[state.pinned];
-        } else if (state.loaded && ui->handle == state.loaded) {
-          texture = loadedTexture(sdl, state);
-        } else {
-          state.error = ":invalid-image";
-          continue;
-        }
+        auto* texture = imageTexture(sdl, ui->handle);
+        if (!texture) continue;
+        if (ui->handle == state.live) sdl.clearColor = targets.margins[state.pinned];
         int tw, th;
         if (!texture || SDL_QueryTexture(texture, nullptr, nullptr, &tw, &th)) {
           state.error = ":unavailable";

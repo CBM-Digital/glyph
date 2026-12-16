@@ -22,7 +22,7 @@ std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) cons
   std::vector<DrawCommand> commands;
   compileNode(root, commands);
   using Type = DrawCommandType;
-  bool boundary = false, cleared = false, controls = false;
+  bool boundary = false, cleared = false;
   int depth = 0;
   for (const auto& cmd : commands) {
     if (cmd.type == Type::BeginLighting || cmd.type == Type::PushCamera || cmd.type == Type::PushTransform) ++depth;
@@ -32,10 +32,6 @@ std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) cons
       if (boundary || depth || !cleared) fail("capture-boundary requires a cleared world and closed groups, once per view");
       boundary = true;
     }
-    if (cmd.type == Type::DrawImage && controls) fail("draw images before controls");
-    if (cmd.type != Type::DrawImage) controls = true;
-    if (cmd.type == Type::CaptureBoundary && commands.front().type == Type::DrawImage)
-      fail("cannot capture image playback");
   }
   return commands;
 }

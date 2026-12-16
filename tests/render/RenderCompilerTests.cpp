@@ -28,8 +28,7 @@ void testCaptureBoundary() {
   for (auto source : {R"((capture-boundary))",
                       R"((group (clear "#fff") (capture-boundary) (capture-boundary)))",
                       R"((camera :x 0 :y 0 (clear "#fff") (capture-boundary)))",
-                      R"((lighting (clear "#fff") (capture-boundary)))",
-                      R"((group (clear "#fff") (draw-image nil)))"}) {
+                      R"((lighting (clear "#fff") (capture-boundary)))"}) {
     try {
       compiler.compile(vm.evalSource(source));
       require(false, source);
