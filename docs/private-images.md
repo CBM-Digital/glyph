@@ -62,3 +62,9 @@ tools/build-web.sh
 python3 tests/web/private_images.py build/web/player
 python3 tests/web/capture.py build/web/player
 ```
+
+## Image previews
+
+Discover `imagePreviews: true`. Call `(image-preview source width height)` in update, then poll `(image-result token)` exactly as for `image-load`. Supply a durable ID, current capture or full loaded handle. Success returns an independent immutable drawable handle. Use `(image-valid? h)` and `(image-release! h)`. Up to eight previews coexist with one full load and one capture. Positive integer dimensions up to 320×180 and no larger than the source on either axis are supported. Errors include `:invalid-size`, `:preview-limit`, `:invalid-image` and the usual store errors. Request sequentially and retain handles during motion.
+
+Draw with `(draw-image h :x 20 :y 30 :scale 1)` in ordinary layer order, including inside cameras and transforms or after a capture boundary. Reduction averages opaque RGB by exact source pixel overlap, rounding ties up, once at request time. Present at scale 1 with integer coordinates for stable logical pixels. Releasing or deleting the source leaves existing previews intact. Renderer reset invalidates handles.
