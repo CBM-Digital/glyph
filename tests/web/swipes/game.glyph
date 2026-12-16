@@ -1,0 +1,11 @@
+(game swipes :title "Swipe trace" :size [640 360] :touch-bounds :cancel :pause :game
+  :initial 0 :update update :view view)
+
+(defn update [dt tick]
+  (do
+    (profile/set :trace [tick (pointer-pressed?) (pointer-held?) (pointer-released?)
+                         (pointer-x) (pointer-y)
+                         (swipe? :left) (swipe? :right) (swipe? :up) (swipe? :down)])
+    (+ tick 1)))
+
+(defn view [tick] (clear "#101018"))
