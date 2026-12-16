@@ -96,13 +96,40 @@ void testImagePreviews(platform::SDLState& sdl) {
   platform::presentScene(sdl, vm, shell.renderView(), true, false, [] {});
   require(sdl.capture.uploaded.size() == 4, "released preview still cached");
   expect("(= (capture-error) :invalid-image)");
-  SDL_Event reset{};
-  reset.type = SDL_RENDER_TARGETS_RESET;
-  bool running = true;
-  platform::consumeEvent(sdl, shell, reset, running);
-  expect("(not (image-valid? (last (:cards album))))");
-  expect("(= (capture-error) :context-lost)");
-  require(sdl.capture.uploaded.empty(), "reset retained preview texture");
+  // Mirror SDLSession::Impl::frame after each renderer loss. Rebuild from
+  // durable IDs and a fresh presentation, never from a stale renderer handle.
+  auto present = [&](const char* expr) {
+    auto commands = render::RenderCompiler(names).compile(vm.evalSource(expr));
+    platform::presentScene(sdl, vm, commands, true, false, [] {});
+  };
+  vm.defineGlobal("oldCard", vm.evalSource("(last (:cards album))"));
+  vm.defineGlobal("oldFull", vm.evalSource("(:full album)"));
+  vm.defineGlobal("oldLive", vm.evalSource("(capture-frame)"));
+  for (auto type : {SDL_RENDER_TARGETS_RESET, SDL_RENDER_DEVICE_RESET}) {
+    expect("(and (image-valid? oldCard) (image-valid? oldFull) (image-valid? oldLive))");
+    SDL_Event reset{};
+    reset.type = type;
+    bool running = true;
+    platform::consumeEvent(sdl, shell, reset, running);
+    expect("(= (capture-error) :context-lost)");
+    require(sdl.capture.uploaded.empty(), "reset retained preview texture");
+    platform::bindImages(sdl, vm, store);
+    present(R"((group (clear "#88aacc") (capture-boundary)))");
+    expect("(= (:value (image-result (image-manifest))) (:ids album))");
+    vm.defineGlobal("fresh", vm.evalSource("(:value (image-result (image-preview id 160 90)))"));
+    vm.defineGlobal("full", vm.evalSource("(:value (image-result (image-load id)))"));
+    vm.defineGlobal("live", vm.evalSource("(capture-frame)"));
+    vm.defineGlobal("small", vm.evalSource("(:value (image-result (image-preview live 192 108)))"));
+    expect("(and (image-valid? fresh) (image-valid? full) (image-valid? live) (image-valid? small))");
+    expect("(not (or (image-valid? oldCard) (image-valid? oldFull) (image-valid? oldLive)))");
+    expect("(= (:error (image-result (image-preview oldLive 160 90))) :invalid-image)");
+    present(R"((group (clear "#000") (draw-image fresh) (draw-image small :x 200)))");
+    require(sdl.capture.uploaded.size() == 2, "fresh previews were not uploaded");
+    vm.defineGlobal("oldCard", vm.evalSource("fresh"));
+    vm.defineGlobal("oldFull", vm.evalSource("full"));
+    vm.defineGlobal("oldLive", vm.evalSource("live"));
+  }
+  sdl.capture.reset();
   fs::remove_all(dir);
 }
 }
