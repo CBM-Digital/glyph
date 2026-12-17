@@ -84,7 +84,8 @@ ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std:
          vm_.interner().resolve(current.id) != loaded.vm.interner().resolve(loaded.definition.id))) {
       fail("restart required to change game id or :profile-schema");
     }
-    script::Value preservedState = remapStateForReload(instance_.state, vm_.interner(), loaded.vm.interner());
+    script::Value preservedState = script::remapValue(
+        instance_.state, vm_.interner(), loaded.vm.interner(), script::Transfer::Reload);
 
     const auto randomState = vm_.randomState();
     vm_ = std::move(loaded.vm);
@@ -122,6 +123,7 @@ GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::str
   loaded.vm.setInputSystem(&input_);
   loaded.vm.setAudioSystem(&audio_);
   loaded.vm.setNavigationSystem(&navigation_);
+  if (configure_) configure_(loaded.vm);
   if (read || file.starts_with("<")) {
     loaded.vm.evalSource(source, std::move(file), read);
   } else {
@@ -176,13 +178,15 @@ void GameHost::tick(double deltaSeconds) {
   }
 }
 
-std::vector<render::DrawCommand> GameHost::renderView() {
+std::vector<render::DrawCommand> GameHost::renderView(script::Value* viewTree) {
   if (!instance_.active) {
     return {};
   }
   const script::Value tree = vm_.call(instance_.definition.viewFn, {instance_.state});
   render::RenderCompiler compiler(vm_.interner(), &assets_);
-  return compiler.compile(tree);
+  auto commands = compiler.compile(tree);
+  if (viewTree) *viewTree = tree;
+  return commands;
 }
 
 const GameDefinition& GameHost::definition() const { return instance_.definition; }
@@ -319,43 +323,6 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
   definition.assetManifest = assets == metadata.map->end() ? script::Value::nil() : assets->second;
 
   return definition;
-}
-
-script::Value GameHost::remapStateForReload(const script::Value& value, const StringInterner& oldInterner,
-                                            StringInterner& newInterner) const {
-  switch (value.kind) {
-  case script::ValueKind::Nil:
-    return script::Value::nil();
-  case script::ValueKind::Bool:
-    return script::Value::booleanValue(value.boolean);
-  case script::ValueKind::Number:
-    return script::Value::numberValue(value.number);
-  case script::ValueKind::String:
-    return script::Value::stringValue(value.text);
-  case script::ValueKind::Keyword:
-    return script::Value::keywordValue(newInterner.intern(oldInterner.resolve(value.id)));
-  case script::ValueKind::Vector: {
-    std::vector<script::Value> values;
-    values.reserve(value.vector->size());
-    for (const auto& item : *value.vector) {
-      values.push_back(remapStateForReload(item, oldInterner, newInterner));
-    }
-    return script::Value::vectorValue(std::move(values));
-  }
-  case script::ValueKind::Map: {
-    std::map<StringId, script::Value> entries;
-    for (const auto& [key, item] : *value.map) {
-      entries[newInterner.intern(oldInterner.resolve(key))] =
-          remapStateForReload(item, oldInterner, newInterner);
-    }
-    return script::Value::mapValue(std::move(entries));
-  }
-  case script::ValueKind::Function:
-  case script::ValueKind::Image:
-    return script::Value::nil();
-  case script::ValueKind::NativeFunction:
-    fail("cannot preserve non-serializable function value in game state during reload");
-  }
 }
 
 void GameHost::fail(std::string_view message) const { throw script::RuntimeError(std::string(message)); }

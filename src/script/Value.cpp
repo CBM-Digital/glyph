@@ -1,5 +1,7 @@
 #include "script/Value.h"
 
+#include "script/Error.h"
+
 #include <cmath>
 #include <sstream>
 
@@ -69,6 +71,42 @@ Value Value::nativeValue(StringId name, NativeFn fn, int minArgs, int maxArgs) {
   out.native->minArgs = minArgs;
   out.native->maxArgs = maxArgs;
   return out;
+}
+
+Value remapValue(const Value& value, const StringInterner& source, StringInterner& destination,
+                 Transfer mode) {
+  switch (value.kind) {
+  case ValueKind::Nil:
+  case ValueKind::Bool:
+  case ValueKind::Number:
+  case ValueKind::String:
+    return value;
+  case ValueKind::Keyword:
+    return Value::keywordValue(destination.intern(source.resolve(value.id)));
+  case ValueKind::Vector: {
+    std::vector<Value> values;
+    values.reserve(value.vector->size());
+    for (const auto& item : *value.vector) {
+      values.push_back(remapValue(item, source, destination, mode));
+    }
+    return Value::vectorValue(std::move(values));
+  }
+  case ValueKind::Map: {
+    std::map<StringId, Value> entries;
+    for (const auto& [key, item] : *value.map) {
+      entries[destination.intern(source.resolve(key))] =
+          remapValue(item, source, destination, mode);
+    }
+    return Value::mapValue(std::move(entries));
+  }
+  case ValueKind::Function:
+  case ValueKind::Image:
+    if (mode == Transfer::Reload) return Value::nil();
+    throw RuntimeError("only plain data can cross VMs");
+  case ValueKind::NativeFunction:
+    if (mode == Transfer::PlainData) throw RuntimeError("only plain data can cross VMs");
+    throw RuntimeError("cannot preserve non-serializable function value in game state during reload");
+  }
 }
 
 bool isTruthy(const Value& value) {

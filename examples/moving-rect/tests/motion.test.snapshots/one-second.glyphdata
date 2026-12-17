@@ -1,0 +1,22 @@
+{
+  :state {
+    :x 100.00000000000007
+  }
+  :view {
+    :children [
+      {
+        :color "#101018"
+        :node :clear
+      }
+      {
+        :color "#fff"
+        :h 32
+        :node :rect
+        :w 32
+        :x 100.00000000000007
+        :y 100
+      }
+    ]
+    :node :group
+  }
+}

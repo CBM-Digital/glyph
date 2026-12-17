@@ -1,0 +1,49 @@
+{
+  :state {
+    :held false
+    :now {
+      :day 1
+      :day-of-year 1
+      :epoch 946684800
+      :hour 0
+      :minute 0
+      :month 1
+      :second 0
+      :year 2000
+    }
+    :released true
+    :roll 45
+    :score 7
+    :started {
+      :day 1
+      :day-of-year 1
+      :epoch 946684800
+      :hour 0
+      :minute 0
+      :month 1
+      :second 0
+      :year 2000
+    }
+    :tap false
+    :touch false
+    :x 0
+    :y 0
+  }
+  :view {
+    :children [
+      {
+        :color "#000"
+        :node :clear
+      }
+      {
+        :color "#fff"
+        :h 5
+        :node :rect
+        :w 5
+        :x 7
+        :y 0
+      }
+    ]
+    :node :group
+  }
+}

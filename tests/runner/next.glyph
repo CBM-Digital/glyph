@@ -1,0 +1,4 @@
+(game next :title "Next" :size [100 100] :initial initial :update advance :view draw)
+(def initial {:score (profile/get :score -1) :epoch (:epoch (time/now))})
+(defn advance [dt s] (if (pressed? :back) (navigation/pop) nil) s)
+(defn draw [s] (clear "#000"))

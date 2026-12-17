@@ -72,6 +72,10 @@ struct Value {
   static Value nativeValue(StringId name, NativeFn fn, int minArgs = 0, int maxArgs = -1);
 };
 
+enum class Transfer { PlainData, Reload };
+Value remapValue(const Value& value, const StringInterner& source, StringInterner& destination,
+                 Transfer mode = Transfer::PlainData);
+
 bool isTruthy(const Value& value);
 bool valueEquals(const Value& lhs, const Value& rhs);
 std::string valueToString(const Value& value, const StringInterner& interner);

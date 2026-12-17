@@ -1,4 +1,5 @@
 #include "BuildInfo.h"
+#include "app/TestRunner.h"
 #include "game/GameHost.h"
 #include "assets/AssetSource.h"
 #include "render/DrawCommand.h"
@@ -155,6 +156,9 @@ int main(int argc, char** argv) {
 #if defined(__APPLE__) && GLYPH_HAS_SDL
     if (const auto result = glyph::platform::runMacBundle(argc, argv)) return *result;
 #endif
+    if (argc > 1 && std::string(argv[1]) == "test") {
+      return glyph::runTests(argc, argv);
+    }
     if (argc > 1 && std::string(argv[1]) == "--run") {
       return runGame(argc, argv);
     }

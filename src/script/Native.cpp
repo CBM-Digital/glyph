@@ -868,14 +868,14 @@ void define(VM& vm, std::string_view name, NativeFn fn, int minArgs = 0, int max
 
 } // namespace
 
-void installClock(VM& vm, std::function<std::time_t()> now) {
-  define(vm, "time/now", [now = std::move(now)](VM& vm, const std::vector<Value>&) {
+void installClock(VM& vm, std::function<std::time_t()> now, bool utc) {
+  define(vm, "time/now", [now = std::move(now), utc](VM& vm, const std::vector<Value>&) {
     const auto epoch = now();
     std::tm local{};
 #ifdef _WIN32
-    if (localtime_s(&local, &epoch) != 0)
+    if ((utc ? gmtime_s(&local, &epoch) : localtime_s(&local, &epoch)) != 0)
 #else
-    if (!localtime_r(&epoch, &local))
+    if (!(utc ? gmtime_r(&epoch, &local) : localtime_r(&epoch, &local)))
 #endif
       throw RuntimeError("unable to read local calendar time");
     std::map<StringId, Value> fields;

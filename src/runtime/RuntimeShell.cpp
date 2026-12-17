@@ -324,6 +324,7 @@ std::unique_ptr<RuntimeShell::Scene> RuntimeShell::loadSceneFile(const std::stri
     auto location = resolveVirtualPath(scenePath, path);
     return location ? source->readBytes(*location) : std::nullopt;
   });
+  scene->host.setVMInitializer(configure_);
   scene->host.setProfile(profile_.get());
   loadSources(*scene, false);
   return scene;

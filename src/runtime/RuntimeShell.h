@@ -27,6 +27,7 @@ public:
   void loadGameBundle(std::filesystem::path entryFile);
   void loadGameBundle(std::shared_ptr<assets::IAssetSource> assetSource, std::string entryPath);
 
+  void setVMInitializer(game::GameHost::ConfigureVM configure) { configure_ = std::move(configure); }
   void openProfile(const std::filesystem::path& path);
   void setProfile(std::shared_ptr<profile::ProfileStore> profile);
   const profile::ProfileStore& profile() const { return *profile_; }
@@ -87,6 +88,7 @@ private:
   std::shared_ptr<assets::IAssetSource> assetSource_;
   std::filesystem::path bundleRoot_;
   std::vector<std::unique_ptr<Scene>> scenes_;
+  game::GameHost::ConfigureVM configure_;
   bool paused_ = false;
   std::shared_ptr<profile::ProfileStore> profile_ = std::make_shared<profile::ProfileStore>();
 };

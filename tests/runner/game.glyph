@@ -1,0 +1,21 @@
+(game counter
+  :title "Counter"
+  :size [100 100]
+  :initial initial
+  :update advance
+  :view draw)
+
+(def initial {:score (profile/get :score 0)
+              :roll (rand-int 100)
+              :started (time/now)})
+
+(defn advance [dt s]
+  (let [n (+ (:score s) (if (pressed? :add) 1 0) (axis :bonus))]
+    (if (pressed? :next) (navigation/push "next.glyph") nil)
+    (profile/set :score n)
+    (assoc s :score n :held (held? :add) :released (released? :add)
+             :touch (pointer-held?) :x (pointer-x) :y (pointer-y)
+             :tap (pointer-released?) :now (time/now))))
+
+(defn draw [s]
+  (group (clear "#000") (rect :x (:score s) :y 0 :w 5 :h 5 :color "#fff")))

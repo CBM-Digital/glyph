@@ -243,6 +243,74 @@ Perfect Shot headless sample in a window:
 build/glyph --desktop examples/perfect-shot-headless/game.glyph
 ```
 
+## Game tests
+
+Put `*.test.glyph` files in your game's `tests/` directory and run `glyph test` from the game root. The desktop executable runs the suite in one process, without a window or browser. Try the [Moving Rect suite](examples/moving-rect/tests/motion.test.glyph) from this checkout.
+
+```bash
+build/glyph test examples/moving-rect
+build/glyph test examples/moving-rect/tests/motion.test.glyph
+```
+
+A test takes a unique name and a zero-argument function. Use ordinary Glyph definitions, includes, and functions to share setup or generate inputs. For example, a game with a jump action could use this file.
+
+```clojure
+(def jump [[:press :jump] [:wait 5] [:release :jump]])
+
+(test "jump and land"
+  (fn []
+    (test/expect (:grounded (test/state)) "starts on the ground")
+    (test/play jump)
+    (test/eq (:grounded (test/state)) false)
+    (test/snapshot "airborne" {:state (test/state) :view (test/view)})
+    (test/play [[:wait 90]])
+    (test/eq (:grounded (test/state)) true)))
+```
+
+### Assertions and fixtures
+
+- `(test/eq actual expected)` compares maps, vectors and scalars using Glyph equality, including its absolute numeric tolerance of 0.0000001. Failures report the case, tick and first differing key or index.
+- `(test/expect condition "message")` checks truthiness. The message is optional.
+- `(test/snapshot "name" value)` compares plain data to a checked-in fixture. Snapshot a whole state, a view, or selected fields such as `[(:score s) (:lives s)]`. Names must be unique within the file and use lowercase ASCII letters, digits, hyphens or underscores.
+- `(test/view)` evaluates and validates the current scene's view tree on demand. This checks nodes, assets referenced by the commands, ordering and coordinates at the script level. Pixel output, platform presentation, and audio playback require separate integration tests. Keep view functions pure because each call executes the game's view.
+- `(test/state)` reads the current scene's state. `(test/scene)` returns its bundle-relative filename. Values crossing from the game must be plain data, which excludes functions and live image handles.
+
+For `tests/jump.test.glyph`, the example fixture is `tests/jump.test.snapshots/airborne.glyphdata`. Run the following in the game directory to create or intentionally replace fixtures, then review the changes and commit them with the tests.
+
+```bash
+glyph test tests/jump.test.glyph --update-snapshots
+glyph test
+```
+
+A normal run fails on missing, invalid or mismatched fixtures. Update mode writes the encountered snapshots only after all selected tests pass. Each file contains one data literal, with the same 4 MiB and 64-level nesting limits as the profile decoder. The runner discovers suites recursively in sorted order or accepts a single `.glyph` file. Failures, empty selections, files without tests and cases without assertions return a nonzero exit code.
+
+### Starting a game
+
+Each case gets a fresh session. The first game operation loads `game.glyph` at tick zero. To choose another entry or provide initial conditions, call `test/start` once before other game operations.
+
+```clojure
+(test/start "index.glyph" {:seed 42 :epoch 1704067200 :profile {:level 3}})
+```
+
+The options map and each field are optional. Each scene starts with RNG seed 1 by default. The clock starts at 2000-01-01 00:00:00 UTC and advances one second every 60 ticks. Both seed and Unix epoch accept unsigned 32-bit integers. The in-memory profile begins empty and is shared across scenes within a case. Options apply before the game evaluates its initial state. The test file runs in a separate VM, so you can also include game logic and test pure functions without loading a scene.
+
+An entry path is relative to the project root. Starting at the suite's directory, the runner uses the parent of the nearest `tests/` directory or the first directory containing `game.glyph`, whichever it encounters first. Otherwise it uses the suite's directory. Includes resolve relative to their containing file within that root.
+
+### Input replay
+
+`test/play` accepts a vector of steps. Each event applies before one fixed 1/60-second update. The runner processes scene navigation after each update. Simulation runs without sleeping.
+
+| Step | Effect |
+| --- | --- |
+| `[:wait 60]` | Advance 60 ticks with current controls. |
+| `[:press :jump]`, `[:release :jump]` | Hold or release a logical action. |
+| `[:key :jump]` | Press then release over two ticks. |
+| `[:axis :move-x -0.5]` | Set an axis until changed. Use zero to center it. |
+| `[:down 10 20]`, `[:move 15 25]`, `[:up 20 30]` | Drag in logical game coordinates. |
+| `[:tap 10 20]` | Pointer down then up over two ticks. |
+| `[:cancel]` | Cancel a pointer contact. |
+| `[:frame [:press :jump] [:axis :move-x 1]]` | Apply several single-tick events before the same update. |
+
 ## Headless Mode
 
 Use `--run` when you want a deterministic command-line summary instead of a window. `--frames` controls how many fixed `1/60` update steps execute.

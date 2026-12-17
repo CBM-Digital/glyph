@@ -1,0 +1,9 @@
+(test "moves 100 pixels in a second"
+  (fn []
+    (test/play [[:wait 60]])
+    (test/eq (:x (test/state)) 100)
+    (test/snapshot "one-second" {:state (test/state) :view (test/view)})))
+
+(test "starts at the left edge"
+  (fn []
+    (test/eq (test/state) {:x 0})))

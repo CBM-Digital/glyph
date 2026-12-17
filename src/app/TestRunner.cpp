@@ -1,0 +1,416 @@
+#include "app/TestRunner.h"
+
+#include "runtime/RuntimeShell.h"
+#include "script/Error.h"
+#include "script/Native.h"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <random>
+#include <set>
+#include <sstream>
+
+namespace glyph {
+namespace {
+namespace fs = std::filesystem;
+using script::RuntimeError;
+using script::Value;
+using script::ValueKind;
+using script::VM;
+using Args = std::vector<Value>;
+
+const std::string& stringArg(const Value& value) {
+  if (value.kind != ValueKind::String || value.text.empty()) throw RuntimeError("expected nonempty string");
+  return value.text;
+}
+
+const Args& vectorArg(const Value& value) {
+  if (!value.vector) throw RuntimeError("expected vector");
+  return *value.vector;
+}
+
+std::string keyword(const Value& value, const StringInterner& names) {
+  if (value.kind != ValueKind::Keyword) throw RuntimeError("expected keyword");
+  return std::string(names.resolve(value.id));
+}
+
+std::uint32_t countArg(const Value& value) {
+  if (value.kind != ValueKind::Number || value.number < 0 ||
+      value.number > UINT32_MAX || std::floor(value.number) != value.number)
+    throw RuntimeError("expected unsigned 32-bit integer");
+  return static_cast<std::uint32_t>(value.number);
+}
+
+float numberArg(const Value& value) {
+  if (value.kind != ValueKind::Number || !std::isfinite(value.number) ||
+      std::abs(value.number) > std::numeric_limits<float>::max())
+    throw RuntimeError("expected finite number in float range");
+  return static_cast<float>(value.number);
+}
+
+// Each step advances one simulation tick unless it explicitly specifies a duration.
+void event(runtime::RuntimeShell& game, const Args& step, const StringInterner& names) {
+  if (step.empty()) throw RuntimeError("empty input step");
+  const auto op = keyword(step.front(), names);
+  if ((op == ":press" || op == ":release") && step.size() == 2) {
+    game.setActionDown(keyword(step[1], names), op == ":press");
+  } else if (op == ":axis" && step.size() == 3) {
+    game.setAxis(keyword(step[1], names), numberArg(step[2]));
+  } else if ((op == ":down" || op == ":move" || op == ":up") && step.size() == 3) {
+    Vec2 position{numberArg(step[1]), numberArg(step[2])};
+    if (op == ":move") game.setPointerPosition(position);
+    else game.setPointerDown(op == ":down", position);
+  } else if (op == ":cancel" && step.size() == 1) {
+    game.input().cancelPointer();
+  } else {
+    throw RuntimeError("invalid input event " + op);
+  }
+}
+
+struct Session {
+  std::uint64_t tick = 0;
+  std::uint32_t seed = 1;
+  static constexpr std::uint32_t defaultEpoch = 946684800;
+  std::uint32_t epoch = defaultEpoch; // 2000-01-01 UTC
+  runtime::RuntimeShell game;
+
+  std::time_t now() const { return static_cast<std::time_t>(epoch + tick / 60); }
+
+  void configure(VM& vm) {
+    vm.seedRandom(seed);
+    script::installClock(vm, [this] { return now(); }, true);
+  }
+
+  void start(const fs::path& file, const Value& options, StringInterner& names) {
+    if (!options.map) throw RuntimeError("test/start options must be a map");
+    auto save = std::make_shared<profile::ProfileStore>();
+    for (const auto& [key, value] : *options.map) {
+      const auto option = names.resolve(key);
+      if (option == ":seed") seed = countArg(value);
+      else if (option == ":epoch") epoch = countArg(value);
+      else if (option == ":profile" && value.map) {
+        for (const auto& [id, item] : *value.map) {
+          if (!save->set(std::string(names.resolve(id)), item, names))
+            throw RuntimeError("could not initialize test profile: " + save->error());
+        }
+      } else {
+        throw RuntimeError("invalid test/start option " + std::string(option));
+      }
+    }
+    game.setProfile(std::move(save));
+    game.setVMInitializer([this](VM& vm) { configure(vm); });
+    game.loadGameBundle(file);
+  }
+
+  void advance(std::uint32_t ticks = 1) {
+    while (ticks--) {
+      ++tick;
+      game.beginFrame();
+      game.tick(game::GameHost::fixedDt);
+      game.host().audio().flush();
+      game.endFrame();
+      game.processNavigation();
+      if (!game.statusError().empty()) throw RuntimeError(game.statusError());
+    }
+  }
+
+  void play(const Args& steps, const StringInterner& names) {
+    for (const auto& input : steps) {
+      const auto& step = vectorArg(input);
+      if (step.empty()) throw RuntimeError("empty input step");
+      const auto op = keyword(step[0], names);
+      if (op == ":wait" && step.size() == 2) {
+        advance(countArg(step[1]));
+        continue;
+      }
+      if (op == ":tap" && step.size() == 3) {
+        Vec2 position{numberArg(step[1]), numberArg(step[2])};
+        game.setPointerDown(true, position);
+        advance();
+        game.setPointerDown(false, position);
+      } else if (op == ":key" && step.size() == 2) {
+        const auto action = keyword(step[1], names);
+        game.setActionDown(action, true);
+        advance();
+        game.setActionDown(action, false);
+      } else if (op == ":frame" && step.size() > 1) {
+        for (size_t i = 1; i < step.size(); ++i) event(game, vectorArg(step[i]), names);
+      } else {
+        event(game, step, names);
+      }
+      advance();
+    }
+  }
+};
+
+// Keep keys stable across test files and edits that change symbol interning order.
+std::string fixtureText(const Value& value, const StringInterner& names, std::string indent = {}) {
+  if (!value.map && !value.vector) return profile::encode(value, names);
+  if (indent.size() > 128) throw RuntimeError("snapshot nesting exceeds limit");
+  const auto child = indent + "  ";
+  std::ostringstream out;
+  if (value.map) {
+    std::map<std::string_view, const Value*> fields;
+    for (const auto& [id, item] : *value.map) fields.emplace(names.resolve(id), &item);
+    if (fields.empty()) return "{}";
+    out << "{\n";
+    for (const auto& [key, item] : fields)
+      out << child << key << ' ' << fixtureText(*item, names, child) << '\n';
+    out << indent << '}';
+  } else {
+    if (value.vector->empty()) return "[]";
+    out << "[\n";
+    for (const auto& item : *value.vector)
+      out << child << fixtureText(item, names, child) << '\n';
+    out << indent << ']';
+  }
+  return out.str();
+}
+
+std::string display(const Value& value, const StringInterner& names) {
+  if (value.kind == ValueKind::Number && std::isfinite(value.number)) return profile::encode(value, names);
+  auto text = script::valueToString(value, names);
+  return text.size() > 160 ? text.substr(0, 157) + "..." : text;
+}
+
+void compare(const Value& actual, const Value& expected, const StringInterner& names,
+             const std::string& path) {
+  if (actual.map && expected.map) {
+    for (const auto& [id, item] : *expected.map) {
+      const auto field = path + std::string(names.resolve(id));
+      auto found = actual.map->find(id);
+      if (found == actual.map->end()) throw RuntimeError(field + " is missing");
+      compare(found->second, item, names, field);
+    }
+    for (const auto& [id, item] : *actual.map) {
+      if (!expected.map->contains(id))
+        throw RuntimeError(path + std::string(names.resolve(id)) + " is unexpected");
+    }
+  } else if (actual.vector && expected.vector) {
+    for (size_t i = 0; i < std::min(actual.vector->size(), expected.vector->size()); ++i)
+      compare(actual.vector->at(i), expected.vector->at(i), names, path + "[" + std::to_string(i) + "]");
+    if (actual.vector->size() != expected.vector->size())
+      throw RuntimeError(path + " expected length " + std::to_string(expected.vector->size()) +
+                         ", got " + std::to_string(actual.vector->size()));
+  } else if (!script::valueEquals(actual, expected)) {
+    throw RuntimeError(path + " expected " + display(expected, names) + ", got " + display(actual, names));
+  }
+}
+
+std::string readText(const fs::path& file) {
+  std::ifstream input(file, std::ios::binary);
+  if (!input) throw RuntimeError("cannot read " + file.string());
+  std::ostringstream contents;
+  contents << input.rdbuf();
+  if (input.bad()) throw RuntimeError("error reading " + file.string());
+  return contents.str();
+}
+
+void writeSnapshot(const fs::path& file, const std::string& text) {
+  fs::create_directories(file.parent_path());
+  auto temporary = file;
+  temporary += ".tmp-" + std::to_string(std::random_device{}());
+  try {
+    std::ofstream output(temporary, std::ios::binary);
+    output.exceptions(std::ios::badbit | std::ios::failbit);
+    output << text;
+    output.close();
+    fs::rename(temporary, file);
+  } catch (...) {
+    std::error_code ignored;
+    fs::remove(temporary, ignored);
+    throw;
+  }
+}
+
+struct Results {
+  int passed = 0;
+  int failed = 0;
+  bool update = false;
+  std::map<fs::path, std::string> pending;
+};
+
+struct Suite {
+  fs::path file;
+  fs::path root;
+  Results& results;
+  VM vm;
+  std::unique_ptr<Session> session;
+  std::set<std::string> tests;
+  std::set<std::string> snapshots;
+  int assertions = 0;
+
+  Suite(fs::path path, Results& results) : file(std::move(path)), root(file.parent_path()), results(results) {
+    // Resolve includes and game paths consistently for directory and single-file runs.
+    for (auto dir = root; dir != dir.parent_path(); dir = dir.parent_path()) {
+      if (dir.filename() == "tests") {
+        root = dir.parent_path();
+        break;
+      }
+      if (fs::exists(dir / "game.glyph")) {
+        root = dir;
+        break;
+      }
+    }
+  }
+
+  void ensureStarted() {
+    if (session->game.sceneDepth() == 0)
+      session->start(root / "game.glyph", Value::mapValue({}), vm.interner());
+  }
+
+  void snapshot(const std::string& name, const Value& value) {
+    if (name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
+      throw RuntimeError("snapshot names use lowercase letters, digits, - and _");
+    if (!snapshots.insert(name).second) throw RuntimeError("duplicate snapshot " + name);
+    auto path = file.parent_path() / (file.stem().string() + ".snapshots") / (name + ".glyphdata");
+    if (results.update) {
+      auto text = fixtureText(value, vm.interner()) + "\n";
+      compare(value, profile::decode(text, vm.interner()), vm.interner(), name);
+      results.pending.emplace(path, std::move(text));
+    } else {
+      if (!fs::exists(path)) throw RuntimeError("missing " + path.string() + " (use --update-snapshots)");
+      try {
+        auto fixture = profile::decode(readText(path), vm.interner());
+        compare(value, fixture, vm.interner(), "value");
+      } catch (const script::ScriptError& error) {
+        throw RuntimeError(path.string() + " " + error.what());
+      }
+    }
+    ++assertions;
+  }
+
+  void runCase(const std::string& name, const Value& body) {
+    if (session) throw RuntimeError("nested test");
+    if (!tests.insert(name).second) throw RuntimeError("duplicate test " + name);
+    session = std::make_unique<Session>();
+    assertions = 0;
+    vm.seedRandom(1);
+    try {
+      vm.call(body, {});
+      if (!assertions) throw RuntimeError("test ran no assertions");
+      ++results.passed;
+      std::cout << "PASS " << file.string() << " / " << name << '\n';
+    } catch (const std::exception& error) {
+      ++results.failed;
+      std::cerr << "FAIL " << file.string() << " / " << name << " (tick " << session->tick
+                << ")\n  " << error.what() << '\n';
+    }
+    session.reset();
+  }
+
+  void bind(const char* name, int min, int max, std::function<Value(const Args&)> fn) {
+    const auto id = vm.interner().intern(name);
+    vm.defineGlobal(id, Value::nativeValue(id, [this, name, fn](VM&, const Args& args) {
+      if (!session && std::string_view(name) != "test")
+        throw RuntimeError(std::string(name) + " must run inside a test");
+      return fn(args);
+    }, min, max));
+  }
+
+  void run() {
+    vm.seedRandom(1);
+    script::installClock(vm, [this] {
+      return session ? session->now() : static_cast<std::time_t>(Session::defaultEpoch);
+    }, true);
+    bind("test", 2, 2, [this](const Args& args) {
+      runCase(stringArg(args[0]), args[1]);
+      return Value::nil();
+    });
+    bind("test/start", 1, 2, [this](const Args& args) {
+      if (session->game.sceneDepth()) throw RuntimeError("game already started");
+      session->start(root / stringArg(args[0]), args.size() == 2 ? args[1] : Value::mapValue({}), vm.interner());
+      return Value::nil();
+    });
+    bind("test/play", 1, 1, [this](const Args& args) {
+      ensureStarted();
+      session->play(vectorArg(args[0]), vm.interner());
+      return Value::nil();
+    });
+    bind("test/state", 0, 0, [this](const Args&) {
+      ensureStarted();
+      auto& host = session->game.host();
+      return script::remapValue(host.state(), host.vm().interner(), vm.interner());
+    });
+    bind("test/view", 0, 0, [this](const Args&) {
+      ensureStarted();
+      auto& host = session->game.host();
+      Value tree;
+      host.renderView(&tree);
+      return script::remapValue(tree, host.vm().interner(), vm.interner());
+    });
+    bind("test/scene", 0, 0, [this](const Args&) {
+      ensureStarted();
+      return Value::stringValue(session->game.currentScenePath());
+    });
+    bind("test/expect", 1, 2, [this](const Args& args) {
+      if (!script::isTruthy(args[0]))
+        throw RuntimeError(args.size() == 2 ? stringArg(args[1]) : "expected a truthy value");
+      ++assertions;
+      return Value::nil();
+    });
+    bind("test/eq", 2, 2, [this](const Args& args) {
+      compare(args[0], args[1], vm.interner(), "value");
+      ++assertions;
+      return Value::nil();
+    });
+    bind("test/snapshot", 2, 2, [this](const Args& args) {
+      snapshot(stringArg(args[0]), args[1]);
+      return Value::nil();
+    });
+
+    assets::FilesystemAssetSource source(root);
+    vm.evalSource(readText(file), file.lexically_relative(root).generic_string(),
+                  [&](const std::string& path) { return source.readText(path); });
+    if (tests.empty()) throw RuntimeError("no tests registered");
+  }
+};
+} // namespace
+
+int runTests(int argc, char** argv) {
+  Results results;
+  fs::path target;
+  for (int i = 2; i < argc; ++i) {
+    std::string arg = argv[i];
+    if (arg == "--update-snapshots") results.update = true;
+    else if (arg == "--help" || arg.starts_with("-") || !target.empty()) {
+      std::cerr << "usage: glyph test [file.glyph | directory] [--update-snapshots]\n"
+                   "Defaults to tests/ and discovers *.test.glyph recursively.\n";
+      return arg == "--help" ? 0 : 1;
+    } else target = arg;
+  }
+  if (target.empty()) target = "tests";
+  auto path = fs::absolute(target).lexically_normal();
+  std::vector<fs::path> files;
+  if (fs::is_directory(path)) {
+    for (const auto& entry : fs::recursive_directory_iterator(path)) {
+      if (entry.is_regular_file() && entry.path().filename().string().ends_with(".test.glyph"))
+        files.push_back(entry.path());
+    }
+    std::sort(files.begin(), files.end());
+  } else if (fs::is_regular_file(path) && path.extension() == ".glyph") {
+    files.push_back(path);
+  }
+  if (files.empty()) throw RuntimeError("no Glyph tests found at " + target.string());
+
+  for (const auto& file : files) {
+    try {
+      Suite(file, results).run();
+    } catch (const std::exception& error) {
+      std::cerr << "FAIL " << file.string() << "\n  " << error.what() << '\n';
+      ++results.failed;
+    }
+  }
+  if (!results.failed) {
+    for (const auto& [file, text] : results.pending) {
+      writeSnapshot(file, text);
+      std::cout << "WROTE " << file.string() << '\n';
+    }
+  }
+  std::cout << results.passed << " passed, " << results.failed << " failed\n";
+  return results.failed ? 1 : 0;
+}
+} // namespace glyph

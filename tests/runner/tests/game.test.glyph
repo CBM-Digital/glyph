@@ -1,0 +1,38 @@
+(test "holds, axes, simultaneous input and release"
+  (fn []
+    (test/play [[:frame [:press :add] [:axis :bonus 2]] [:wait 2]])
+    (test/expect (:held (test/state)))
+    (test/eq (:score (test/state)) 7)
+    (test/play [[:frame [:release :add] [:axis :bonus 0]]])
+    (test/expect (:released (test/state)))
+    (test/snapshot "released" {:state (test/state) :view (test/view)})))
+
+(test "drag, cancel and tap"
+  (fn []
+    (test/play [[:down 1 2] [:move 3 4]])
+    (test/expect (:touch (test/state)))
+    (test/eq (:x (test/state)) 3)
+    (test/play [[:cancel]])
+    (test/expect (not (:tap (test/state))))
+    (test/play [[:tap 6 8]])
+    (test/expect (:tap (test/state)))
+    (test/eq (:y (test/state)) 8)))
+
+(test "clock, seed and save apply before initial state and across navigation"
+  (fn []
+    (test/start "game.glyph" {:seed 42 :epoch 0 :profile {:score 9}})
+    (test/eq (:score (test/state)) 9)
+    (test/eq (:roll (test/state)) 42)
+    (test/eq (:year (:started (test/state))) 1970)
+    (test/play [[:key :add] [:wait 58]])
+    (test/eq (:epoch (:now (test/state))) 1)
+    (test/play [[:key :next]])
+    (test/eq (test/scene) "next.glyph")
+    (test/eq (test/state) {:score 10 :epoch 1})
+    (test/play [[:key :back]])
+    (test/eq (test/scene) "game.glyph")))
+
+(test "new sessions start clean"
+  (fn []
+    (test/eq (:score (test/state)) 0)
+    (test/eq (:roll (test/state)) 45)))

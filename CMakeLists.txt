@@ -162,7 +162,7 @@ endif()
 
 if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   target_compile_definitions(glyph_script PRIVATE GLYPH_DESKTOP_PROFILE_LOCK=1)
-  add_executable(glyph src/app/Main.cpp)
+  add_executable(glyph src/app/Main.cpp src/app/TestRunner.cpp)
   glyph_features(desktop)
   if(NOT SDL2_FOUND)
     string(JSON GLYPH_FEATURES REMOVE "${GLYPH_FEATURES}" liveResize)
@@ -359,6 +359,13 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
     add_test(NAME glyph_platform_tests COMMAND glyph_platform_tests)
   endif()
   enable_testing()
+  add_test(NAME glyph_test_runner COMMAND glyph test
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/runner")
+  add_test(NAME glyph_test_example COMMAND glyph test)
+  set_tests_properties(glyph_test_example PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/examples/moving-rect")
+  add_test(NAME glyph_test_cli COMMAND "${CMAKE_COMMAND}"
+    "-DGLYPH=$<TARGET_FILE:glyph>" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/cli.cmake")
   add_test(NAME glyph_arcade_tests COMMAND glyph_arcade_tests)
   add_test(NAME glyph_script_tests COMMAND glyph_script_tests)
   add_test(NAME glyph_render_tests COMMAND glyph_render_tests)

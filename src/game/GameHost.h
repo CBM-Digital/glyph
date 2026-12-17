@@ -36,11 +36,13 @@ public:
   void reset();
   void setProfile(profile::ProfileStore* profile) { profile_ = profile; vm_.setProfile(profile); }
   using AssetReader = std::function<std::optional<std::vector<std::uint8_t>>(const std::string&)>;
+  using ConfigureVM = std::function<void(script::VM&)>;
+  void setVMInitializer(ConfigureVM configure) { configure_ = std::move(configure); }
   void setAssetReader(AssetReader reader) { assetReader_ = std::move(reader); }
   void setPaused(bool paused);
 
   void tick(double deltaSeconds);
-  std::vector<render::DrawCommand> renderView();
+  std::vector<render::DrawCommand> renderView(script::Value* viewTree = nullptr);
 
   const GameDefinition& definition() const;
   const script::Value& state() const;
@@ -65,10 +67,9 @@ private:
   script::Value metadataField(script::VM& vm, const script::Value& metadata, std::string_view key);
   script::Value resolveMetadataValue(script::VM& vm, const script::Value& value, std::string_view fieldName);
   GameDefinition extractDefinition(script::VM& vm, const script::Value& metadata);
-  script::Value remapStateForReload(const script::Value& value, const StringInterner& oldInterner,
-                                    StringInterner& newInterner) const;
   [[noreturn]] void fail(std::string_view message) const;
 
+  ConfigureVM configure_;
   AssetReader assetReader_;
   profile::ProfileStore* profile_ = nullptr;
   script::VM vm_;
