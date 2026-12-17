@@ -252,7 +252,7 @@ build/glyph test examples/moving-rect
 build/glyph test examples/moving-rect/tests/motion.test.glyph
 ```
 
-By default, Glyph runs independent files in parallel with up to one worker per logical CPU. Each file has its own VM and runs its cases in declaration order. Results are printed in sorted file order after the workers finish. Use `glyph test --jobs 2` to limit concurrency or `glyph test --jobs 1` for a serial run.
+By default, Glyph runs independent files in parallel with up to one worker per logical CPU. Each file has its own VM and runs its cases in declaration order. Glyph prints each result as the case finishes. The final summary includes elapsed wall-clock time in seconds (real). Use `glyph test --jobs 2` to limit concurrency or `glyph test --jobs 1` for a serial run.
 
 A test takes a unique name and a zero-argument function. Use ordinary Glyph definitions, includes, and functions to share setup or generate inputs. For example, a game with a jump action could use this file.
 

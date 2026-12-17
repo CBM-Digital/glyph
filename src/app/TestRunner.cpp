@@ -7,12 +7,15 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <future>
 #include <thread>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <limits>
+#include <mutex>
 #include <random>
 #include <set>
 #include <sstream>
@@ -230,12 +233,16 @@ void writeSnapshot(const fs::path& file, const std::string& text) {
   }
 }
 
+void printResult(std::ostream& stream, const std::string& message) {
+  static std::mutex output;
+  std::lock_guard lock(output);
+  stream << message << std::endl;
+}
+
 struct Results {
   int passed = 0;
   int failed = 0;
   bool update = false;
-  std::ostringstream out;
-  std::ostringstream err;
   std::map<fs::path, std::string> pending;
 };
 
@@ -299,11 +306,11 @@ struct Suite {
       vm.call(body, {});
       if (!assertions) throw RuntimeError("test ran no assertions");
       ++results.passed;
-      results.out << "PASS " << file.string() << " / " << name << '\n';
+      printResult(std::cout, "PASS " + file.string() + " / " + name);
     } catch (const std::exception& error) {
       ++results.failed;
-      results.err << "FAIL " << file.string() << " / " << name << " (tick " << session->tick
-                << ")\n  " << error.what() << '\n';
+      printResult(std::cerr, "FAIL " + file.string() + " / " + name + " (tick " +
+                             std::to_string(session->tick) + ")\n  " + error.what());
     }
     session.reset();
   }
@@ -377,6 +384,7 @@ struct Suite {
 } // namespace
 
 int runTests(int argc, char** argv) {
+  const auto start = std::chrono::steady_clock::now();
   bool update = false;
   unsigned jobs = std::max(1u, std::thread::hardware_concurrency());
   fs::path target;
@@ -421,7 +429,7 @@ int runTests(int argc, char** argv) {
       try {
         Suite(files[i], report).run();
       } catch (const std::exception& error) {
-        report.err << "FAIL " << files[i].string() << "\n  " << error.what() << '\n';
+        printResult(std::cerr, "FAIL " + files[i].string() + "\n  " + error.what());
         ++report.failed;
       }
     }
@@ -432,11 +440,9 @@ int runTests(int argc, char** argv) {
   worker();
   for (auto& task : workers) task.get();
 
-  // Publish in discovery order and commit snapshots only if every file passed.
+  // Commit snapshots only if every file passed.
   Results results;
   for (auto& report : reports) {
-    std::cout << report.out.str();
-    std::cerr << report.err.str();
     results.passed += report.passed;
     results.failed += report.failed;
     results.pending.merge(report.pending);
@@ -447,7 +453,9 @@ int runTests(int argc, char** argv) {
       std::cout << "WROTE " << file.string() << '\n';
     }
   }
-  std::cout << results.passed << " passed, " << results.failed << " failed\n";
+  const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+  std::cout << results.passed << " passed, " << results.failed << " failed in "
+            << std::fixed << std::setprecision(3) << elapsed.count() << "s (real)\n";
   return results.failed ? 1 : 0;
 }
 } // namespace glyph
