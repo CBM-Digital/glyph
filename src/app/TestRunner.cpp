@@ -5,7 +5,11 @@
 #include "script/Native.h"
 
 #include <algorithm>
+#include <atomic>
+#include <charconv>
 #include <cmath>
+#include <future>
+#include <thread>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -230,6 +234,8 @@ struct Results {
   int passed = 0;
   int failed = 0;
   bool update = false;
+  std::ostringstream out;
+  std::ostringstream err;
   std::map<fs::path, std::string> pending;
 };
 
@@ -293,10 +299,10 @@ struct Suite {
       vm.call(body, {});
       if (!assertions) throw RuntimeError("test ran no assertions");
       ++results.passed;
-      std::cout << "PASS " << file.string() << " / " << name << '\n';
+      results.out << "PASS " << file.string() << " / " << name << '\n';
     } catch (const std::exception& error) {
       ++results.failed;
-      std::cerr << "FAIL " << file.string() << " / " << name << " (tick " << session->tick
+      results.err << "FAIL " << file.string() << " / " << name << " (tick " << session->tick
                 << ")\n  " << error.what() << '\n';
     }
     session.reset();
@@ -371,13 +377,20 @@ struct Suite {
 } // namespace
 
 int runTests(int argc, char** argv) {
-  Results results;
+  bool update = false;
+  unsigned jobs = std::max(1u, std::thread::hardware_concurrency());
   fs::path target;
   for (int i = 2; i < argc; ++i) {
     std::string arg = argv[i];
-    if (arg == "--update-snapshots") results.update = true;
-    else if (arg == "--help" || arg.starts_with("-") || !target.empty()) {
-      std::cerr << "usage: glyph test [file.glyph | directory] [--update-snapshots]\n"
+    if (arg == "--update-snapshots") update = true;
+    else if (arg == "--jobs") {
+      if (++i == argc) throw RuntimeError("--jobs requires a positive integer");
+      std::string_view value = argv[i];
+      auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), jobs);
+      if (error != std::errc{} || end != value.data() + value.size() || jobs == 0)
+        throw RuntimeError("--jobs requires a positive integer");
+    } else if (arg == "--help" || arg.starts_with("-") || !target.empty()) {
+      std::cerr << "usage: glyph test [file.glyph | directory] [--jobs N] [--update-snapshots]\n"
                    "Defaults to tests/ and discovers *.test.glyph recursively.\n";
       return arg == "--help" ? 0 : 1;
     } else target = arg;
@@ -396,13 +409,37 @@ int runTests(int argc, char** argv) {
   }
   if (files.empty()) throw RuntimeError("no Glyph tests found at " + target.string());
 
-  for (const auto& file : files) {
-    try {
-      Suite(file, results).run();
-    } catch (const std::exception& error) {
-      std::cerr << "FAIL " << file.string() << "\n  " << error.what() << '\n';
-      ++results.failed;
+  // A file owns its VM and runs its cases in declaration order.
+  std::vector<Results> reports(files.size());
+  std::atomic_size_t next{0};
+  auto worker = [&] {
+    for (;;) {
+      const auto i = next.fetch_add(1);
+      if (i >= files.size()) return;
+      auto& report = reports[i];
+      report.update = update;
+      try {
+        Suite(files[i], report).run();
+      } catch (const std::exception& error) {
+        report.err << "FAIL " << files[i].string() << "\n  " << error.what() << '\n';
+        ++report.failed;
+      }
     }
+  };
+  std::vector<std::future<void>> workers;
+  for (size_t i = 1; i < std::min<size_t>(jobs, files.size()); ++i)
+    workers.push_back(std::async(std::launch::async, worker));
+  worker();
+  for (auto& task : workers) task.get();
+
+  // Publish in discovery order and commit snapshots only if every file passed.
+  Results results;
+  for (auto& report : reports) {
+    std::cout << report.out.str();
+    std::cerr << report.err.str();
+    results.passed += report.passed;
+    results.failed += report.failed;
+    results.pending.merge(report.pending);
   }
   if (!results.failed) {
     for (const auto& [file, text] : results.pending) {
