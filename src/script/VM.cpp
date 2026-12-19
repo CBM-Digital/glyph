@@ -72,7 +72,7 @@ struct SourceLoader {
     for (const auto& form : forms) {
       const auto& args = form->children;
       if (form->kind != AstKind::List || args.empty() || args[0]->kind != AstKind::Symbol ||
-          args[0]->text != "include") {
+          interner.resolve(args[0]->id) != "include") {
         program.push_back(form);
         continue;
       }
@@ -144,7 +144,7 @@ Value VM::evalProgram(const std::vector<AstPtr>& program) {
     try {
       result = eval(expr, globals_);
     } catch (const RuntimeError& error) {
-      throw RuntimeError(expr->span.file + ":" + std::to_string(expr->span.line) + ": " + error.what());
+      throw RuntimeError(*expr->span.file + ":" + std::to_string(expr->span.line) + ": " + error.what());
     }
   }
   return result;

@@ -8,7 +8,7 @@
 namespace glyph::script {
 
 Parser::Parser(std::vector<Token> tokens, StringInterner& interner, std::string file)
-    : tokens_(std::move(tokens)), interner_(interner), file_(std::move(file)) {}
+    : tokens_(std::move(tokens)), interner_(interner), file_(std::make_shared<const std::string>(std::move(file))) {}
 
 std::vector<AstPtr> Parser::parseProgram() {
   std::vector<AstPtr> expressions;
@@ -52,7 +52,7 @@ const Token& Parser::consume(TokenType type, const std::string& message) {
   }
 
   std::ostringstream out;
-  out << message << " at " << file_ << ":" << peek().line << ":" << peek().column;
+  out << message << " at " << *file_ << ":" << peek().line << ":" << peek().column;
   throw ParseError(out.str());
 }
 
@@ -86,7 +86,6 @@ AstPtr Parser::parseExpression() {
     {
       auto out = node(AstKind::Symbol, token);
       out->id = interner_.intern(token.text);
-      out->text = token.text;
       return out;
     }
   case TokenType::LeftParen:
@@ -100,7 +99,7 @@ AstPtr Parser::parseExpression() {
   }
 
   std::ostringstream out;
-  out << "unexpected token at " << file_ << ":" << token.line << ":" << token.column;
+  out << "unexpected token at " << *file_ << ":" << token.line << ":" << token.column;
   throw ParseError(out.str());
 }
 
@@ -108,14 +107,14 @@ AstPtr Parser::parseList(const Token& start) {
   auto out = node(AstKind::List, start);
   while (!check(TokenType::RightParen)) {
     if (atEnd()) {
-      throw ParseError("unterminated list at " + file_ + ":" + std::to_string(start.line) +
+      throw ParseError("unterminated list at " + *file_ + ":" + std::to_string(start.line) +
                        ":" + std::to_string(start.column));
     }
     out->children.push_back(parseExpression());
   }
   consume(TokenType::RightParen, "expected ')'");
   if (!out->children.empty() && out->children.front()->kind == AstKind::Symbol) {
-    const auto& name = out->children.front()->text;
+    const auto name = interner_.resolve(out->children.front()->id);
     if (name == "def") out->form = Form::Def;
     else if (name == "defn") out->form = Form::Defn;
     else if (name == "fn") out->form = Form::Fn;
@@ -136,7 +135,7 @@ AstPtr Parser::parseVector(const Token& start) {
   auto out = node(AstKind::Vector, start);
   while (!check(TokenType::RightBracket)) {
     if (atEnd()) {
-      throw ParseError("unterminated vector at " + file_ + ":" + std::to_string(start.line) +
+      throw ParseError("unterminated vector at " + *file_ + ":" + std::to_string(start.line) +
                        ":" + std::to_string(start.column));
     }
     out->children.push_back(parseExpression());
@@ -149,12 +148,12 @@ AstPtr Parser::parseMap(const Token& start) {
   auto out = node(AstKind::Map, start);
   while (!check(TokenType::RightBrace)) {
     if (atEnd()) {
-      throw ParseError("unterminated map at " + file_ + ":" + std::to_string(start.line) +
+      throw ParseError("unterminated map at " + *file_ + ":" + std::to_string(start.line) +
                        ":" + std::to_string(start.column));
     }
     auto key = parseExpression();
     if (check(TokenType::RightBrace)) {
-      throw ParseError("map literal has an odd number of forms at " + file_ + ":" + std::to_string(start.line) +
+      throw ParseError("map literal has an odd number of forms at " + *file_ + ":" + std::to_string(start.line) +
                        ":" + std::to_string(start.column));
     }
     auto value = parseExpression();

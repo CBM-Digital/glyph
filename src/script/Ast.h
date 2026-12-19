@@ -9,7 +9,7 @@
 
 namespace glyph::script {
 
-enum class AstKind {
+enum class AstKind : unsigned char {
   Nil,
   Bool,
   Number,
@@ -22,7 +22,7 @@ enum class AstKind {
 };
 
 struct SourceSpan {
-  std::string file;
+  std::shared_ptr<const std::string> file;
   int line = 1;
   int column = 1;
 };
@@ -30,16 +30,15 @@ struct SourceSpan {
 struct AstNode;
 using AstPtr = std::shared_ptr<AstNode>;
 
-enum class Form { Call, Def, Defn, Fn, Let, If, Cond, Case, Do, For, And, Or, Game };
+enum class Form : unsigned char { Call, Def, Defn, Fn, Let, If, Cond, Case, Do, For, And, Or, Game };
 
 struct AstNode {
   Form form = Form::Call;
   AstKind kind = AstKind::Nil;
-  SourceSpan span;
-
   bool boolean = false;
-  double number = 0.0;
   StringId id = 0;
+  double number = 0.0;
+  SourceSpan span;
   std::string text;
 
   std::vector<AstPtr> children;

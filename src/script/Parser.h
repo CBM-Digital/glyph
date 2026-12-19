@@ -32,7 +32,7 @@ private:
 
   std::vector<Token> tokens_;
   StringInterner& interner_;
-  std::string file_;
+  std::shared_ptr<const std::string> file_;
   std::size_t current_ = 0;
 };
 
