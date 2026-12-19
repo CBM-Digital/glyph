@@ -11,21 +11,28 @@ void Env::define(StringId name, Value value) {
     else *bindings[name] = std::move(value);
     return;
   }
-  for (std::size_t i = 0; i < names.size(); ++i) {
-    if (names[i] == name) {
-      values[i] = std::move(value);
-      return;
+  const auto bit = std::uint64_t{1} << (name % 64);
+  if (localMask & bit) {
+    for (std::size_t i = 0; i < names.size(); ++i) {
+      if (names[i] == name) {
+        values[i] = std::move(value);
+        return;
+      }
     }
   }
+  localMask |= bit;
   names.push_back(name);
   values.push_back(std::move(value));
 }
 
 const Value* Env::find(StringId name) const {
+  const auto bit = std::uint64_t{1} << (name % 64);
   auto scope = this;
   while (scope->parent) {
-    for (auto i = scope->names.size(); i > 0; --i) {
-      if (scope->names[i - 1] == name) return &scope->values[i - 1];
+    if (scope->localMask & bit) {
+      for (auto i = scope->names.size(); i > 0; --i) {
+        if (scope->names[i - 1] == name) return &scope->values[i - 1];
+      }
     }
     scope = scope->parent.get();
   }

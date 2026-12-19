@@ -261,7 +261,8 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
     return lookup(eval(argument, env));
   }
 
-  Value callee = eval(head, env);
+  // Take an owning copy before argument evaluation can redefine the callee.
+  Value callee = head->kind == AstKind::Symbol ? resolveSymbol(head->id, *env) : eval(head, env);
   std::vector<Value> args;
   if (!arguments_.empty()) {
     args = std::move(arguments_.back());
@@ -270,8 +271,12 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
   args.reserve(node->children.size() - 1);
   for (std::size_t i = 1; i < node->children.size(); ++i) {
     const auto& argument = node->children[i];
-    if (argument->kind == AstKind::Symbol) args.push_back(resolveSymbol(argument->id, *env));
-    else args.push_back(eval(argument, env));
+    switch (argument->kind) {
+    case AstKind::Symbol: args.push_back(resolveSymbol(argument->id, *env)); break;
+    case AstKind::Keyword: args.push_back(Value::keywordValue(argument->id)); break;
+    case AstKind::Number: args.push_back(Value::numberValue(argument->number)); break;
+    default: args.push_back(eval(argument, env)); break;
+    }
   }
 
   if (head->kind == AstKind::Symbol && callee.kind == ValueKind::Function &&
@@ -342,6 +347,7 @@ void VM::releaseScope(std::shared_ptr<Env>& scope) {
     if (owners != 1) return;
   }
   scope->parent.reset();
+  scope->localMask = 0;
   scope->names.clear();
   scope->values.clear();
   if (scopes_.size() < 128 && scope->values.capacity() <= 64)
