@@ -89,6 +89,11 @@ void testClosuresForAndKeywordAccess() {
 
   require(value.kind == glyph::script::ValueKind::Vector, "for returns vector");
   require(value.vector->size() == 3, "for mapped count");
+  const auto captured = vm.evalSource(R"(
+    (def readers (for [i [1 2 3]] (let [n (+ i 10)] (fn [] n))))
+    (let [i 7 n 8 n (+ i n)] (+ ((first readers)) ((last readers)) n))
+  )");
+  require(captured.number == 39, "escaped scopes and sequential shadowing");
   require((*value.vector)[0].number == 6.0, "closure first result");
   require((*value.vector)[2].number == 8.0, "closure last result");
 }

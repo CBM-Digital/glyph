@@ -91,6 +91,11 @@ public:
   glyph::game::NavigationSystem* navigation() const;
 
 private:
+  std::shared_ptr<Env> acquireScope(const std::shared_ptr<Env>& parent);
+  void releaseScope(std::shared_ptr<Env>& scope);
+  std::vector<std::shared_ptr<Env>> scopes_;
+  std::vector<std::vector<Value>> arguments_;
+
   Value evalList(const AstPtr& node, const std::shared_ptr<Env>& env);
   Value evalDef(const AstPtr& node, const std::shared_ptr<Env>& env);
   Value evalDefn(const AstPtr& node, const std::shared_ptr<Env>& env);

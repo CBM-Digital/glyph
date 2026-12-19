@@ -223,6 +223,10 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
 
   Value callee = eval(head, env);
   std::vector<Value> args;
+  if (!arguments_.empty()) {
+    args = std::move(arguments_.back());
+    arguments_.pop_back();
+  }
   args.reserve(node->children.size() - 1);
   for (std::size_t i = 1; i < node->children.size(); ++i) {
     args.push_back(eval(node->children[i], env));
@@ -232,11 +236,16 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
       callee.function->params.size() != args.size()) {
     auto fallback = nativeFallbacks_.find(head->id);
     if (fallback != nativeFallbacks_.end()) {
-      return call(fallback->second, args);
+      callee = fallback->second;
     }
   }
 
-  return call(std::move(callee), args);
+  Value result = call(std::move(callee), args);
+  if (args.capacity() <= 64 && arguments_.size() < 128) {
+    args.clear();
+    arguments_.push_back(std::move(args));
+  }
+  return result;
 }
 
 Value VM::evalDef(const AstPtr& node, const std::shared_ptr<Env>& env) {
@@ -271,6 +280,23 @@ Value VM::evalFn(const AstPtr& node, const std::shared_ptr<Env>& env) {
   return Value::functionValue(std::move(params), std::move(body), env);
 }
 
+std::shared_ptr<Env> VM::acquireScope(const std::shared_ptr<Env>& parent) {
+  if (scopes_.empty()) return std::make_shared<Env>(parent);
+  auto scope = std::move(scopes_.back());
+  scopes_.pop_back();
+  scope->parent = parent;
+  return scope;
+}
+
+void VM::releaseScope(std::shared_ptr<Env>& scope) {
+  // A closure may still need this frame, including after a loop iteration.
+  if (scope.use_count() != 1 || scopes_.size() >= 128 || scope->values.capacity() > 64) return;
+  scope->parent.reset();
+  scope->names.clear();
+  scope->values.clear();
+  scopes_.push_back(std::move(scope));
+}
+
 Value VM::evalLet(const AstPtr& node, const std::shared_ptr<Env>& env) {
   if (node->children.size() < 3 || node->children[1]->kind != AstKind::Vector) {
     throw RuntimeError("let expects a binding vector and body");
@@ -281,7 +307,7 @@ Value VM::evalLet(const AstPtr& node, const std::shared_ptr<Env>& env) {
     throw RuntimeError("let binding vector must contain symbol/value pairs");
   }
 
-  auto local = std::make_shared<Env>(env);
+  auto local = acquireScope(env);
   for (std::size_t i = 0; i < bindings.size(); i += 2) {
     if (bindings[i]->kind != AstKind::Symbol) {
       throw RuntimeError("let binding names must be symbols");
@@ -293,6 +319,7 @@ Value VM::evalLet(const AstPtr& node, const std::shared_ptr<Env>& env) {
   for (std::size_t i = 2; i < node->children.size(); ++i) {
     result = eval(node->children[i], local);
   }
+  releaseScope(local);
   return result;
 }
 
@@ -364,13 +391,14 @@ Value VM::evalFor(const AstPtr& node, const std::shared_ptr<Env>& env) {
   std::vector<Value> results;
   results.reserve(collection.vector->size());
   for (const auto& item : *collection.vector) {
-    auto local = std::make_shared<Env>(env);
+    auto local = acquireScope(env);
     local->define(itemName, item);
     Value result = Value::nil();
     for (std::size_t i = 2; i < node->children.size(); ++i) {
       result = eval(node->children[i], local);
     }
-    results.push_back(result);
+    releaseScope(local);
+    results.push_back(std::move(result));
   }
   return Value::vectorValue(std::move(results));
 }
@@ -455,7 +483,7 @@ Value VM::call(Value callee, const std::vector<Value>& args) {
       throw RuntimeError("function received the wrong number of arguments");
     }
 
-    auto local = std::make_shared<Env>(function.closure);
+    auto local = acquireScope(function.closure);
     for (std::size_t i = 0; i < args.size(); ++i) {
       local->define(function.params[i], args[i]);
     }
@@ -464,6 +492,7 @@ Value VM::call(Value callee, const std::vector<Value>& args) {
     for (const auto& expr : function.body) {
       result = eval(expr, local);
     }
+    releaseScope(local);
     return result;
   }
 

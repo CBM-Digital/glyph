@@ -16,6 +16,10 @@ struct Env : std::enable_shared_from_this<Env> {
   const Value* find(StringId name) const;
   std::optional<Value> lookup(StringId name) const;
 
+  // Local scopes are usually just a handful of bindings. Keep the keys
+  // together so a miss doesn't touch the (much larger) values.
+  std::vector<StringId> names;
+  std::vector<Value> values;
   std::shared_ptr<Env> parent;
   std::unordered_map<StringId, Value> bindings;
 };

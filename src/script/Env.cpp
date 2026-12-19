@@ -4,17 +4,25 @@ namespace glyph::script {
 
 Env::Env(std::shared_ptr<Env> parentEnv) : parent(std::move(parentEnv)) {}
 
-void Env::define(StringId name, Value value) { bindings[name] = std::move(value); }
+void Env::define(StringId name, Value value) {
+  if (!parent) {
+    bindings[name] = std::move(value);
+    return;
+  }
+  names.push_back(name);
+  values.push_back(std::move(value));
+}
 
 const Value* Env::find(StringId name) const {
-  auto found = bindings.find(name);
-  if (found != bindings.end()) {
-    return &found->second;
+  auto scope = this;
+  while (scope->parent) {
+    for (auto i = scope->names.size(); i > 0; --i) {
+      if (scope->names[i - 1] == name) return &scope->values[i - 1];
+    }
+    scope = scope->parent.get();
   }
-  if (parent) {
-    return parent->find(name);
-  }
-  return nullptr;
+  auto found = scope->bindings.find(name);
+  return found == scope->bindings.end() ? nullptr : &found->second;
 }
 
 std::optional<Value> Env::lookup(StringId name) const {
