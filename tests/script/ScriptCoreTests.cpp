@@ -98,6 +98,25 @@ void testClosuresForAndKeywordAccess() {
   require((*value.vector)[2].number == 8.0, "closure last result");
 }
 
+void testLocalFunctionLifetime() {
+  std::weak_ptr<glyph::script::Env> root;
+  {
+    glyph::script::VM vm;
+    root = vm.globals();
+    auto result = vm.evalSource(R"(
+      (let [sum (fn [n] (if (= n 0) 0 (+ n (sum (- n 1)))))] (sum 4))
+    )");
+    require(result.number == 10, "local recursion");
+  }
+  require(root.expired(), "local function must not retain its scope");
+  glyph::script::VM vm;
+  auto result = vm.evalSource(R"(
+    (def reader (let [x 42 f (fn [] x)] f))
+    (let [x 8] (reader))
+  )");
+  require(result.number == 42, "a returned local function keeps its scope");
+}
+
 void testParsedPrograms() {
   glyph::script::VM::ProgramCache cache;
   auto evaluate = [&](std::string include, bool extra) {
@@ -294,6 +313,7 @@ int main() {
     testInterpreterAcceptance();
     testSpecialForms();
     testClosuresForAndKeywordAccess();
+    testLocalFunctionLifetime();
     testParsedPrograms();
     testStdLibAcceptance();
     testMathStringAndBooleanStdLib();

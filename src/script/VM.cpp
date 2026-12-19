@@ -322,12 +322,21 @@ std::shared_ptr<Env> VM::acquireScope(const std::shared_ptr<Env>& parent) {
 }
 
 void VM::releaseScope(std::shared_ptr<Env>& scope) {
-  // A closure may still need this frame, including after a loop iteration.
-  if (scope.use_count() != 1 || scopes_.size() >= 128 || scope->values.capacity() > 64) return;
+  // A local function can own its own frame. Break the cycle only when
+  // every extra owner is a function held exclusively by this frame.
+  auto owners = scope.use_count();
+  if (owners != 1) {
+    for (const auto& value : scope->values) {
+      if (value.function && value.function.use_count() == 1 &&
+          value.function->closure == scope) --owners;
+    }
+    if (owners != 1) return;
+  }
   scope->parent.reset();
   scope->names.clear();
   scope->values.clear();
-  scopes_.push_back(std::move(scope));
+  if (scopes_.size() < 128 && scope->values.capacity() <= 64)
+    scopes_.push_back(std::move(scope));
 }
 
 Value VM::evalLet(const AstPtr& node, const std::shared_ptr<Env>& env) {
