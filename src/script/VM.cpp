@@ -157,6 +157,8 @@ const Value& VM::resolveSymbol(StringId id, const Env& env) const {
 
 Value VM::eval(const AstPtr& node, const std::shared_ptr<Env>& env) {
   switch (node->kind) {
+  case AstKind::Constant:
+    return *node->constant;
   case AstKind::Nil:
     return Value::nil();
   case AstKind::Bool:

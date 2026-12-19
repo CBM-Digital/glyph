@@ -117,6 +117,19 @@ void testLocalFunctionLifetime() {
   require(result.number == 42, "a returned local function keeps its scope");
 }
 
+void testLiteralCollections() {
+  glyph::script::VM vm;
+  auto result = vm.evalSource(R"(
+    (defn data [] {:a 1 :a 2 :nested [true nil "ok"]})
+    (defn dynamic [x] {:a (+ x 1)})
+    (def modified (assoc (data) :a 99))
+    (and (= (:a (data)) 2) (= (:a modified) 99)
+         (= (:nested (data)) [true nil "ok"])
+         (= (:a (dynamic 4)) 5) (= (:a (dynamic 5)) 6))
+  )");
+  require(result.boolean, "immutable literal data and dynamic function bodies");
+}
+
 void testParsedPrograms() {
   glyph::script::VM::ProgramCache cache;
   auto evaluate = [&](std::string include, bool extra) {
@@ -314,6 +327,7 @@ int main() {
     testSpecialForms();
     testClosuresForAndKeywordAccess();
     testLocalFunctionLifetime();
+    testLiteralCollections();
     testParsedPrograms();
     testStdLibAcceptance();
     testMathStringAndBooleanStdLib();

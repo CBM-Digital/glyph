@@ -1,6 +1,9 @@
 #include "script/Parser.h"
 
 #include "script/Error.h"
+#include "script/Value.h"
+
+#include <optional>
 
 #include <sstream>
 #include <utility>
@@ -103,6 +106,52 @@ AstPtr Parser::parseExpression() {
   throw ParseError(out.str());
 }
 
+namespace {
+// Fold only immutable data in expression positions. In particular, never
+// interpret parameter lists or let/for binding vectors as literal values.
+std::optional<Value> literalData(const AstNode& node) {
+  switch (node.kind) {
+  case AstKind::Nil: return Value::nil();
+  case AstKind::Bool: return Value::booleanValue(node.boolean);
+  case AstKind::Number: return Value::numberValue(node.number);
+  case AstKind::String: return Value::stringValue(node.text);
+  case AstKind::Keyword: return Value::keywordValue(node.id);
+  case AstKind::Vector: {
+    Value::Vector items;
+    items.reserve(node.children.size());
+    for (const auto& child : node.children) {
+      auto item = literalData(*child);
+      if (!item) return std::nullopt;
+      items.push_back(std::move(*item));
+    }
+    return Value::vectorValue(std::move(items));
+  }
+  case AstKind::Map: {
+    Value::Map fields;
+    for (const auto& [key, child] : node.entries) {
+      if (key->kind != AstKind::Keyword) return std::nullopt;
+      auto item = literalData(*child);
+      if (!item) return std::nullopt;
+      fields.insert_or_assign(key->id, std::move(*item));
+    }
+    return Value::mapValue(std::move(fields));
+  }
+  default: return std::nullopt;
+  }
+}
+
+void foldCollection(AstPtr& expression) {
+  if (expression->kind != AstKind::Map && expression->kind != AstKind::Vector) return;
+  if (auto value = literalData(*expression)) {
+    auto folded = std::make_shared<AstNode>();
+    folded->kind = AstKind::Constant;
+    folded->span = expression->span;
+    folded->constant = std::make_shared<Value>(std::move(*value));
+    expression = std::move(folded);
+  }
+}
+} // namespace
+
 AstPtr Parser::parseList(const Token& start) {
   auto out = node(AstKind::List, start);
   while (!check(TokenType::RightParen)) {
@@ -127,6 +176,11 @@ AstPtr Parser::parseList(const Token& start) {
     else if (name == "and") out->form = Form::And;
     else if (name == "or") out->form = Form::Or;
     else if (name == "game") out->form = Form::Game;
+
+    if ((out->form == Form::Def && out->children.size() == 3) ||
+        (out->form == Form::Defn && out->children.size() >= 4) ||
+        (out->form == Form::Fn && out->children.size() >= 3))
+      foldCollection(out->children.back());
   }
   return out;
 }

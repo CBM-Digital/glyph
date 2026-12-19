@@ -18,7 +18,8 @@ enum class AstKind : unsigned char {
   Keyword,
   List,
   Vector,
-  Map
+  Map,
+  Constant
 };
 
 struct SourceSpan {
@@ -27,6 +28,7 @@ struct SourceSpan {
   int column = 1;
 };
 
+struct Value;
 struct AstNode;
 using AstPtr = std::shared_ptr<AstNode>;
 
@@ -40,6 +42,7 @@ struct AstNode {
   double number = 0.0;
   SourceSpan span;
   std::string text;
+  std::shared_ptr<const Value> constant;
 
   std::vector<AstPtr> children;
   std::vector<std::pair<AstPtr, AstPtr>> entries;
