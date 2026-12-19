@@ -114,6 +114,21 @@ AstPtr Parser::parseList(const Token& start) {
     out->children.push_back(parseExpression());
   }
   consume(TokenType::RightParen, "expected ')'");
+  if (!out->children.empty() && out->children.front()->kind == AstKind::Symbol) {
+    const auto& name = out->children.front()->text;
+    if (name == "def") out->form = Form::Def;
+    else if (name == "defn") out->form = Form::Defn;
+    else if (name == "fn") out->form = Form::Fn;
+    else if (name == "let") out->form = Form::Let;
+    else if (name == "if") out->form = Form::If;
+    else if (name == "cond") out->form = Form::Cond;
+    else if (name == "case") out->form = Form::Case;
+    else if (name == "do") out->form = Form::Do;
+    else if (name == "for") out->form = Form::For;
+    else if (name == "and") out->form = Form::And;
+    else if (name == "or") out->form = Form::Or;
+    else if (name == "game") out->form = Form::Game;
+  }
   return out;
 }
 

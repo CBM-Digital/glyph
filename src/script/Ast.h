@@ -30,7 +30,10 @@ struct SourceSpan {
 struct AstNode;
 using AstPtr = std::shared_ptr<AstNode>;
 
+enum class Form { Call, Def, Defn, Fn, Let, If, Cond, Case, Do, For, And, Or, Game };
+
 struct AstNode {
+  Form form = Form::Call;
   AstKind kind = AstKind::Nil;
   SourceSpan span;
 

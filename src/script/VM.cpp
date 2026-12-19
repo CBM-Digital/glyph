@@ -127,7 +127,7 @@ Value VM::eval(const AstPtr& node, const std::shared_ptr<Env>& env) {
   case AstKind::Keyword:
     return Value::keywordValue(node->id);
   case AstKind::Symbol: {
-    auto value = env->lookup(node->id);
+    auto value = env->find(node->id);
     if (!value) {
       throw RuntimeError("undefined symbol: " + std::string(interner_.resolve(node->id)));
     }
@@ -198,44 +198,27 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
   }
 
   const AstPtr& head = node->children[0];
-  if (head->kind == AstKind::Symbol) {
-    const std::string name = symbolName(head);
-    if (name == "def") {
-      return evalDef(node, env);
-    }
-    if (name == "defn") {
-      return evalDefn(node, env);
-    }
-    if (name == "fn") {
-      return evalFn(node, env);
-    }
-    if (name == "let") {
-      return evalLet(node, env);
-    }
-    if (name == "if") {
-      return evalIf(node, env);
-    }
-    if (name == "cond") {
-      return evalCond(node, env);
-    }
-    if (name == "case") {
-      return evalCase(node, env);
-    }
-    if (name == "do") {
-      return evalDo(node, env);
-    }
-    if (name == "for") {
-      return evalFor(node, env);
-    }
-    if (name == "and") {
-      return evalAnd(node, env);
-    }
-    if (name == "or") {
-      return evalOr(node, env);
-    }
-    if (name == "game") {
-      return evalGame(node, env);
-    }
+  switch (node->form) {
+  case Form::Def: return evalDef(node, env);
+  case Form::Defn: return evalDefn(node, env);
+  case Form::Fn: return evalFn(node, env);
+  case Form::Let: return evalLet(node, env);
+  case Form::If: return evalIf(node, env);
+  case Form::Cond: return evalCond(node, env);
+  case Form::Case: return evalCase(node, env);
+  case Form::Do: return evalDo(node, env);
+  case Form::For: return evalFor(node, env);
+  case Form::And: return evalAnd(node, env);
+  case Form::Or: return evalOr(node, env);
+  case Form::Game: return evalGame(node, env);
+  case Form::Call: break;
+  }
+
+  if (head->kind == AstKind::Keyword && node->children.size() == 2) {
+    const Value target = eval(node->children[1], env);
+    if (!target.map) throw RuntimeError("keyword call expects a map and optional fallback");
+    auto found = target.map->find(head->id);
+    return found == target.map->end() ? Value::nil() : found->second;
   }
 
   Value callee = eval(head, env);
