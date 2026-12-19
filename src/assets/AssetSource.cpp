@@ -30,12 +30,7 @@ std::optional<std::string> IAssetSource::readText(std::string_view path) const {
   if (!bytes) {
     return std::nullopt;
   }
-  std::string text;
-  text.reserve(bytes->size());
-  for (std::uint8_t byte : *bytes) {
-    text.push_back(static_cast<char>(byte));
-  }
-  return text;
+  return std::string(bytes->begin(), bytes->end());
 }
 
 std::optional<std::filesystem::file_time_type> IAssetSource::lastWriteTime(std::string_view) const {
@@ -58,7 +53,13 @@ std::optional<std::vector<std::uint8_t>> FilesystemAssetSource::readBytes(std::s
   if (!input) {
     return std::nullopt;
   }
-  return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+  // Read blocks rather than advancing a stream iterator for every byte.
+  std::vector<std::uint8_t> bytes;
+  char block[16384];
+  while (input.read(block, sizeof(block)) || input.gcount()) {
+    bytes.insert(bytes.end(), block, block + input.gcount());
+  }
+  return bytes;
 }
 
 bool FilesystemAssetSource::exists(std::string_view path) const {
