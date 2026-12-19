@@ -2,6 +2,7 @@
 
 #include "core/Types.h"
 
+#include <array>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -17,6 +18,8 @@ public:
   bool sameIds(const StringInterner& other) const { return fromId_ == other.fromId_; }
 
 private:
+  // Direct-mapped hints for frequently repeated render and state keys.
+  std::array<StringId, 128> recent_{};
   std::unordered_map<std::string, StringId> toId_;
   std::vector<std::string> fromId_;
 };
