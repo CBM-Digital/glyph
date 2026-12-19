@@ -72,6 +72,14 @@ public:
   void restoreRandom(const std::mt19937& state) { random_ = state; }
 
   using SourceReader = std::function<std::optional<std::string>(const std::string&)>;
+  // Test suites can share syntax across independent game starts. Never
+  // retain globals, closures or any other evaluated state here.
+  struct ProgramCache {
+    StringInterner before, after;
+    std::vector<std::pair<std::string, std::string>> sources;
+    std::vector<AstPtr> program;
+  };
+  void setProgramCache(ProgramCache* cache) { programCache_ = cache; }
   Value evalSource(std::string_view source, std::string file = "<input>", const SourceReader& read = {});
   Value evalProgram(const std::vector<AstPtr>& program);
   Value eval(const AstPtr& node, const std::shared_ptr<Env>& env);
@@ -91,6 +99,7 @@ public:
   glyph::game::NavigationSystem* navigation() const;
 
 private:
+  ProgramCache* programCache_ = nullptr;
   std::shared_ptr<Env> acquireScope(const std::shared_ptr<Env>& parent);
   void releaseScope(std::shared_ptr<Env>& scope);
   std::vector<std::shared_ptr<Env>> scopes_;

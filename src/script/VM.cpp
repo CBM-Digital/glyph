@@ -5,6 +5,7 @@
 #include "script/Native.h"
 #include "script/Parser.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <unordered_set>
 #include <sstream>
@@ -23,6 +24,7 @@ VM::~VM() { if (globals_) globals_->bindings.clear(); }
 VM& VM::operator=(VM&& other) noexcept {
   if (this == &other) return *this;
   if (globals_) globals_->bindings.clear();
+  programCache_ = other.programCache_;
   capture = std::move(other.capture);
   profile_=other.profile_;
   unfocusedPolicy = other.unfocusedPolicy;
@@ -55,7 +57,10 @@ struct SourceLoader {
   std::unordered_set<std::string> loaded;
   std::vector<AstPtr> program;
 
+  VM::ProgramCache* cache;
+
   void append(std::string_view source, const std::string& file) {
+    if (cache) cache->sources.emplace_back(file, source);
     active.insert(file);
     std::vector<Token> tokens;
     try {
@@ -97,7 +102,29 @@ struct SourceLoader {
 } // namespace
 
 Value VM::evalSource(std::string_view source, std::string file, const SourceReader& read) {
-  SourceLoader loader{interner_, read, {}, {}, {}};
+  auto* cache = programCache_;
+  if (cache) {
+    // Parsed symbol IDs depend on the exact order of native registrations.
+    // Check the whole include graph too, even when the entry is unchanged.
+    const auto& files = cache->sources;
+    if (!files.empty() && files.front().first == file && files.front().second == source &&
+        interner_.sameIds(cache->before) &&
+        std::all_of(files.begin() + 1, files.end(), [&](const auto& entry) {
+          return read && read(entry.first) == entry.second;
+        })) {
+      interner_ = cache->after;
+      return evalProgram(cache->program);
+    }
+    ProgramCache next;
+    next.before = interner_;
+    SourceLoader loader{interner_, read, {}, {}, {}, &next};
+    loader.append(source, file);
+    next.after = interner_;
+    next.program = std::move(loader.program);
+    *cache = std::move(next);
+    return evalProgram(cache->program);
+  }
+  SourceLoader loader{interner_, read, {}, {}, {}, nullptr};
   loader.append(source, file);
   return evalProgram(loader.program);
 }

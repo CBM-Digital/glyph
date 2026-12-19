@@ -78,6 +78,8 @@ void event(runtime::RuntimeShell& game, const Args& step, const StringInterner& 
 }
 
 struct Session {
+  explicit Session(VM::ProgramCache& cache) : cache(cache) {}
+  VM::ProgramCache& cache;
   std::uint64_t tick = 0;
   std::uint32_t seed = 1;
   static constexpr std::uint32_t defaultEpoch = 946684800;
@@ -87,6 +89,7 @@ struct Session {
   std::time_t now() const { return static_cast<std::time_t>(epoch + tick / 60); }
 
   void configure(VM& vm) {
+    vm.setProgramCache(&cache);
     vm.seedRandom(seed);
     script::installClock(vm, [this] { return now(); }, true);
   }
@@ -251,6 +254,7 @@ struct Suite {
   fs::path root;
   Results& results;
   VM vm;
+  VM::ProgramCache cache;
   std::unique_ptr<Session> session;
   std::set<std::string> tests;
   std::set<std::string> snapshots;
@@ -299,7 +303,7 @@ struct Suite {
   void runCase(const std::string& name, const Value& body) {
     if (session) throw RuntimeError("nested test");
     if (!tests.insert(name).second) throw RuntimeError("duplicate test " + name);
-    session = std::make_unique<Session>();
+    session = std::make_unique<Session>(cache);
     assertions = 0;
     vm.seedRandom(1);
     try {

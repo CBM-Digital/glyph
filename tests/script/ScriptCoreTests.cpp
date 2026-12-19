@@ -98,6 +98,23 @@ void testClosuresForAndKeywordAccess() {
   require((*value.vector)[2].number == 8.0, "closure last result");
 }
 
+void testParsedPrograms() {
+  glyph::script::VM::ProgramCache cache;
+  auto evaluate = [&](std::string include, bool extra) {
+    glyph::script::VM vm;
+    if (extra) vm.interner().intern("different-prefix");
+    vm.setProgramCache(&cache);
+    auto value = vm.evalSource(R"((include "defs.glyph") (:x data))", "main.glyph",
+                               [&](const std::string&) { return include; });
+    vm.defineGlobal("data", glyph::script::Value::nil());
+    return value.number;
+  };
+  require(evaluate("(def data {:x 1})", false) == 1, "initial program");
+  require(evaluate("(def data {:x 1})", false) == 1, "fresh globals");
+  require(evaluate("(def data {:x 2})", false) == 2, "changed include");
+  require(evaluate("(def data {:x 2})", true) == 2, "changed interner");
+}
+
 void testStdLibAcceptance() {
   glyph::script::VM vm;
   const auto value = vm.evalSource("(update-in {:player {:x 10}} [:player :x] + 5)");
@@ -277,6 +294,7 @@ int main() {
     testInterpreterAcceptance();
     testSpecialForms();
     testClosuresForAndKeywordAccess();
+    testParsedPrograms();
     testStdLibAcceptance();
     testMathStringAndBooleanStdLib();
     testMapStdLib();
