@@ -115,6 +115,38 @@ struct Session {
     game.loadGameBundle(file);
   }
 
+  // Glyph collections are immutable. Keep one snapshot alive so unchanged
+  // fields can share their translated values without relying on raw addresses.
+  Value previousState;
+  Value previousResult;
+
+  Value state(StringInterner& names) {
+    auto& host = game.host();
+    const auto& current = host.state();
+    const auto& source = host.vm().interner();
+    if (!current.map) return script::remapValue(current, source, names);
+    if (current.map == previousState.map) return previousResult;
+
+    std::map<StringId, Value> fields;
+    for (const auto& [key, item] : *current.map) {
+      if (previousState.map && (item.map || item.vector)) {
+        auto old = previousState.map->find(key);
+        if (old != previousState.map->end() && old->second.map == item.map &&
+            old->second.vector == item.vector) {
+          const auto id = names.intern(source.resolve(key));
+          fields.emplace(id, previousResult.map->at(id));
+          continue;
+        }
+      }
+      // Preserve remapValue's child-before-key interning order.
+      auto translated = script::remapValue(item, source, names);
+      fields.emplace(names.intern(source.resolve(key)), std::move(translated));
+    }
+    previousState = current;
+    previousResult = Value::mapValue(std::move(fields));
+    return previousResult;
+  }
+
   void advance(std::uint32_t ticks = 1) {
     while (ticks--) {
       ++tick;
@@ -349,8 +381,7 @@ struct Suite {
     });
     bind("test/state", 0, 0, [this](const Args&) {
       ensureStarted();
-      auto& host = session->game.host();
-      return script::remapValue(host.state(), host.vm().interner(), vm.interner());
+      return session->state(vm.interner());
     });
     bind("test/view", 0, 0, [this](const Args&) {
       ensureStarted();

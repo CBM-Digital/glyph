@@ -24,8 +24,11 @@
     (test/eq (:score (test/state)) 9)
     (test/eq (:roll (test/state)) 42)
     (test/eq (:year (:started (test/state))) 1970)
-    (test/play [[:key :add] [:wait 58]])
-    (test/eq (:epoch (:now (test/state))) 1)
+    (let [before (test/state)]
+      (test/play [[:key :add] [:wait 58]])
+      (test/eq (:epoch (:now (test/state))) 1)
+      (test/eq (:started (test/state)) (:started before))
+      (test/eq (:score before) 9))
     (test/play [[:key :next]])
     (test/eq (test/scene) "next.glyph")
     (test/eq (test/state) {:score 10 :epoch 1})
