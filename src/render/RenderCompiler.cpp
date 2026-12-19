@@ -41,7 +41,7 @@ void RenderCompiler::compileNode(const script::Value& node, std::vector<DrawComm
     return;
   }
   if (node.kind == script::ValueKind::Vector) {
-    for (const auto& child : *node.vector) {
+    for (const auto& child : *node.vector()) {
       compileNode(child, commands, inLighting);
     }
     return;
@@ -70,7 +70,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
     commands.push_back(DrawCommand{.type = DrawCommandType::DrawImage,
                                    .x = numberField(node, ":x", 0), .y = numberField(node, ":y", 0),
                                    .scale = scale,
-                                   .handle = handle ? handle->image : nullptr});
+                                   .handle = handle ? handle->image() : nullptr});
     return;
   }
   if (type == ":lighting") {
@@ -198,14 +198,14 @@ DrawCommand RenderCompiler::compileLine(const script::Value& node) const {
   const script::Value* angle = get(node, ":angle");
   const script::Value* length = get(node, ":length");
   if (from && angle && length) {
-    if (from->kind != script::ValueKind::Vector || from->vector->size() < 2 ||
-        (*from->vector)[0].kind != script::ValueKind::Number ||
-        (*from->vector)[1].kind != script::ValueKind::Number ||
+    if (from->kind != script::ValueKind::Vector || from->vector()->size() < 2 ||
+        (*from->vector())[0].kind != script::ValueKind::Number ||
+        (*from->vector())[1].kind != script::ValueKind::Number ||
         angle->kind != script::ValueKind::Number || length->kind != script::ValueKind::Number) {
       fail("line :from/:angle/:length fields are malformed");
     }
-    command.x1 = (*from->vector)[0].number;
-    command.y1 = (*from->vector)[1].number;
+    command.x1 = (*from->vector())[0].number;
+    command.y1 = (*from->vector())[1].number;
     const double radians = angle->number * 3.14159265358979323846 / 180.0;
     command.x2 = command.x1 + std::cos(radians) * length->number;
     command.y2 = command.y1 + std::sin(radians) * length->number;
@@ -326,8 +326,8 @@ const script::Value* RenderCompiler::get(const script::Value& map, std::string_v
     return nullptr;
   }
   const auto id = interner_.intern(key);
-  auto found = map.map->find(id);
-  if (found == map.map->end()) {
+  auto found = map.map()->find(id);
+  if (found == map.map()->end()) {
     return nullptr;
   }
   return &found->second;
@@ -369,10 +369,10 @@ std::pair<double, double> RenderCompiler::anchorField(const script::Value& map, 
   if (!value) {
     return fallback;
   }
-  if (value->kind == script::ValueKind::Vector && value->vector->size() == 2 &&
-      (*value->vector)[0].kind == script::ValueKind::Number &&
-      (*value->vector)[1].kind == script::ValueKind::Number) {
-    return {(*value->vector)[0].number, (*value->vector)[1].number};
+  if (value->kind == script::ValueKind::Vector && value->vector()->size() == 2 &&
+      (*value->vector())[0].kind == script::ValueKind::Number &&
+      (*value->vector())[1].kind == script::ValueKind::Number) {
+    return {(*value->vector())[0].number, (*value->vector())[1].number};
   }
   if (value->kind == script::ValueKind::Keyword) {
     const auto name = interner_.resolve(value->id);
@@ -408,12 +408,12 @@ std::pair<double, double> RenderCompiler::anchorField(const script::Value& map, 
 }
 
 assets::SourceRect RenderCompiler::sourceRectField(const script::Value& value, std::string_view key) const {
-  if (value.kind != script::ValueKind::Vector || value.vector->size() != 4) {
+  if (value.kind != script::ValueKind::Vector || value.vector()->size() != 4) {
     fail(std::string("render field must be source rect ") + std::string(key));
   }
   assets::SourceRect rect;
   for (std::size_t i = 0; i < 4; ++i) {
-    const script::Value& item = (*value.vector)[i];
+    const script::Value& item = (*value.vector())[i];
     if (item.kind != script::ValueKind::Number || std::floor(item.number) != item.number) {
       fail(std::string("source rect values must be integers ") + std::string(key));
     }
@@ -473,7 +473,7 @@ const std::vector<script::Value>& RenderCompiler::childrenField(const script::Va
   if (value->kind != script::ValueKind::Vector) {
     fail("render children field must be a vector");
   }
-  return *value->vector;
+  return *value->vector();
 }
 
 

@@ -149,7 +149,7 @@ void testCapture(platform::SDLState& sdl) {
       require(frozen[90 * w + 160] != frozen[90 * w + 8], "missing light");
       auto icon = vm.interner().intern(":icon");
       sdl.textures[icon] = platform::textureFromPixels(renderer, std::vector<Uint32>(64, 0xff00ff00), 8, 8);
-      auto photo = shell.host().state().map->at(vm.interner().intern(":photo"));
+      auto photo = shell.host().state().map()->at(vm.interner().intern(":photo"));
       vm.defineGlobal("photo", photo);
       auto controls = present(R"((group (draw-image photo)
           (rect :x 12 :y 12 :w 32 :h 8 :color "#ff2080")
@@ -180,7 +180,7 @@ void testCapture(platform::SDLState& sdl) {
   platform::consumeEvent(sdl, shell, reset, running);
   require(!vm.capture->live && vm.evalSource("(= (capture-error) :context-lost)").boolean, "stale handle");
   present();
-  require(bool(vm.evalSource("(capture-frame)").image), "capture after reset");
+  require(bool(vm.evalSource("(capture-frame)").image()), "capture after reset");
   sdl.capture.reset();
 }
 

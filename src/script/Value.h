@@ -17,7 +17,7 @@ struct Value;
 
 using NativeFn = std::function<Value(VM&, const std::vector<Value>&)>;
 
-enum class ValueKind {
+enum class ValueKind : unsigned char {
   Nil,
   Bool,
   Number,
@@ -47,19 +47,24 @@ struct NativeFunctionObject {
 struct ImageHandle {};
 
 struct Value {
-  std::shared_ptr<ImageHandle> image;
   ValueKind kind = ValueKind::Nil;
-
   bool boolean = false;
-  double number = 0.0;
   StringId id = 0;
+  double number = 0.0;
   std::string text;
 
-  std::shared_ptr<std::vector<Value>> vector;
-  std::shared_ptr<std::map<StringId, Value>> map;
-  std::shared_ptr<FunctionObject> function;
-  std::shared_ptr<NativeFunctionObject> native;
+  using Vector = std::vector<Value>;
+  using Map = std::map<StringId, Value>;
+  const Vector* vector() const { return get<Vector>(ValueKind::Vector); }
+  const Map* map() const { return get<Map>(ValueKind::Map); }
+  const FunctionObject* function() const { return get<FunctionObject>(ValueKind::Function); }
+  const NativeFunctionObject* native() const { return get<NativeFunctionObject>(ValueKind::NativeFunction); }
+  bool uniqueFunction() const { return function() && object_.use_count() == 1; }
+  std::shared_ptr<ImageHandle> image() const {
+    return kind == ValueKind::Image ? std::static_pointer_cast<ImageHandle>(object_) : nullptr;
+  }
 
+  static Value imageValue(std::shared_ptr<ImageHandle> image);
   static Value nil();
   static Value booleanValue(bool value);
   static Value numberValue(double value);
@@ -70,6 +75,14 @@ struct Value {
   static Value functionValue(std::vector<StringId> params, std::vector<AstPtr> body,
                              std::shared_ptr<Env> closure);
   static Value nativeValue(StringId name, NativeFn fn, int minArgs = 0, int maxArgs = -1);
+
+private:
+  // Exactly one heap object can be active. Factories pair its type with
+  // the tag, and shared_ptr retains the original typed deleter.
+  std::shared_ptr<void> object_;
+  template<class T> const T* get(ValueKind expected) const {
+    return kind == expected ? static_cast<const T*>(object_.get()) : nullptr;
+  }
 };
 
 enum class Transfer { PlainData, Reload };

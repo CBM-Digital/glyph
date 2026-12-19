@@ -23,7 +23,7 @@ static void testWindowFocus() {
   const auto blur = [&] { send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_FOCUS_LOST); };
   const auto focus = [&] { send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_FOCUS_GAINED, 500); };
   const auto tick = [&] { shell.tick(game::GameHost::fixedDt); };
-  const auto field = [&](const char* name) { return shell.host().state().map->at(vm.interner().intern(name)).number; };
+  const auto field = [&](const char* name) { return shell.host().state().map()->at(vm.interner().intern(name)).number; };
   const auto press = [&](int key) {
     send(SDL_KEYDOWN, key);
     send(SDL_KEYUP, key);
@@ -47,7 +47,7 @@ static void testWindowFocus() {
   send(SDL_FINGERDOWN);
   send(SDL_MOUSEBUTTONDOWN);
   const auto start = field(":time");
-  const auto asleep = [&] { return shell.host().state().map->at(vm.interner().intern(":sleeping")).boolean; };
+  const auto asleep = [&] { return shell.host().state().map()->at(vm.interner().intern(":sleeping")).boolean; };
   const auto focusedTime = field(":focused-time");
   int frames = 0;
   for (int i = 0; i < 120; ++i) {
@@ -634,12 +634,12 @@ int main(int argc, char** argv){try {
  const auto touch=[&](Uint32 type,SDL_FingerID finger,float x,float y){SDL_Event e{};e.type=type;e.tfinger.fingerId=finger;e.tfinger.x=x/480;e.tfinger.y=y/360;platform::consumeEvent(sdl,ski,e,running);};
  touch(SDL_FINGERDOWN,1,240,290);ski.tick(game::GameHost::fixedDt);
  auto phaseId=ski.host().vm().interner().intern(":phase");
- check(ski.host().state().map->at(phaseId).id==ski.host().vm().interner().intern(":play"),"touch Start is not intercepted by steering pad");
+ check(ski.host().state().map()->at(phaseId).id==ski.host().vm().interner().intern(":play"),"touch Start is not intercepted by steering pad");
  touch(SDL_FINGERUP,1,240,290);ski.tick(game::GameHost::fixedDt);
  touch(SDL_FINGERDOWN,2,100,240);touch(SDL_FINGERMOTION,2,150,280);
  touch(SDL_FINGERDOWN,3,400,270);ski.tick(game::GameHost::fixedDt);
  check(ski.input().axis(ski.host().vm().interner().intern(":move-x"))==1,"touch steering survives a second contact");
- check(ski.host().state().map->at(ski.host().vm().interner().intern(":air")).number>0,"second finger jumps while steering");
+ check(ski.host().state().map()->at(ski.host().vm().interner().intern(":air")).number>0,"second finger jumps while steering");
  touch(SDL_FINGERUP,3,400,270);
  check(ski.input().axis(ski.host().vm().interner().intern(":move-x"))==1,"releasing jump preserves steering");
  platform::setLifecyclePaused(sdl,ski,true);

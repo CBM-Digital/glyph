@@ -376,10 +376,10 @@ Value ImageStore::request(std::string op, const std::vector<Value>& args, Read r
   request_.op = op;
   phase_ = Phase::Reading;
   try {
-    if (op == "save") request_.encoded = encode(read(args[0].image));
+    if (op == "save") request_.encoded = encode(read(args[0].image()));
     if (op == "set") {
-      check(args[0].vector && args[0].vector->size() <= maxObjects, ":invalid-manifest");
-      for (const auto& id : *args[0].vector) {
+      check(args[0].vector() && args[0].vector()->size() <= maxObjects, ":invalid-manifest");
+      for (const auto& id : *args[0].vector()) {
         check(id.kind == ValueKind::String && id.text.size() == 32, ":invalid-manifest");
         request_.ids.push_back(id.text);
       }
@@ -393,8 +393,8 @@ Value ImageStore::request(std::string op, const std::vector<Value>& args, Read r
       request_.width = dimension(args[1], 320);
       request_.height = dimension(args[2], 180);
       if (args[0].kind != ValueKind::String) {
-        check(args[0].image && read, ":invalid-image");
-        request_.preview = reduce(read(args[0].image), request_.width, request_.height);
+        check(args[0].image() && read, ":invalid-image");
+        request_.preview = reduce(read(args[0].image()), request_.width, request_.height);
         phase_ = Phase::Done;
         return Value::numberValue(token_);
       }
@@ -432,10 +432,10 @@ Value ImageStore::result(const Value& token, StringInterner& names, Load load, L
     } else if (r.op == "preview") {
       if (!r.ids.empty()) r.preview = reduce(decode(objects_.at(r.ids.front())), r.width, r.height);
       value = preview(std::move(r.preview));
-      check(bool(value.image), ":preview-limit");
+      check(bool(value.image()), ":preview-limit");
     } else if (r.op == "load") {
       value = load(decode(objects_.at(r.ids.front())));
-      check(bool(value.image), ":busy");
+      check(bool(value.image()), ":busy");
     } else if (r.op == "manifest" || r.op == "list") {
       std::vector<Value> items;
       if (r.op == "manifest") {

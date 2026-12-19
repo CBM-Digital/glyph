@@ -1956,8 +1956,8 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     const auto phaseId=shell.host().vm().interner().intern(":phase");
     const auto playId=shell.host().vm().interner().intern(":play");
     const bool skiing=shell.host().vm().interner().resolve(shell.host().definition().id)==":alpine-rush" &&
-      state.kind==script::ValueKind::Map && state.map->contains(phaseId) &&
-      state.map->at(phaseId).kind==script::ValueKind::Keyword && state.map->at(phaseId).id==playId;
+      state.kind==script::ValueKind::Map && state.map()->contains(phaseId) &&
+      state.map()->at(phaseId).kind==script::ValueKind::Keyword && state.map()->at(phaseId).id==playId;
     if(skiing && !sdl.userPaused && pos.y>90) {
       if(pos.x<320 && !sdl.steeringFinger) { sdl.steeringFinger=event.tfinger.fingerId; sdl.steeringOrigin=pos; }
       else if(!sdl.activeFinger) { sdl.activeFinger=event.tfinger.fingerId; sdl.touchJump=true; }

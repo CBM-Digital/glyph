@@ -74,11 +74,11 @@ std::string encodeValue(const Value& value, const StringInterner& names, unsigne
     case ValueKind::Keyword: return std::string(names.resolve(value.id));
     case ValueKind::Vector:
       out << '[';
-      for (const auto& v : *value.vector) out << encodeValue(v,names,depth+1) << ' ';
+      for (const auto& v : *value.vector()) out << encodeValue(v,names,depth+1) << ' ';
       out << ']'; return out.str();
     case ValueKind::Map:
       out << '{';
-      for (const auto& [key,v] : *value.map) out << names.resolve(key) << ' ' << encodeValue(v,names,depth+1) << ' ';
+      for (const auto& [key,v] : *value.map()) out << names.resolve(key) << ' ' << encodeValue(v,names,depth+1) << ' ';
       out << '}'; return out.str();
     default: throw RuntimeError("profile values must be plain data");
   }
@@ -129,16 +129,16 @@ Record inspectBytes(const std::string& bytes, const std::string& key, int schema
     StringInterner names;
     const auto root = decode(bytes, names);
     if (root.kind != ValueKind::Map) return {};
-    const auto& version = root.map->at(names.intern(":version"));
+    const auto& version = root.map()->at(names.intern(":version"));
     if (version.kind != ValueKind::Number) return {};
     if (version.number > 1) return {Kind::Future, {}};
-    const auto& data = root.map->at(names.intern(":data"));
+    const auto& data = root.map()->at(names.intern(":data"));
     if (version.number != 1 || data.kind != ValueKind::Map) return {};
-    if (schema && data.map->contains(names.intern(key))) {
-      const auto& game = data.map->at(names.intern(key));
+    if (schema && data.map()->contains(names.intern(key))) {
+      const auto& game = data.map()->at(names.intern(key));
       if (game.kind != ValueKind::Map) return {};
-      const auto it = game.map->find(names.intern(":schema"));
-      if (it != game.map->end()) {
+      const auto it = game.map()->find(names.intern(":schema"));
+      if (it != game.map()->end()) {
         const auto& v = it->second;
         if (v.kind != ValueKind::Number) return {};
         if (v.number > schema) return {Kind::Future, {}};
@@ -146,7 +146,7 @@ Record inspectBytes(const std::string& bytes, const std::string& key, int schema
       }
     }
     Record result{Kind::Valid, {}};
-    for (const auto& [id, value] : *data.map)
+    for (const auto& [id, value] : *data.map())
       result.entries[std::string(names.resolve(id))] = encode(value, names);
     return result;
   } catch (const std::exception&) { return {}; }
@@ -343,7 +343,7 @@ bool ProfileStore::flush(const std::map<std::string, std::string>& next) {
 bool ProfileStore::complete(const script::Value& result,StringInterner& names) {
   using namespace script;
   if(result.kind!=ValueKind::Map) throw RuntimeError("arcade/complete requires a result map");
-  const auto field=[&](const Value& v,const char* k,Value fallback){ auto it=v.map->find(names.intern(k)); return it==v.map->end()?fallback:it->second; };
+  const auto field=[&](const Value& v,const char* k,Value fallback){ auto it=v.map()->find(names.intern(k)); return it==v.map()->end()?fallback:it->second; };
   const auto game=field(result,":game",Value::nil());
   const auto score=field(result,":score",Value::numberValue(0));
   const auto medals=field(result,":medals",Value::numberValue(0));
@@ -353,7 +353,7 @@ bool ProfileStore::complete(const script::Value& result,StringInterner& names) {
   if(previous.kind!=ValueKind::Map) previous=Value::mapValue({});
   const auto best=field(previous,":score",Value::numberValue(0));
   const auto medal=field(previous,":medals",Value::numberValue(0));
-  auto record=*result.map;
+  auto record=*result.map();
   record[names.intern(":score")]=Value::numberValue(std::max(score.number,best.kind==ValueKind::Number?best.number:0));
   record[names.intern(":medals")]=Value::numberValue(std::max(medals.number,medal.kind==ValueKind::Number?medal.number:0));
   return set(key,Value::mapValue(std::move(record)),names);

@@ -46,7 +46,7 @@ void testPrivateImages(platform::SDLState& sdl) {
       for (int i = 0; i < 53; ++i) frame();
       frozen = frame(true);
       require(frozen[13*320+13] != 0xff2080, "UI captured");
-      vm.defineGlobal("source", shell.host().state().map->at(names.intern(":photo")));
+      vm.defineGlobal("source", shell.host().state().map()->at(names.intern(":photo")));
       expect("(= (png-status (png-prepare source 1.5)) :failed)");
       vm.defineGlobal("p", vm.evalSource("(png-prepare source 3)"));
       for (int i = 0; i < 6; ++i) {
@@ -75,7 +75,7 @@ void testPrivateImages(platform::SDLState& sdl) {
     } else {
       require(frame() == frozen && vm.capture->loaded, "restart changed pixels");
       vm.defineGlobal("id", id);
-      vm.defineGlobal("source", shell.host().state().map->at(names.intern(":old")));
+      vm.defineGlobal("source", shell.host().state().map()->at(names.intern(":old")));
       vm.defineGlobal("p", vm.evalSource("(png-prepare source 3)"));
       auto& png = vm.capture->png;
       for (int i = 0; i < 6; ++i) png.step();
@@ -131,9 +131,7 @@ void testPrivateImages(platform::SDLState& sdl) {
           match |= pair[(y+45)*320+x] == original[(2*y+dy)*320+2*(x%160)+dx];
         require(match, "comparison sampling");
       }
-      Value photo;
-      photo.kind = script::ValueKind::Image;
-      photo.image = vm.capture->live;
+      Value photo = Value::imageValue(vm.capture->live);
       vm.defineGlobal("photo", photo);
       vm.defineGlobal("second", vm.evalSource("(:value (image-result (image-save! photo)))"));
       expect("(= (:value (image-result (image-collect!))) 0)");
@@ -168,7 +166,7 @@ void testPrivateImages(platform::SDLState& sdl) {
     return image;
   });
   auto result = full.result(token, names, {});
-  require(result.map->at(names.intern(":error")).id == names.intern(":quota"), "quota failure");
+  require(result.map()->at(names.intern(":error")).id == names.intern(":quota"), "quota failure");
   fs::remove_all(dir);
 }
 }

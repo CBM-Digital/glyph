@@ -33,8 +33,8 @@ const script::Value* mapField(const script::Value& map, StringInterner& interner
   if (map.kind != script::ValueKind::Map) {
     return nullptr;
   }
-  auto found = map.map->find(interner.intern(key));
-  return found == map.map->end() ? nullptr : &found->second;
+  auto found = map.map()->find(interner.intern(key));
+  return found == map.map()->end() ? nullptr : &found->second;
 }
 
 int sourceRectNumber(const script::Value& value, std::string_view field) {
@@ -45,14 +45,14 @@ int sourceRectNumber(const script::Value& value, std::string_view field) {
 }
 
 SourceRect parseSourceRect(const script::Value& value, std::string_view field) {
-  if (value.kind != script::ValueKind::Vector || value.vector->size() != 4) {
+  if (value.kind != script::ValueKind::Vector || value.vector()->size() != 4) {
     throw script::RuntimeError(std::string(field) + " source rect must be [x y w h]");
   }
   SourceRect rect;
-  rect.x = sourceRectNumber((*value.vector)[0], field);
-  rect.y = sourceRectNumber((*value.vector)[1], field);
-  rect.w = sourceRectNumber((*value.vector)[2], field);
-  rect.h = sourceRectNumber((*value.vector)[3], field);
+  rect.x = sourceRectNumber((*value.vector())[0], field);
+  rect.y = sourceRectNumber((*value.vector())[1], field);
+  rect.w = sourceRectNumber((*value.vector())[2], field);
+  rect.h = sourceRectNumber((*value.vector())[3], field);
   if (rect.x < 0 || rect.y < 0 || rect.w <= 0 || rect.h <= 0) {
     throw script::RuntimeError(std::string(field) +
                                " source rect x/y must be non-negative and width/height positive");
@@ -65,11 +65,11 @@ std::pair<int, int> parseGridPair(const script::Value& value, std::string_view f
   if (value.kind == script::ValueKind::Nil) {
     return fallback;
   }
-  if (value.kind != script::ValueKind::Vector || value.vector->size() != 2) {
+  if (value.kind != script::ValueKind::Vector || value.vector()->size() != 2) {
     throw script::RuntimeError(std::string(field) + " must be [x y]");
   }
-  const int x = sourceRectNumber((*value.vector)[0], field);
-  const int y = sourceRectNumber((*value.vector)[1], field);
+  const int x = sourceRectNumber((*value.vector())[0], field);
+  const int y = sourceRectNumber((*value.vector())[1], field);
   if (x < 0 || y < 0) {
     throw script::RuntimeError(std::string(field) + " values must be non-negative");
   }
@@ -102,7 +102,7 @@ void parseGridFrames(AssetInfo& info, const script::Value& grid, StringInterner&
     throw script::RuntimeError("asset :grid requires :frames map");
   }
 
-  for (const auto& [frameName, frameCell] : *frames->map) {
+  for (const auto& [frameName, frameCell] : *frames->map()) {
     const auto cell = parseGridPair(frameCell, ":grid :frames", {0, 0});
     info.frames[frameName] = SourceRect{margin.first + cell.first * (tile.first + spacing.first),
                                         margin.second + cell.second * (tile.second + spacing.second),
@@ -124,7 +124,7 @@ void AssetManager::loadManifest(const script::Value& manifest, StringInterner& i
     throw script::RuntimeError("asset manifest must be a map");
   }
 
-  for (const auto& [name, value] : *manifest.map) {
+  for (const auto& [name, value] : *manifest.map()) {
     AssetInfo info;
     info.name = name;
     if (value.kind == script::ValueKind::String) {
@@ -147,7 +147,7 @@ void AssetManager::loadManifest(const script::Value& manifest, StringInterner& i
         if (frames->kind != script::ValueKind::Map) {
           throw script::RuntimeError("asset :frames must be a map");
         }
-        for (const auto& [frameName, frameRect] : *frames->map) {
+        for (const auto& [frameName, frameRect] : *frames->map()) {
           info.frames[frameName] = parseSourceRect(frameRect, ":frames");
         }
       }

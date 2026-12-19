@@ -11,11 +11,11 @@ namespace glyph::game {
 namespace {
 
 double vectorNumber(const script::Value& vector, std::size_t index, std::string_view field) {
-  if (vector.kind != script::ValueKind::Vector || vector.vector->size() <= index ||
-      (*vector.vector)[index].kind != script::ValueKind::Number) {
+  if (vector.kind != script::ValueKind::Vector || vector.vector()->size() <= index ||
+      (*vector.vector())[index].kind != script::ValueKind::Number) {
     throw script::RuntimeError(std::string(field) + " must be a numeric vector");
   }
-  return (*vector.vector)[index].number;
+  return (*vector.vector())[index].number;
 }
 
 // Each candidate VM owns its cache, so a failed hot reload cannot replace live maps.
@@ -31,8 +31,8 @@ void installColorSampler(script::VM& vm, GameHost::AssetReader reader) {
     if (entry == maps.end()) {
       const auto game = vm.globals()->lookup(vm.interner().intern("__game__"));
       if (!game || game->kind != ValueKind::Map) throw RuntimeError("color/sample requires a game declaration");
-      const auto manifest = game->map->find(vm.interner().intern(":assets"));
-      if (manifest == game->map->end()) throw RuntimeError("color/sample requires an asset manifest");
+      const auto manifest = game->map()->find(vm.interner().intern(":assets"));
+      if (manifest == game->map()->end()) throw RuntimeError("color/sample requires an asset manifest");
       assets::AssetManager assets;
       assets.loadManifest(manifest->second, vm.interner());
       const auto* asset = assets.info(image);
@@ -208,8 +208,8 @@ NavigationSystem& GameHost::navigation() { return navigation_; }
 const std::string& GameHost::lastReloadError() const { return lastReloadError_; }
 
 script::Value GameHost::metadataField(script::VM& vm, const script::Value& metadata, std::string_view key) {
-  auto found = metadata.map->find(vm.interner().intern(key));
-  if (found == metadata.map->end()) {
+  auto found = metadata.map()->find(vm.interner().intern(key));
+  if (found == metadata.map()->end()) {
     fail(std::string("game is missing required field ") + std::string(key));
   }
   return found->second;
@@ -252,8 +252,8 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
   definition.logicalSize.x = static_cast<float>(vectorNumber(size, 0, ":size"));
   definition.logicalSize.y = static_cast<float>(vectorNumber(size, 1, ":size"));
 
-  const auto scale = metadata.map->find(vm.interner().intern(":window-scale"));
-  if (scale != metadata.map->end()) {
+  const auto scale = metadata.map()->find(vm.interner().intern(":window-scale"));
+  if (scale != metadata.map()->end()) {
     const auto& value = scale->second;
     if (value.kind != script::ValueKind::Number || value.number < 1 || value.number > 16 ||
         std::floor(value.number) != value.number) {
@@ -262,15 +262,15 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
     definition.windowScale = static_cast<int>(value.number);
   }
 
-  const auto logical = metadata.map->find(vm.interner().intern(":logical-software-frame"));
-  if (logical != metadata.map->end()) {
+  const auto logical = metadata.map()->find(vm.interner().intern(":logical-software-frame"));
+  if (logical != metadata.map()->end()) {
     if (logical->second.kind != script::ValueKind::Bool)
       fail("game :logical-software-frame must be a boolean");
     definition.logicalSoftwareFrame = logical->second.boolean;
   }
 
-  const auto schema = metadata.map->find(vm.interner().intern(":profile-schema"));
-  if (schema != metadata.map->end()) {
+  const auto schema = metadata.map()->find(vm.interner().intern(":profile-schema"));
+  if (schema != metadata.map()->end()) {
     const auto& value = schema->second;
     if (value.kind != script::ValueKind::Number || value.number < 1 || value.number > 2147483647 ||
         std::floor(value.number) != value.number) {
@@ -279,8 +279,8 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
     definition.profileSchema = static_cast<int>(value.number);
   }
 
-  const auto touch = metadata.map->find(vm.interner().intern(":touch-bounds"));
-  if (touch != metadata.map->end()) {
+  const auto touch = metadata.map()->find(vm.interner().intern(":touch-bounds"));
+  if (touch != metadata.map()->end()) {
     if (touch->second.kind != script::ValueKind::Keyword ||
         vm.interner().resolve(touch->second.id) != ":cancel") {
       fail("game :touch-bounds must be :cancel when specified");
@@ -288,8 +288,8 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
     definition.cancelOutsideTouches = true;
   }
 
-  const auto diagnostics = metadata.map->find(vm.interner().intern(":diagnostics"));
-  if (diagnostics != metadata.map->end()) {
+  const auto diagnostics = metadata.map()->find(vm.interner().intern(":diagnostics"));
+  if (diagnostics != metadata.map()->end()) {
     if (diagnostics->second.kind != script::ValueKind::Keyword ||
         vm.interner().resolve(diagnostics->second.id) != ":console") {
       fail("game :diagnostics must be :console when specified");
@@ -297,8 +297,8 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
     definition.consoleDiagnostics = true;
   }
 
-  const auto pause = metadata.map->find(vm.interner().intern(":pause"));
-  if (pause != metadata.map->end()) {
+  const auto pause = metadata.map()->find(vm.interner().intern(":pause"));
+  if (pause != metadata.map()->end()) {
     if (pause->second.kind != script::ValueKind::Keyword ||
         vm.interner().resolve(pause->second.id) != ":game") {
       fail("game :pause must be :game when specified");
@@ -319,8 +319,8 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
     fail("game :view must resolve to a function");
   }
 
-  auto assets = metadata.map->find(vm.interner().intern(":assets"));
-  definition.assetManifest = assets == metadata.map->end() ? script::Value::nil() : assets->second;
+  auto assets = metadata.map()->find(vm.interner().intern(":assets"));
+  definition.assetManifest = assets == metadata.map()->end() ? script::Value::nil() : assets->second;
 
   return definition;
 }

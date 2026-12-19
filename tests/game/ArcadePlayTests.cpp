@@ -11,7 +11,7 @@ using namespace glyph;
 using script::Value;
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 std::string source(const std::string& slug){std::ifstream f(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade"/slug/"game.glyph");std::ostringstream s;s<<f.rdbuf();return s.str();}
-Value field(const Value& v,script::VM& vm,const char* name){return v.map->at(vm.interner().intern(name));}
+Value field(const Value& v,script::VM& vm,const char* name){return v.map()->at(vm.interner().intern(name));}
 double number(const Value& v,script::VM& vm,const char* name){return field(v,vm,name).number;}
 std::string phase(game::GameHost& h){return std::string(h.vm().interner().resolve(field(h.state(),h.vm(),":phase").id));}
 void tick(game::GameHost& h){h.tick(game::GameHost::fixedDt);h.audio().flush();}
@@ -164,7 +164,7 @@ void testComet(){
  game::GameHost h;h.loadSource(source("comet-courier"));auto& vm=h.vm();
  auto contracts=vm.evalSource("contracts");
  for(int index=0;index<6;++index){
-  auto l=contracts.vector->at(index);
+  auto l=contracts.vector()->at(index);
   auto n=[&](const char* key){return number(l,vm,key);};
   bool fragile=std::string(vm.interner().resolve(field(l,vm,":cargo").id))==":fragile";
   bool found=false;double foundAngle=0,foundPower=0,foundBrake=0;int ticks=0;
@@ -196,9 +196,9 @@ void testComet(){
  }
  h.setState(vm.evalSource("(prepare initial)"));
  auto preview=field(h.state(),vm,":preview");auto p=vm.evalSource("(launched (prepare initial))");
- auto fn=*vm.globals()->lookup(vm.interner().intern("physics-step"));auto l=contracts.vector->at(0);
- p=vm.call(fn,{p,l});require(preview.vector->size()>0,"preview contains points");
- require(std::abs(preview.vector->at(0).vector->at(0).number-number(p,vm,":x"))<1e-9,"preview uses identical physics step");
+ auto fn=*vm.globals()->lookup(vm.interner().intern("physics-step"));auto l=contracts.vector()->at(0);
+ p=vm.call(fn,{p,l});require(preview.vector()->size()>0,"preview contains points");
+ require(std::abs(preview.vector()->at(0).vector()->at(0).number-number(p,vm,":x"))<1e-9,"preview uses identical physics step");
 }
 void testAlpine(){
  game::GameHost h;h.loadSource(source("ski-slalom"));auto& vm=h.vm();h.setState(vm.evalSource("(start initial)"));
@@ -234,7 +234,7 @@ void testCometRunAndCheckpoint(){
  const double angles[]={-34,2,-31};const double brakeDistances[]={150,0,150};
  for(int stage=0;stage<3;++stage){
   require(number(h.state(),vm,":contract")==stage,"next delivery advances to a new contract");
-  auto state=*h.state().map;state[vm.interner().intern(":angle")]=Value::numberValue(angles[stage]);state[vm.interner().intern(":power")]=Value::numberValue(.1);
+  auto state=*h.state().map();state[vm.interner().intern(":angle")]=Value::numberValue(angles[stage]);state[vm.interner().intern(":power")]=Value::numberValue(.1);
   h.setState(vm.call(*vm.globals()->lookup(vm.interner().intern("launch")),{Value::mapValue(std::move(state))}));
   const auto l=vm.call(*vm.globals()->lookup(vm.interner().intern("level")),{h.state()});bool used=false;
   auto tap=vm.interner().intern(":tap");
@@ -266,7 +266,7 @@ void testPrototypeFixes(){
  require(number(h.state(),vm,":strikes")==1,"one collision costs one strike");
  game::GameHost star;star.loadSource(source("starforge-spin"));
  auto x=star.vm().evalSource("[(shield-color (assoc initial :rot 0 :pa 0)) (shield-color (assoc initial :rot 0 :pa 180))]");
- require(x.vector->at(0).number!=x.vector->at(1).number,"Starforge contact angle selects the segment");
+ require(x.vector()->at(0).number!=x.vector()->at(1).number,"Starforge contact angle selects the segment");
  for(int rotation:{0,17,90,359})for(int quadrant=0;quadrant<4;++quadrant)for(double edge:{-44.999,0.,44.999}){
   std::ostringstream expression;expression<<"(shield-color (assoc initial :rot "<<rotation<<" :pa "<<rotation+quadrant*90+edge<<"))";
   require(star.vm().evalSource(expression.str()).number==quadrant,"Starforge resolves all rotated segments and near-boundary angles");

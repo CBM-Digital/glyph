@@ -306,7 +306,7 @@ void testRuntimeShellPauseResume() {
   shell.beginFrame();
   shell.tick(glyph::game::GameHost::fixedDt);
   shell.endFrame();
-  require(shell.host().state().map->at(ticks).number == 1.0, "runtime tick advances state");
+  require(shell.host().state().map()->at(ticks).number == 1.0, "runtime tick advances state");
 
   shell.pause();
   require(shell.host().audio().paused(), "pause marks audio paused");
@@ -314,14 +314,14 @@ void testRuntimeShellPauseResume() {
   shell.tick(glyph::game::GameHost::fixedDt);
   shell.endFrame();
   require(shell.paused(), "runtime reports paused");
-  require(shell.host().state().map->at(ticks).number == 1.0, "pause blocks runtime tick");
+  require(shell.host().state().map()->at(ticks).number == 1.0, "pause blocks runtime tick");
 
   shell.resume();
   require(!shell.host().audio().paused(), "resume marks audio resumed");
   shell.beginFrame();
   shell.tick(glyph::game::GameHost::fixedDt);
   shell.endFrame();
-  require(shell.host().state().map->at(ticks).number == 2.0, "resume restores ticking");
+  require(shell.host().state().map()->at(ticks).number == 2.0, "resume restores ticking");
 }
 
 void testRuntimeShellKeepsScenePausedAcrossNavigation() {
@@ -345,13 +345,13 @@ void testRuntimeShellKeepsScenePausedAcrossNavigation() {
   shell.beginFrame();
   shell.tick(glyph::game::GameHost::fixedDt);
   shell.endFrame();
-  require(shell.host().state().map->at(ticks).number == 0.0, "new scene does not tick while paused");
+  require(shell.host().state().map()->at(ticks).number == 0.0, "new scene does not tick while paused");
 
   shell.resume();
   shell.beginFrame();
   shell.tick(glyph::game::GameHost::fixedDt);
   shell.endFrame();
-  require(shell.host().state().map->at(ticks).number == 1.0, "new scene resumes from preserved state");
+  require(shell.host().state().map()->at(ticks).number == 1.0, "new scene resumes from preserved state");
 }
 
 } // namespace

@@ -35,8 +35,8 @@ const std::string& stringArg(const Value& value) {
 }
 
 const Args& vectorArg(const Value& value) {
-  if (!value.vector) throw RuntimeError("expected vector");
-  return *value.vector;
+  if (!value.vector()) throw RuntimeError("expected vector");
+  return *value.vector();
 }
 
 std::string keyword(const Value& value, const StringInterner& names) {
@@ -95,14 +95,14 @@ struct Session {
   }
 
   void start(const fs::path& file, const Value& options, StringInterner& names) {
-    if (!options.map) throw RuntimeError("test/start options must be a map");
+    if (!options.map()) throw RuntimeError("test/start options must be a map");
     auto save = std::make_shared<profile::ProfileStore>();
-    for (const auto& [key, value] : *options.map) {
+    for (const auto& [key, value] : *options.map()) {
       const auto option = names.resolve(key);
       if (option == ":seed") seed = countArg(value);
       else if (option == ":epoch") epoch = countArg(value);
-      else if (option == ":profile" && value.map) {
-        for (const auto& [id, item] : *value.map) {
+      else if (option == ":profile" && value.map()) {
+        for (const auto& [id, item] : *value.map()) {
           if (!save->set(std::string(names.resolve(id)), item, names))
             throw RuntimeError("could not initialize test profile: " + save->error());
         }
@@ -124,17 +124,17 @@ struct Session {
     auto& host = game.host();
     const auto& current = host.state();
     const auto& source = host.vm().interner();
-    if (!current.map) return script::remapValue(current, source, names);
-    if (current.map == previousState.map) return previousResult;
+    if (!current.map()) return script::remapValue(current, source, names);
+    if (current.map() == previousState.map()) return previousResult;
 
     std::map<StringId, Value> fields;
-    for (const auto& [key, item] : *current.map) {
-      if (previousState.map && (item.map || item.vector)) {
-        auto old = previousState.map->find(key);
-        if (old != previousState.map->end() && old->second.map == item.map &&
-            old->second.vector == item.vector) {
+    for (const auto& [key, item] : *current.map()) {
+      if (previousState.map() && (item.map() || item.vector())) {
+        auto old = previousState.map()->find(key);
+        if (old != previousState.map()->end() && old->second.map() == item.map() &&
+            old->second.vector() == item.vector()) {
           const auto id = names.intern(source.resolve(key));
-          fields.emplace(id, previousResult.map->at(id));
+          fields.emplace(id, previousResult.map()->at(id));
           continue;
         }
       }
@@ -190,22 +190,22 @@ struct Session {
 
 // Keep keys stable across test files and edits that change symbol interning order.
 std::string fixtureText(const Value& value, const StringInterner& names, std::string indent = {}) {
-  if (!value.map && !value.vector) return profile::encode(value, names);
+  if (!value.map() && !value.vector()) return profile::encode(value, names);
   if (indent.size() > 128) throw RuntimeError("snapshot nesting exceeds limit");
   const auto child = indent + "  ";
   std::ostringstream out;
-  if (value.map) {
+  if (value.map()) {
     std::map<std::string_view, const Value*> fields;
-    for (const auto& [id, item] : *value.map) fields.emplace(names.resolve(id), &item);
+    for (const auto& [id, item] : *value.map()) fields.emplace(names.resolve(id), &item);
     if (fields.empty()) return "{}";
     out << "{\n";
     for (const auto& [key, item] : fields)
       out << child << key << ' ' << fixtureText(*item, names, child) << '\n';
     out << indent << '}';
   } else {
-    if (value.vector->empty()) return "[]";
+    if (value.vector()->empty()) return "[]";
     out << "[\n";
-    for (const auto& item : *value.vector)
+    for (const auto& item : *value.vector())
       out << child << fixtureText(item, names, child) << '\n';
     out << indent << ']';
   }
@@ -220,23 +220,23 @@ std::string display(const Value& value, const StringInterner& names) {
 
 void compare(const Value& actual, const Value& expected, const StringInterner& names,
              const std::string& path) {
-  if (actual.map && expected.map) {
-    for (const auto& [id, item] : *expected.map) {
+  if (actual.map() && expected.map()) {
+    for (const auto& [id, item] : *expected.map()) {
       const auto field = path + std::string(names.resolve(id));
-      auto found = actual.map->find(id);
-      if (found == actual.map->end()) throw RuntimeError(field + " is missing");
+      auto found = actual.map()->find(id);
+      if (found == actual.map()->end()) throw RuntimeError(field + " is missing");
       compare(found->second, item, names, field);
     }
-    for (const auto& [id, item] : *actual.map) {
-      if (!expected.map->contains(id))
+    for (const auto& [id, item] : *actual.map()) {
+      if (!expected.map()->contains(id))
         throw RuntimeError(path + std::string(names.resolve(id)) + " is unexpected");
     }
-  } else if (actual.vector && expected.vector) {
-    for (size_t i = 0; i < std::min(actual.vector->size(), expected.vector->size()); ++i)
-      compare(actual.vector->at(i), expected.vector->at(i), names, path + "[" + std::to_string(i) + "]");
-    if (actual.vector->size() != expected.vector->size())
-      throw RuntimeError(path + " expected length " + std::to_string(expected.vector->size()) +
-                         ", got " + std::to_string(actual.vector->size()));
+  } else if (actual.vector() && expected.vector()) {
+    for (size_t i = 0; i < std::min(actual.vector()->size(), expected.vector()->size()); ++i)
+      compare(actual.vector()->at(i), expected.vector()->at(i), names, path + "[" + std::to_string(i) + "]");
+    if (actual.vector()->size() != expected.vector()->size())
+      throw RuntimeError(path + " expected length " + std::to_string(expected.vector()->size()) +
+                         ", got " + std::to_string(actual.vector()->size()));
   } else if (!script::valueEquals(actual, expected)) {
     throw RuntimeError(path + " expected " + display(expected, names) + ", got " + display(actual, names));
   }

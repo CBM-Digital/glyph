@@ -188,10 +188,10 @@ void testMilestoneAcceptanceGameLoop() {
   require(host.definition().title == "Moving Rect", "game title");
   require(host.definition().logicalSize.x == 360.0f, "logical width");
   require(host.definition().logicalSize.y == 640.0f, "logical height");
-  requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 0.0, "initial x");
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 0.0, "initial x");
 
   host.tick(1.0 / 60.0);
-  requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 100.0 / 60.0,
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 100.0 / 60.0,
                 "state advances one fixed step");
 
   const auto commands = host.renderView();
@@ -206,16 +206,16 @@ void testAccumulatorPauseAndReset() {
   host.loadSource(movingRectGame());
 
   host.tick((1.0 / 60.0) * 2.5);
-  requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 200.0 / 60.0,
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 200.0 / 60.0,
                 "accumulator runs whole fixed steps");
 
   host.setPaused(true);
   host.tick(1.0);
-  requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 200.0 / 60.0,
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 200.0 / 60.0,
                 "pause blocks updates");
 
   host.reset();
-  requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 0.0, "reset restores initial");
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 0.0, "reset restores initial");
 }
 
 void testPointerMotionAfterEdges() {
@@ -270,12 +270,12 @@ void testInputBridge() {
   host.input().setActionDown(tap, true);
   host.tick(1.0 / 60.0);
 
-  requireNumber(host.state().map->at(host.vm().interner().intern(":taps")), 1.0, "input press observed");
-  requireNumber(host.state().map->at(host.vm().interner().intern(":px")), 42.0, "pointer x observed");
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":taps")), 1.0, "input press observed");
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":px")), 42.0, "pointer x observed");
 
   host.input().beginFrame();
   host.tick(1.0 / 60.0);
-  requireNumber(host.state().map->at(host.vm().interner().intern(":taps")), 1.0,
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":taps")), 1.0,
                 "pressed is frame-local");
 }
 
@@ -382,7 +382,7 @@ void testHotReloadPreservesStateAndSwapsCode() {
   glyph::game::GameHost host;
   host.loadSource(reloadableGame("#fff"));
   host.tick(1.0 / 60.0);
-  requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 1.0, "pre-reload state");
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 1.0, "pre-reload state");
 
   const auto beforeCommands = host.renderView();
   require(beforeCommands[0].color == "#fff", "initial view color");
@@ -390,8 +390,8 @@ void testHotReloadPreservesStateAndSwapsCode() {
   const auto result = host.reloadSourcePreservingState(reloadableGame("#f55"));
   require(result.success, "hot reload succeeds");
   require(host.lastReloadError().empty(), "reload error clears on success");
-  requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 1.0, "reload preserves state");
-  require(glyph::script::valueToString(host.state().map->at(host.vm().interner().intern(":tag")),
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 1.0, "reload preserves state");
+  require(glyph::script::valueToString(host.state().map()->at(host.vm().interner().intern(":tag")),
                                        host.vm().interner()) == ":same",
           "reload re-interns state keywords");
 
@@ -399,7 +399,7 @@ void testHotReloadPreservesStateAndSwapsCode() {
   require(afterCommands[0].color == "#f55", "reload swaps view code");
 
   host.tick(1.0 / 60.0);
-  requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 2.0, "reloaded update still runs");
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 2.0, "reloaded update still runs");
 }
 
 void testHotReloadFailureKeepsOldCodeRunning() {
@@ -410,12 +410,12 @@ void testHotReloadFailureKeepsOldCodeRunning() {
   const auto result = host.reloadSourcePreservingState("(game broken");
   require(!result.success, "bad reload fails");
   require(!host.lastReloadError().empty(), "bad reload stores error");
-  requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 1.0,
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 1.0,
                 "bad reload preserves current state");
   require(host.renderView()[0].color == "#fff", "bad reload preserves old view");
 
   host.tick(1.0 / 60.0);
-  requireNumber(host.state().map->at(host.vm().interner().intern(":x")), 2.0,
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 2.0,
                 "bad reload keeps old update running");
 
   const auto recovery = host.reloadSourcePreservingState(reloadableGame("#0f0"));

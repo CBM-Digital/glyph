@@ -7,6 +7,13 @@
 
 namespace glyph::script {
 
+Value Value::imageValue(std::shared_ptr<ImageHandle> image) {
+  Value out;
+  out.kind = ValueKind::Image;
+  out.object_ = std::move(image);
+  return out;
+}
+
 Value Value::nil() { return {}; }
 
 Value Value::booleanValue(bool value) {
@@ -40,14 +47,14 @@ Value Value::keywordValue(StringId id) {
 Value Value::vectorValue(std::vector<Value> values) {
   Value out;
   out.kind = ValueKind::Vector;
-  out.vector = std::make_shared<std::vector<Value>>(std::move(values));
+  out.object_ = std::make_shared<std::vector<Value>>(std::move(values));
   return out;
 }
 
 Value Value::mapValue(std::map<StringId, Value> values) {
   Value out;
   out.kind = ValueKind::Map;
-  out.map = std::make_shared<std::map<StringId, Value>>(std::move(values));
+  out.object_ = std::make_shared<std::map<StringId, Value>>(std::move(values));
   return out;
 }
 
@@ -55,21 +62,23 @@ Value Value::functionValue(std::vector<StringId> params, std::vector<AstPtr> bod
                            std::shared_ptr<Env> closure) {
   Value out;
   out.kind = ValueKind::Function;
-  out.function = std::make_shared<FunctionObject>();
-  out.function->params = std::move(params);
-  out.function->body = std::move(body);
-  out.function->closure = std::move(closure);
+  auto object = std::make_shared<FunctionObject>();
+  object->params = std::move(params);
+  object->body = std::move(body);
+  object->closure = std::move(closure);
+  out.object_ = std::move(object);
   return out;
 }
 
 Value Value::nativeValue(StringId name, NativeFn fn, int minArgs, int maxArgs) {
   Value out;
   out.kind = ValueKind::NativeFunction;
-  out.native = std::make_shared<NativeFunctionObject>();
-  out.native->name = name;
-  out.native->fn = std::move(fn);
-  out.native->minArgs = minArgs;
-  out.native->maxArgs = maxArgs;
+  auto object = std::make_shared<NativeFunctionObject>();
+  object->name = name;
+  object->fn = std::move(fn);
+  object->minArgs = minArgs;
+  object->maxArgs = maxArgs;
+  out.object_ = std::move(object);
   return out;
 }
 
@@ -85,15 +94,15 @@ Value remapValue(const Value& value, const StringInterner& source, StringInterne
     return Value::keywordValue(destination.intern(source.resolve(value.id)));
   case ValueKind::Vector: {
     std::vector<Value> values;
-    values.reserve(value.vector->size());
-    for (const auto& item : *value.vector) {
+    values.reserve(value.vector()->size());
+    for (const auto& item : *value.vector()) {
       values.push_back(remapValue(item, source, destination, mode));
     }
     return Value::vectorValue(std::move(values));
   }
   case ValueKind::Map: {
     std::map<StringId, Value> entries;
-    for (const auto& [key, item] : *value.map) {
+    for (const auto& [key, item] : *value.map()) {
       entries[destination.intern(source.resolve(key))] =
           remapValue(item, source, destination, mode);
     }
@@ -130,28 +139,28 @@ bool valueEquals(const Value& lhs, const Value& rhs) {
   case ValueKind::Keyword:
     return lhs.id == rhs.id;
   case ValueKind::Vector:
-    if (lhs.vector->size() != rhs.vector->size()) {
+    if (lhs.vector()->size() != rhs.vector()->size()) {
       return false;
     }
-    for (std::size_t i = 0; i < lhs.vector->size(); ++i) {
-      if (!valueEquals((*lhs.vector)[i], (*rhs.vector)[i])) {
+    for (std::size_t i = 0; i < lhs.vector()->size(); ++i) {
+      if (!valueEquals((*lhs.vector())[i], (*rhs.vector())[i])) {
         return false;
       }
     }
     return true;
   case ValueKind::Map:
-    if (lhs.map->size() != rhs.map->size()) {
+    if (lhs.map()->size() != rhs.map()->size()) {
       return false;
     }
-    for (const auto& [key, value] : *lhs.map) {
-      auto found = rhs.map->find(key);
-      if (found == rhs.map->end() || !valueEquals(value, found->second)) {
+    for (const auto& [key, value] : *lhs.map()) {
+      auto found = rhs.map()->find(key);
+      if (found == rhs.map()->end() || !valueEquals(value, found->second)) {
         return false;
       }
     }
     return true;
   case ValueKind::Image:
-    return lhs.image == rhs.image;
+    return lhs.image() == rhs.image();
   case ValueKind::Function:
   case ValueKind::NativeFunction:
     return false;
@@ -178,18 +187,18 @@ std::string valueToString(const Value& value, const StringInterner& interner) {
     return std::string(interner.resolve(value.id));
   case ValueKind::Vector:
     out << '[';
-    for (std::size_t i = 0; i < value.vector->size(); ++i) {
+    for (std::size_t i = 0; i < value.vector()->size(); ++i) {
       if (i > 0) {
         out << ' ';
       }
-      out << valueToString((*value.vector)[i], interner);
+      out << valueToString((*value.vector())[i], interner);
     }
     out << ']';
     return out.str();
   case ValueKind::Map: {
     out << '{';
     bool first = true;
-    for (const auto& [key, item] : *value.map) {
+    for (const auto& [key, item] : *value.map()) {
       if (!first) {
         out << ' ';
       }

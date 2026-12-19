@@ -40,14 +40,14 @@ const std::vector<Value>& vectorArg(const Value& value) {
   if (value.kind != ValueKind::Vector) {
     throw RuntimeError("expected vector");
   }
-  return *value.vector;
+  return *value.vector();
 }
 
 const std::map<StringId, Value>& mapArg(const Value& value) {
   if (value.kind != ValueKind::Map) {
     throw RuntimeError("expected map");
   }
-  return *value.map;
+  return *value.map();
 }
 
 std::size_t indexArg(const Value& value) {
@@ -79,8 +79,8 @@ Value getFromMap(const Value& map, StringId key, Value fallback = Value::nil()) 
   if (map.kind != ValueKind::Map) {
     return fallback;
   }
-  auto found = map.map->find(key);
-  return found == map.map->end() ? fallback : found->second;
+  auto found = map.map()->find(key);
+  return found == map.map()->end() ? fallback : found->second;
 }
 
 Value getIn(const Value& root, const std::vector<StringId>& path, Value fallback = Value::nil()) {
@@ -89,8 +89,8 @@ Value getIn(const Value& root, const std::vector<StringId>& path, Value fallback
     if (current.kind != ValueKind::Map) {
       return fallback;
     }
-    auto found = current.map->find(key);
-    if (found == current.map->end()) {
+    auto found = current.map()->find(key);
+    if (found == current.map()->end()) {
       return fallback;
     }
     current = found->second;
@@ -106,7 +106,7 @@ Value assocIn(const Value& root, const std::vector<StringId>& path, std::size_t 
 
   std::map<StringId, Value> entries;
   if (root.kind == ValueKind::Map) {
-    entries = *root.map;
+    entries = *root.map();
   } else if (root.kind != ValueKind::Nil) {
     throw RuntimeError("assoc-in can only descend through maps or nil");
   }
@@ -310,10 +310,10 @@ Value nativeMerge(VM&, const std::vector<Value>& args) {
 Value nativeCount(VM&, const std::vector<Value>& args) {
   const Value& value = args[0];
   if (value.kind == ValueKind::Vector) {
-    return Value::numberValue(static_cast<double>(value.vector->size()));
+    return Value::numberValue(static_cast<double>(value.vector()->size()));
   }
   if (value.kind == ValueKind::Map) {
-    return Value::numberValue(static_cast<double>(value.map->size()));
+    return Value::numberValue(static_cast<double>(value.map()->size()));
   }
   if (value.kind == ValueKind::String) {
     return Value::numberValue(static_cast<double>(value.text.size()));
@@ -1095,29 +1095,26 @@ void registerCoreNatives(VM& vm) {
     state.error = state.live ? ":busy" : state.presented < 0 ? state.unavailable : nullptr;
     if (state.error) return Value::nil();
     state.pinned = state.presented;
-    Value result;
-    result.kind = ValueKind::Image;
-    result.image = state.live = std::make_shared<ImageHandle>();
-    return result;
+    return Value::imageValue(state.live = std::make_shared<ImageHandle>());
   }, 0, 0);
   define(vm, "capture-error", [](VM& vm, const std::vector<Value>&) {
     auto error = vm.capture->error;
     return error ? Value::keywordValue(vm.interner().intern(error)) : Value::nil();
   }, 0, 0);
   define(vm, "image-valid?", [](VM& vm, const std::vector<Value>& args) {
-    return Value::booleanValue(args[0].image && (args[0].image == vm.capture->live ||
-                                                  args[0].image == vm.capture->loaded ||
-                                                  vm.capture->previews.contains(args[0].image)));
+    return Value::booleanValue(args[0].image() && (args[0].image() == vm.capture->live ||
+                                                  args[0].image() == vm.capture->loaded ||
+                                                  vm.capture->previews.contains(args[0].image())));
   }, 1, 1);
   define(vm, "image-release!", [](VM& vm, const std::vector<Value>& args) {
     auto& state = *vm.capture;
-    if (state.previews.erase(args[0].image)) return Value::booleanValue(true);
-    if (args[0].image && args[0].image == state.loaded) {
+    if (state.previews.erase(args[0].image())) return Value::booleanValue(true);
+    if (args[0].image() && args[0].image() == state.loaded) {
       state.loaded.reset();
       state.pixels = {};
       return Value::booleanValue(true);
     }
-    if (!args[0].image || args[0].image != state.live) return Value::booleanValue(false);
+    if (!args[0].image() || args[0].image() != state.live) return Value::booleanValue(false);
     state.live.reset();
     state.pinned = -1;
     return Value::booleanValue(true);
@@ -1134,8 +1131,8 @@ void registerCoreNatives(VM& vm) {
     auto& state = *vm.capture;
     auto scale = numberArg(args[1]);
     profile::Pixels source;
-    if (state.read && args[0].image) {
-      try { source = state.read(args[0].image); }
+    if (state.read && args[0].image()) {
+      try { source = state.read(args[0].image()); }
       catch (const std::exception&) { source = {}; }
     }
     return Value::numberValue(state.png.prepare(std::move(source), scale));
@@ -1185,16 +1182,11 @@ void registerCoreNatives(VM& vm) {
     return state.store->result(args[0], names, [&](profile::Pixels pixels) {
       if (state.loaded) return Value::nil();
       state.pixels = std::move(pixels);
-      Value result;
-      result.kind = ValueKind::Image;
-      result.image = state.loaded = std::make_shared<ImageHandle>();
-      return result;
+      return Value::imageValue(state.loaded = std::make_shared<ImageHandle>());
     }, [&](profile::Pixels pixels) {
       if (state.previews.size() >= 8) return Value::nil();
-      Value result;
-      result.kind = ValueKind::Image;
-      result.image = std::make_shared<ImageHandle>();
-      state.previews.emplace(result.image, std::move(pixels));
+      Value result = Value::imageValue(std::make_shared<ImageHandle>());
+      state.previews.emplace(result.image(), std::move(pixels));
       return result;
     });
   }, 1, 1);

@@ -68,12 +68,12 @@ void testSpecialForms() {
   )");
 
   require(value.kind == glyph::script::ValueKind::Vector, "special forms vector result");
-  require(value.vector->size() == 3, "special forms vector size");
-  require(glyph::script::valueToString((*value.vector)[0], vm.interner()) == ":small",
+  require(value.vector()->size() == 3, "special forms vector size");
+  require(glyph::script::valueToString((*value.vector())[0], vm.interner()) == ":small",
           "cond first branch");
-  require(glyph::script::valueToString((*value.vector)[1], vm.interner()) == ":edge",
+  require(glyph::script::valueToString((*value.vector())[1], vm.interner()) == ":edge",
           "cond second branch");
-  require(glyph::script::valueToString((*value.vector)[2], vm.interner()) == ":large",
+  require(glyph::script::valueToString((*value.vector())[2], vm.interner()) == ":large",
           "cond else branch");
 }
 
@@ -88,14 +88,14 @@ void testClosuresForAndKeywordAccess() {
   )");
 
   require(value.kind == glyph::script::ValueKind::Vector, "for returns vector");
-  require(value.vector->size() == 3, "for mapped count");
+  require(value.vector()->size() == 3, "for mapped count");
   const auto captured = vm.evalSource(R"(
     (def readers (for [i [1 2 3]] (let [n (+ i 10)] (fn [] n))))
     (let [i 7 n 8 n (+ i n)] (+ ((first readers)) ((last readers)) n))
   )");
   require(captured.number == 39, "escaped scopes and sequential shadowing");
-  require((*value.vector)[0].number == 6.0, "closure first result");
-  require((*value.vector)[2].number == 8.0, "closure last result");
+  require((*value.vector())[0].number == 6.0, "closure first result");
+  require((*value.vector())[2].number == 8.0, "closure last result");
 }
 
 void testLocalFunctionLifetime() {
@@ -138,9 +138,9 @@ void testStdLibAcceptance() {
   glyph::script::VM vm;
   const auto value = vm.evalSource("(update-in {:player {:x 10}} [:player :x] + 5)");
   require(value.kind == glyph::script::ValueKind::Map, "update-in returns map");
-  const auto player = value.map->at(vm.interner().intern(":player"));
+  const auto player = value.map()->at(vm.interner().intern(":player"));
   require(player.kind == glyph::script::ValueKind::Map, "update-in nested map");
-  requireNumber(player.map->at(vm.interner().intern(":x")), 15.0, "update-in acceptance returns 15");
+  requireNumber(player.map()->at(vm.interner().intern(":x")), 15.0, "update-in acceptance returns 15");
 }
 
 void testMathStringAndBooleanStdLib() {
@@ -165,23 +165,23 @@ void testMathStringAndBooleanStdLib() {
   )");
 
   require(value.kind == glyph::script::ValueKind::Vector, "math test vector");
-  requireNumber((*value.vector)[0], 3.0, "mod");
-  requireNumber((*value.vector)[1], 3.0, "abs");
-  requireNumber((*value.vector)[2], 3.0, "floor");
-  requireNumber((*value.vector)[3], 4.0, "ceil");
-  requireNumber((*value.vector)[4], 4.0, "round");
-  requireNumber((*value.vector)[5], 2.0, "min");
-  requireNumber((*value.vector)[6], 8.0, "max");
-  requireNumber((*value.vector)[7], 10.0, "clamp");
-  requireNumber((*value.vector)[8], 12.5, "lerp");
-  requireNumber((*value.vector)[9], 90.0, "deg rad conversion");
-  requireNumber((*value.vector)[10], 5.0, "dist");
-  require((*value.vector)[11].text == "Score 12:pts", "str");
-  require((*value.vector)[12].text == "cde", "substr");
-  requireNumber((*value.vector)[13], 6.0, "string-length");
-  require((*value.vector)[14].kind == glyph::script::ValueKind::Bool && !(*value.vector)[14].boolean,
+  requireNumber((*value.vector())[0], 3.0, "mod");
+  requireNumber((*value.vector())[1], 3.0, "abs");
+  requireNumber((*value.vector())[2], 3.0, "floor");
+  requireNumber((*value.vector())[3], 4.0, "ceil");
+  requireNumber((*value.vector())[4], 4.0, "round");
+  requireNumber((*value.vector())[5], 2.0, "min");
+  requireNumber((*value.vector())[6], 8.0, "max");
+  requireNumber((*value.vector())[7], 10.0, "clamp");
+  requireNumber((*value.vector())[8], 12.5, "lerp");
+  requireNumber((*value.vector())[9], 90.0, "deg rad conversion");
+  requireNumber((*value.vector())[10], 5.0, "dist");
+  require((*value.vector())[11].text == "Score 12:pts", "str");
+  require((*value.vector())[12].text == "cde", "substr");
+  requireNumber((*value.vector())[13], 6.0, "string-length");
+  require((*value.vector())[14].kind == glyph::script::ValueKind::Bool && !(*value.vector())[14].boolean,
           "and short circuits");
-  require((*value.vector)[15].kind == glyph::script::ValueKind::Bool && (*value.vector)[15].boolean,
+  require((*value.vector())[15].kind == glyph::script::ValueKind::Bool && (*value.vector())[15].boolean,
           "or short circuits");
 }
 
@@ -205,18 +205,18 @@ void testMapStdLib() {
   )");
 
   require(value.kind == glyph::script::ValueKind::Vector, "map stdlib vector");
-  requireNumber((*value.vector)[0], 1.0, "assoc leaves original");
-  requireNumber((*value.vector)[1], 99.0, "get fallback");
-  requireNumber((*value.vector)[2], 2.0, "assoc updated key");
-  requireNumber((*value.vector)[3], 4.0, "assoc added key");
-  requireNumber((*value.vector)[4], 3.0, "get-in");
-  requireNumber((*value.vector)[5], 7.0, "get-in fallback");
-  requireNumber((*value.vector)[6], 10.0, "assoc-in");
-  requireNumber((*value.vector)[7], 10.0, "update");
-  requireNumber((*value.vector)[8], 3.0, "merge override");
-  require((*value.vector)[9].boolean, "has?");
-  requireNumber((*value.vector)[10], 2.0, "keys count");
-  requireNumber((*value.vector)[11], 2.0, "values count");
+  requireNumber((*value.vector())[0], 1.0, "assoc leaves original");
+  requireNumber((*value.vector())[1], 99.0, "get fallback");
+  requireNumber((*value.vector())[2], 2.0, "assoc updated key");
+  requireNumber((*value.vector())[3], 4.0, "assoc added key");
+  requireNumber((*value.vector())[4], 3.0, "get-in");
+  requireNumber((*value.vector())[5], 7.0, "get-in fallback");
+  requireNumber((*value.vector())[6], 10.0, "assoc-in");
+  requireNumber((*value.vector())[7], 10.0, "update");
+  requireNumber((*value.vector())[8], 3.0, "merge override");
+  require((*value.vector())[9].boolean, "has?");
+  requireNumber((*value.vector())[10], 2.0, "keys count");
+  requireNumber((*value.vector())[11], 2.0, "values count");
 }
 
 void testVectorStdLib() {
@@ -241,22 +241,22 @@ void testVectorStdLib() {
   )");
 
   require(value.kind == glyph::script::ValueKind::Vector, "vector stdlib vector");
-  requireNumber((*value.vector)[0], 3.0, "count vector");
-  require((*value.vector)[1].boolean, "empty?");
-  requireNumber((*value.vector)[2], 9.0, "first");
-  requireNumber((*value.vector)[3], 8.0, "last");
-  requireNumber((*value.vector)[4], 8.0, "nth");
-  requireNumber((*value.vector)[5], 42.0, "nth fallback");
-  require(glyph::script::valueToString((*value.vector)[6], vm.interner()) == "[1 2 3]", "conj");
-  require(glyph::script::valueToString((*value.vector)[7], vm.interner()) == "[1 2]", "pop");
-  require(glyph::script::valueToString((*value.vector)[8], vm.interner()) == "[2 3]", "slice");
-  require(glyph::script::valueToString((*value.vector)[9], vm.interner()) == "[2 4 6]", "map");
-  require(glyph::script::valueToString((*value.vector)[10], vm.interner()) == "[3 4]", "filter");
-  require(glyph::script::valueToString((*value.vector)[11], vm.interner()) == "[1 2]", "remove");
-  require((*value.vector)[12].boolean, "any");
-  require((*value.vector)[13].boolean, "all");
-  requireNumber((*value.vector)[14], 2.0, "find");
-  require(glyph::script::valueToString((*value.vector)[15], vm.interner()) == "[2 3 4]", "range");
+  requireNumber((*value.vector())[0], 3.0, "count vector");
+  require((*value.vector())[1].boolean, "empty?");
+  requireNumber((*value.vector())[2], 9.0, "first");
+  requireNumber((*value.vector())[3], 8.0, "last");
+  requireNumber((*value.vector())[4], 8.0, "nth");
+  requireNumber((*value.vector())[5], 42.0, "nth fallback");
+  require(glyph::script::valueToString((*value.vector())[6], vm.interner()) == "[1 2 3]", "conj");
+  require(glyph::script::valueToString((*value.vector())[7], vm.interner()) == "[1 2]", "pop");
+  require(glyph::script::valueToString((*value.vector())[8], vm.interner()) == "[2 3]", "slice");
+  require(glyph::script::valueToString((*value.vector())[9], vm.interner()) == "[2 4 6]", "map");
+  require(glyph::script::valueToString((*value.vector())[10], vm.interner()) == "[3 4]", "filter");
+  require(glyph::script::valueToString((*value.vector())[11], vm.interner()) == "[1 2]", "remove");
+  require((*value.vector())[12].boolean, "any");
+  require((*value.vector())[13].boolean, "all");
+  requireNumber((*value.vector())[14], 2.0, "find");
+  require(glyph::script::valueToString((*value.vector())[15], vm.interner()) == "[2 3 4]", "range");
 }
 
 void testRandomAndCollisionStdLib() {
@@ -280,12 +280,12 @@ void testRandomAndCollisionStdLib() {
 
   require(value.kind == glyph::script::ValueKind::Vector, "random collision vector");
   for (std::size_t i = 0; i < 7; ++i) {
-    require((*value.vector)[i].kind == glyph::script::ValueKind::Bool && (*value.vector)[i].boolean,
+    require((*value.vector())[i].kind == glyph::script::ValueKind::Bool && (*value.vector())[i].boolean,
             "random/collision boolean " + std::to_string(i));
   }
-  requireNumber((*value.vector)[7], 5.0, "rect-center x");
-  require((*value.vector)[8].boolean, "circle-overlap?");
-  require((*value.vector)[9].boolean, "point-in-circle?");
+  requireNumber((*value.vector())[7], 5.0, "rect-center x");
+  require((*value.vector())[8].boolean, "circle-overlap?");
+  require((*value.vector())[9].boolean, "point-in-circle?");
 }
 
 void testLocalClock() {
@@ -293,7 +293,7 @@ void testLocalClock() {
   const auto before = std::time(nullptr);
   const auto now = vm.evalSource("(time/now)");
   const auto after = std::time(nullptr);
-  const auto field = [&](const char* key) { return now.map->at(vm.interner().intern(key)).number; };
+  const auto field = [&](const char* key) { return now.map()->at(vm.interner().intern(key)).number; };
   const auto epoch = static_cast<std::time_t>(field(":epoch"));
   require(epoch >= before && epoch <= after, "epoch is current Unix time in seconds");
   const auto local = *std::localtime(&epoch);

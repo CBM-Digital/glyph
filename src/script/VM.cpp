@@ -253,9 +253,9 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
   if (head->kind == AstKind::Keyword && node->children.size() == 2) {
     const auto& argument = node->children[1];
     auto lookup = [&](const Value& target) {
-      if (!target.map) throw RuntimeError("keyword call expects a map and optional fallback");
-      auto found = target.map->find(head->id);
-      return found == target.map->end() ? Value::nil() : found->second;
+      if (!target.map()) throw RuntimeError("keyword call expects a map and optional fallback");
+      auto found = target.map()->find(head->id);
+      return found == target.map()->end() ? Value::nil() : found->second;
     };
     if (argument->kind == AstKind::Symbol) return lookup(resolveSymbol(argument->id, *env));
     return lookup(eval(argument, env));
@@ -275,7 +275,7 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
   }
 
   if (head->kind == AstKind::Symbol && callee.kind == ValueKind::Function &&
-      callee.function->params.size() != args.size()) {
+      callee.function()->params.size() != args.size()) {
     auto fallback = nativeFallbacks_.find(head->id);
     if (fallback != nativeFallbacks_.end()) {
       callee = fallback->second;
@@ -336,8 +336,8 @@ void VM::releaseScope(std::shared_ptr<Env>& scope) {
   auto owners = scope.use_count();
   if (owners != 1) {
     for (const auto& value : scope->values) {
-      if (value.function && value.function.use_count() == 1 &&
-          value.function->closure == scope) --owners;
+      if (value.uniqueFunction() &&
+          value.function()->closure == scope) --owners;
     }
     if (owners != 1) return;
   }
@@ -440,8 +440,8 @@ Value VM::evalFor(const AstPtr& node, const std::shared_ptr<Env>& env) {
   }
 
   std::vector<Value> results;
-  results.reserve(collection.vector->size());
-  for (const auto& item : *collection.vector) {
+  results.reserve(collection.vector()->size());
+  for (const auto& item : *collection.vector()) {
     auto local = acquireScope(env);
     local->define(itemName, item);
     Value result = Value::nil();
@@ -516,15 +516,15 @@ Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
     if (args.empty() || args.size() > 2 || args[0].kind != ValueKind::Map) {
       throw RuntimeError("keyword call expects a map and optional fallback");
     }
-    auto found = args[0].map->find(callee.id);
-    if (found != args[0].map->end()) {
+    auto found = args[0].map()->find(callee.id);
+    if (found != args[0].map()->end()) {
       return found->second;
     }
     return args.size() == 2 ? args[1] : Value::nil();
   }
 
   if (callee.kind == ValueKind::NativeFunction) {
-    const auto& native = *callee.native;
+    const auto& native = *callee.native();
     if (static_cast<int>(args.size()) < native.minArgs ||
         (native.maxArgs >= 0 && static_cast<int>(args.size()) > native.maxArgs)) {
       throw RuntimeError("native function received the wrong number of arguments");
@@ -533,7 +533,7 @@ Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
   }
 
   if (callee.kind == ValueKind::Function) {
-    const auto& function = *callee.function;
+    const auto& function = *callee.function();
     if (function.params.size() != args.size()) {
       throw RuntimeError("function received the wrong number of arguments");
     }
