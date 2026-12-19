@@ -53,14 +53,17 @@ void RenderCompiler::compileNode(const script::Value& node, std::vector<DrawComm
 }
 
 void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawCommand>& commands, bool inLighting) const {
-  if (nodeIs(node, ":empty")) {
+  const auto* tag = get(node, ":node");
+  if (!tag || tag->kind != script::ValueKind::Keyword) fail("unknown render node type");
+  const auto type = interner_.resolve(tag->id);
+  if (type == ":empty") {
     return;
   }
-  if (nodeIs(node, ":capture-boundary")) {
+  if (type == ":capture-boundary") {
     commands.push_back(DrawCommand{.type = DrawCommandType::CaptureBoundary});
     return;
   }
-  if (nodeIs(node, ":draw-image")) {
+  if (type == ":draw-image") {
     const auto* handle = get(node, ":handle");
     const double scale = numberField(node, ":scale", 1);
     if (!std::isfinite(scale) || scale <= 0) fail("draw-image requires positive scale");
@@ -70,7 +73,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
                                    .handle = handle ? handle->image : nullptr});
     return;
   }
-  if (nodeIs(node, ":lighting")) {
+  if (type == ":lighting") {
     if (inLighting) fail("lighting groups cannot nest");
     DrawCommand begin;
     begin.type = DrawCommandType::BeginLighting;
@@ -82,8 +85,8 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
     commands.push_back(DrawCommand{.type = DrawCommandType::EndLighting});
     return;
   }
-  if (nodeIs(node, ":point-light") || nodeIs(node, ":glow")) {
-    const bool point = nodeIs(node, ":point-light");
+  if (type == ":point-light" || type == ":glow") {
+    const bool point = type == ":point-light";
     if (point && !inLighting) fail("point-light requires lighting");
     DrawCommand light;
     light.type = point ? DrawCommandType::PointLight : DrawCommandType::Glow;
@@ -100,7 +103,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
     if (light.intensity > 0) commands.push_back(light);
     return;
   }
-  if (nodeIs(node, ":color-filter")) {
+  if (type == ":color-filter") {
     const auto filter = ColorFilter::fromOptions(stringField(node, ":tint", "#fff"),
         numberField(node, ":hue", 0), numberField(node, ":contrast", 1),
         numberField(node, ":brightness", 0));
@@ -110,37 +113,37 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
       commands[i].filter = filter.after(commands[i].filter);
     return;
   }
-  if (nodeIs(node, ":group") || nodeIs(node, ":layer")) {
+  if (type == ":group" || type == ":layer") {
     for (const auto& child : childrenField(node)) {
       compileNode(child, commands, inLighting);
     }
     return;
   }
-  if (nodeIs(node, ":clear")) {
+  if (type == ":clear") {
     commands.push_back(compileClear(node));
     return;
   }
-  if (nodeIs(node, ":rect")) {
+  if (type == ":rect") {
     commands.push_back(compileRect(node));
     return;
   }
-  if (nodeIs(node, ":circle")) {
+  if (type == ":circle") {
     commands.push_back(compileCircle(node));
     return;
   }
-  if (nodeIs(node, ":line")) {
+  if (type == ":line") {
     commands.push_back(compileLine(node));
     return;
   }
-  if (nodeIs(node, ":sprite")) {
+  if (type == ":sprite") {
     commands.push_back(compileSprite(node));
     return;
   }
-  if (nodeIs(node, ":text")) {
+  if (type == ":text") {
     commands.push_back(compileText(node));
     return;
   }
-  if (nodeIs(node, ":camera")) {
+  if (type == ":camera") {
     commands.push_back(compileCamera(node));
     for (const auto& child : childrenField(node)) {
       compileNode(child, commands, inLighting);
@@ -148,7 +151,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
     commands.push_back(DrawCommand{.type = DrawCommandType::PopCamera});
     return;
   }
-  if (nodeIs(node, ":transform")) {
+  if (type == ":transform") {
     commands.push_back(compileTransform(node));
     for (const auto& child : childrenField(node)) {
       compileNode(child, commands, inLighting);
@@ -473,10 +476,6 @@ const std::vector<script::Value>& RenderCompiler::childrenField(const script::Va
   return *value->vector;
 }
 
-bool RenderCompiler::nodeIs(const script::Value& map, std::string_view type) const {
-  const script::Value* value = get(map, ":node");
-  return value && value->kind == script::ValueKind::Keyword && interner_.resolve(value->id) == type;
-}
 
 void RenderCompiler::fail(std::string_view message) const {
   throw script::RuntimeError(std::string(message));

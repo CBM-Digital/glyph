@@ -40,7 +40,6 @@ private:
   std::string stringField(const script::Value& map, std::string_view key,
                           std::string fallback = "") const;
   const std::vector<script::Value>& childrenField(const script::Value& map) const;
-  bool nodeIs(const script::Value& map, std::string_view type) const;
   [[noreturn]] void fail(std::string_view message) const;
 
   StringInterner& interner_;

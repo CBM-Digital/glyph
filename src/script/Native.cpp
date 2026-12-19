@@ -241,7 +241,7 @@ Value nativeAssoc(VM&, const std::vector<Value>& args) {
     throw RuntimeError("assoc expects key/value pairs");
   }
   for (std::size_t i = 1; i < args.size(); i += 2) {
-    entries[keywordArg(args[i])] = args[i + 1];
+    entries.insert_or_assign(keywordArg(args[i]), args[i + 1]);
   }
   return Value::mapValue(std::move(entries));
 }
@@ -811,7 +811,7 @@ std::map<StringId, Value> renderOptionMap(VM& vm, std::string_view type,
   std::map<StringId, Value> entries;
   entries[vm.interner().intern(":node")] = Value::keywordValue(vm.interner().intern(type));
   for (std::size_t i = start; i < end; i += 2) {
-    entries[keywordArg(args[i])] = args[i + 1];
+    entries.insert_or_assign(keywordArg(args[i]), args[i + 1]);
   }
   return entries;
 }
