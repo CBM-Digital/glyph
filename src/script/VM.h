@@ -10,6 +10,7 @@
 #include <optional>
 #include <memory>
 #include <random>
+#include <mutex>
 #include <cstdint>
 #include <string_view>
 #include <unordered_map>
@@ -74,10 +75,14 @@ public:
   using SourceReader = std::function<std::optional<std::string>(const std::string&)>;
   // Test suites can share syntax across independent game starts. Never
   // retain globals, closures or any other evaluated state here.
-  struct ProgramCache {
+  struct ParsedProgram {
     StringInterner before, after;
     std::vector<std::pair<std::string, std::string>> sources;
     std::vector<AstPtr> program;
+  };
+  struct ProgramCache {
+    std::mutex mutex;
+    std::shared_ptr<const ParsedProgram> entry;
   };
   void setProgramCache(ProgramCache* cache) { programCache_ = cache; }
   Value evalSource(std::string_view source, std::string file = "<input>", const SourceReader& read = {});

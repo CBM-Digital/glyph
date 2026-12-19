@@ -286,13 +286,14 @@ struct Suite {
   fs::path root;
   Results& results;
   VM vm;
-  VM::ProgramCache cache;
+  VM::ProgramCache& cache;
   std::unique_ptr<Session> session;
   std::set<std::string> tests;
   std::set<std::string> snapshots;
   int assertions = 0;
 
-  Suite(fs::path path, Results& results) : file(std::move(path)), root(file.parent_path()), results(results) {
+  Suite(fs::path path, Results& results, VM::ProgramCache& cache)
+      : file(std::move(path)), root(file.parent_path()), results(results), cache(cache) {
     // Resolve includes and game paths consistently for directory and single-file runs.
     for (auto dir = root; dir != dir.parent_path(); dir = dir.parent_path()) {
       if (dir.filename() == "tests") {
@@ -454,6 +455,7 @@ int runTests(int argc, char** argv) {
 
   // A file owns its VM and runs its cases in declaration order.
   std::vector<Results> reports(files.size());
+  VM::ProgramCache cache;
   std::atomic_size_t next{0};
   auto worker = [&] {
     for (;;) {
@@ -462,7 +464,7 @@ int runTests(int argc, char** argv) {
       auto& report = reports[i];
       report.update = update;
       try {
-        Suite(files[i], report).run();
+        Suite(files[i], report, cache).run();
       } catch (const std::exception& error) {
         printResult(std::cerr, "FAIL " + files[i].string() + "\n  " + error.what());
         ++report.failed;

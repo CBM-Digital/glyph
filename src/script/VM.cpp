@@ -57,7 +57,7 @@ struct SourceLoader {
   std::unordered_set<std::string> loaded;
   std::vector<AstPtr> program;
 
-  VM::ProgramCache* cache;
+  VM::ParsedProgram* cache;
 
   void append(std::string_view source, const std::string& file) {
     if (cache) cache->sources.emplace_back(file, source);
@@ -106,23 +106,32 @@ Value VM::evalSource(std::string_view source, std::string file, const SourceRead
   if (cache) {
     // Parsed symbol IDs depend on the exact order of native registrations.
     // Check the whole include graph too, even when the entry is unchanged.
-    const auto& files = cache->sources;
-    if (!files.empty() && files.front().first == file && files.front().second == source &&
-        interner_.sameIds(cache->before) &&
-        std::all_of(files.begin() + 1, files.end(), [&](const auto& entry) {
-          return read && read(entry.first) == entry.second;
-        })) {
-      interner_ = cache->after;
-      return evalProgram(cache->program);
+    std::unique_lock lock(cache->mutex);
+    auto entry = cache->entry;
+    if (entry) {
+      // Validate and execute hits independently on each worker. Keep the
+      // snapshot alive even if another worker loads a different game.
+      lock.unlock();
+      const auto& files = entry->sources;
+      if (files.front().first == file && files.front().second == source &&
+          interner_.sameIds(entry->before) &&
+          std::all_of(files.begin() + 1, files.end(), [&](const auto& sourceFile) {
+            return read && read(sourceFile.first) == sourceFile.second;
+          })) {
+        interner_ = entry->after;
+        return evalProgram(entry->program);
+      }
+      lock.lock();
     }
-    ProgramCache next;
-    next.before = interner_;
-    SourceLoader loader{interner_, read, {}, {}, {}, &next};
+    auto next = std::make_shared<ParsedProgram>();
+    next->before = interner_;
+    SourceLoader loader{interner_, read, {}, {}, {}, next.get()};
     loader.append(source, file);
-    next.after = interner_;
-    next.program = std::move(loader.program);
-    *cache = std::move(next);
-    return evalProgram(cache->program);
+    next->after = interner_;
+    next->program = std::move(loader.program);
+    cache->entry = next;
+    lock.unlock();
+    return evalProgram(next->program);
   }
   SourceLoader loader{interner_, read, {}, {}, {}, nullptr};
   loader.append(source, file);
