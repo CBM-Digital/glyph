@@ -141,6 +141,11 @@ Value VM::evalProgram(const std::vector<AstPtr>& program) {
   return result;
 }
 
+const Value& VM::resolveSymbol(StringId id, const Env& env) const {
+  if (const auto* value = env.find(id)) return *value;
+  throw RuntimeError("undefined symbol: " + std::string(interner_.resolve(id)));
+}
+
 Value VM::eval(const AstPtr& node, const std::shared_ptr<Env>& env) {
   switch (node->kind) {
   case AstKind::Nil:
@@ -153,13 +158,8 @@ Value VM::eval(const AstPtr& node, const std::shared_ptr<Env>& env) {
     return Value::stringValue(node->text);
   case AstKind::Keyword:
     return Value::keywordValue(node->id);
-  case AstKind::Symbol: {
-    auto value = env->find(node->id);
-    if (!value) {
-      throw RuntimeError("undefined symbol: " + std::string(interner_.resolve(node->id)));
-    }
-    return *value;
-  }
+  case AstKind::Symbol:
+    return resolveSymbol(node->id, *env);
   case AstKind::Vector: {
     std::vector<Value> values;
     values.reserve(node->children.size());
@@ -242,10 +242,14 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
   }
 
   if (head->kind == AstKind::Keyword && node->children.size() == 2) {
-    const Value target = eval(node->children[1], env);
-    if (!target.map) throw RuntimeError("keyword call expects a map and optional fallback");
-    auto found = target.map->find(head->id);
-    return found == target.map->end() ? Value::nil() : found->second;
+    const auto& argument = node->children[1];
+    auto lookup = [&](const Value& target) {
+      if (!target.map) throw RuntimeError("keyword call expects a map and optional fallback");
+      auto found = target.map->find(head->id);
+      return found == target.map->end() ? Value::nil() : found->second;
+    };
+    if (argument->kind == AstKind::Symbol) return lookup(resolveSymbol(argument->id, *env));
+    return lookup(eval(argument, env));
   }
 
   Value callee = eval(head, env);
@@ -256,7 +260,9 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
   }
   args.reserve(node->children.size() - 1);
   for (std::size_t i = 1; i < node->children.size(); ++i) {
-    args.push_back(eval(node->children[i], env));
+    const auto& argument = node->children[i];
+    if (argument->kind == AstKind::Symbol) args.push_back(resolveSymbol(argument->id, *env));
+    else args.push_back(eval(argument, env));
   }
 
   if (head->kind == AstKind::Symbol && callee.kind == ValueKind::Function &&
@@ -267,7 +273,7 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
     }
   }
 
-  Value result = call(std::move(callee), args);
+  Value result = invoke(callee, args);
   if (args.capacity() <= 64 && arguments_.size() < 128) {
     args.clear();
     arguments_.push_back(std::move(args));
@@ -484,6 +490,10 @@ Value VM::evalGame(const AstPtr& node, const std::shared_ptr<Env>& env) {
 }
 
 Value VM::call(Value callee, const std::vector<Value>& args) {
+  return invoke(callee, args);
+}
+
+Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
   if (callee.kind == ValueKind::Keyword) {
     if (args.empty() || args.size() > 2 || args[0].kind != ValueKind::Map) {
       throw RuntimeError("keyword call expects a map and optional fallback");

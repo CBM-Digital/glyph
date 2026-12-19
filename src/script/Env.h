@@ -5,7 +5,7 @@
 
 #include <memory>
 #include <optional>
-#include <unordered_map>
+#include <vector>
 
 namespace glyph::script {
 
@@ -21,7 +21,8 @@ struct Env : std::enable_shared_from_this<Env> {
   std::vector<StringId> names;
   std::vector<Value> values;
   std::shared_ptr<Env> parent;
-  std::unordered_map<StringId, Value> bindings;
+  // Global symbol IDs are dense. Indirection keeps references stable on growth.
+  std::vector<std::unique_ptr<Value>> bindings;
 };
 
 } // namespace glyph::script

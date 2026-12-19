@@ -6,8 +6,16 @@ Env::Env(std::shared_ptr<Env> parentEnv) : parent(std::move(parentEnv)) {}
 
 void Env::define(StringId name, Value value) {
   if (!parent) {
-    bindings[name] = std::move(value);
+    if (name >= bindings.size()) bindings.resize(std::size_t(name) + 1);
+    if (!bindings[name]) bindings[name] = std::make_unique<Value>(std::move(value));
+    else *bindings[name] = std::move(value);
     return;
+  }
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    if (names[i] == name) {
+      values[i] = std::move(value);
+      return;
+    }
   }
   names.push_back(name);
   values.push_back(std::move(value));
@@ -21,8 +29,7 @@ const Value* Env::find(StringId name) const {
     }
     scope = scope->parent.get();
   }
-  auto found = scope->bindings.find(name);
-  return found == scope->bindings.end() ? nullptr : &found->second;
+  return name < scope->bindings.size() ? scope->bindings[name].get() : nullptr;
 }
 
 std::optional<Value> Env::lookup(StringId name) const {
