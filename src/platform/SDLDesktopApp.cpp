@@ -282,6 +282,7 @@ struct SDLState {
   bool pendingSuspend = false;
   float musicVolume = 0.2f;
   SDL_GameController* controller = nullptr;
+  bool controllerRumbling = false;
   std::set<SDL_Keycode> keys;
   std::set<Uint8> controllerButtons;
   float controllerX = 0, controllerY = 0;
@@ -788,6 +789,34 @@ void SDLCALL filterOutput(void* data, Uint8* stream, int length) {
 }
 #endif
 
+void stopHaptics(SDLState& sdl) {
+#if SDL_VERSION_ATLEAST(2, 0, 9)
+  if (sdl.controllerRumbling) SDL_GameControllerRumble(sdl.controller, 0, 0, 0);
+#endif
+  sdl.controllerRumbling = false;
+}
+
+void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell) {
+  auto& pending = shell.host().vm().pendingHaptic;
+  if (!pending) return;
+  const auto pulse = *pending;
+  pending.reset();
+  if (!pulse.milliseconds || shell.paused() || sdl.backgrounded || sdl.blurred || sdl.handoff) {
+    stopHaptics(sdl);
+    return;
+  }
+#if SDL_VERSION_ATLEAST(2, 0, 9)
+  if (sdl.controller) {
+    const auto magnitude = static_cast<Uint16>(std::max(1L, std::lround(pulse.strength * 65535)));
+    if (SDL_GameControllerRumble(sdl.controller, magnitude, magnitude, pulse.milliseconds) == 0) {
+      sdl.controllerRumbling = true;
+      return;
+    }
+  }
+#endif
+  stopHaptics(sdl);
+}
+
 void processAudio(SDLState& sdl, game::GameHost& host) {
   const auto mute=host.vm().profile()?host.vm().profile()->get(":muted",script::Value::booleanValue(false),host.vm().interner()):script::Value::booleanValue(false);
   const bool muted=mute.kind==script::ValueKind::Bool && mute.boolean;
@@ -889,6 +918,8 @@ void updatePause(SDLState& sdl, runtime::RuntimeShell& shell) {
   setNativeAudioPaused(sdl, shell.paused());
 }
 void clearControls(SDLState& sdl, runtime::RuntimeShell& shell) {
+  stopHaptics(sdl);
+  shell.host().vm().pendingHaptic.reset();
   sdl.pngDown.reset();
   shell.host().vm().capture->png.disarm();
 #ifdef __EMSCRIPTEN__
@@ -918,6 +949,7 @@ void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
 // Keep each reason independent. In particular, gaining focus is neither a
 // restore event nor permission to resume after a system suspension.
 void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview = false) {
+  if (sdl.blurred) stopHaptics(sdl);
   shell.input().setWindowFocused(!sdl.blurred);
   const auto policy = shell.host().vm().unfocusedPolicy;
   const bool blocked = sdl.suspended || sdl.hidden || sdl.minimized ||
@@ -1893,6 +1925,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     break;
   case SDL_CONTROLLERDEVICEREMOVED:
     if(sdl.controller && event.cdevice.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(sdl.controller))) {
+      stopHaptics(sdl);
       SDL_GameControllerClose(sdl.controller); sdl.controller=nullptr;
       requestPause(sdl,shell,true);
     }
@@ -2045,6 +2078,7 @@ void cleanup(SDLState& sdl) {
   if (sdl.nativeFocusClicks) SDL_DelEventWatch(recordMacFocus, &*sdl.nativeFocusClicks);
 #endif
   sdl.capture.reset();
+  stopHaptics(sdl);
   if(sdl.controller) SDL_GameControllerClose(sdl.controller);
   clearLoadedAssets(sdl);
   if (sdl.audioDevice != 0) {
@@ -2248,6 +2282,7 @@ void SDLSession::Impl::pollReload(double dt) {
     const auto result = shell.reloadIfChanged();
     if (!result) return;
     if (!result->success) throw script::RuntimeError(result->error);
+    stopHaptics(sdl);
     shell.clearStatusError();
     clearLoadedAssets(sdl);
     loadSDLAssets(sdl, shell);
@@ -2293,6 +2328,7 @@ bool SDLSession::Impl::frame() {
   if(sdl.userPaused) shell.input().clear();
   shell.tick(std::min(dt, 0.25));
   if (sdl.blurred) syncWindow(sdl, shell, options.runUnfocused);
+  processHaptics(sdl, shell);
   processAudio(sdl, shell.host());
   try {
     const std::string previousStatusError = shell.statusError();

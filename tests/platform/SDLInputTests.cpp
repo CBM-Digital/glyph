@@ -3,6 +3,57 @@
 #include <stdexcept>
 using namespace glyph;
 
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+static int SDLCALL recordRumble(void* data, Uint16 low, Uint16 high) {
+  *static_cast<std::pair<Uint16, Uint16>*>(data) = {low, high};
+  // SDL2-compat forwards this callback to SDL3, which expects boolean success.
+  SDL_version version{};
+  SDL_GetVersion(&version);
+  if (version.minor == 32 && version.patch >= 50) return 1;
+  return 0;
+}
+#endif
+
+static void testHaptics() {
+  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "examples/window-focus/game.glyph");
+  platform::SDLState sdl;
+  auto& vm = shell.host().vm();
+  const auto play = [&] {
+    vm.evalSource("(haptic/play 0.5 :duration 1)");
+    platform::processHaptics(sdl, shell);
+    if (vm.pendingHaptic) throw std::runtime_error("haptic request was retained");
+  };
+  play(); // No controller attached.
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+  if (SDL_Init(SDL_INIT_GAMECONTROLLER) < 0) throw std::runtime_error(SDL_GetError());
+  std::pair<Uint16, Uint16> motors{};
+  SDL_VirtualJoystickDesc desc{};
+  desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+  desc.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+  desc.naxes = SDL_CONTROLLER_AXIS_MAX;
+  desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+  desc.userdata = &motors;
+  desc.Rumble = recordRumble;
+  const int index = SDL_JoystickAttachVirtualEx(&desc);
+  if (index < 0 || !(sdl.controller = SDL_GameControllerOpen(index)))
+    throw std::runtime_error(SDL_GetError());
+  play();
+  if (motors.first != 32768 || motors.second != 32768) throw std::runtime_error("controller strength");
+  vm.evalSource("(haptic/stop)");
+  platform::processHaptics(sdl, shell);
+  if (motors.first || motors.second) throw std::runtime_error("controller stop");
+  play();
+  sdl.blurred = true;
+  platform::syncWindow(sdl, shell);
+  if (motors.first || motors.second) throw std::runtime_error("rumble on blur");
+  play();
+  if (motors.first || motors.second) throw std::runtime_error("rumble while blurred");
+  SDL_GameControllerClose(sdl.controller);
+  SDL_JoystickDetachVirtual(index);
+  SDL_Quit();
+#endif
+}
+
 static void testWindowFocus() {
   runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "examples/window-focus/game.glyph");
   platform::SDLState sdl;
@@ -559,6 +610,7 @@ int main(int argc, char** argv){try {
    testPixelLighting(argv[2]);
    return 0;
  }
+ testHaptics();
  testWindowFocus();
  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/comet-courier/game.glyph");
  platform::SDLState sdl;bool running=true;
