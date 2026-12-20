@@ -279,6 +279,37 @@ void testInputBridge() {
                 "pressed is frame-local");
 }
 
+void testHaptics() {
+  glyph::game::GameHost host;
+  host.loadSource(movingRectGame());
+  auto& vm = host.vm();
+  const auto check = [&](const char* source, float strength, unsigned ms) {
+    require(vm.evalSource(source).kind == glyph::script::ValueKind::Nil, source);
+    require(vm.pendingHaptic && vm.pendingHaptic->strength == strength &&
+            vm.pendingHaptic->milliseconds == ms, source);
+  };
+  check("(haptic/play)", 0.6f, 50);
+  check("(haptic/play :light)", 0.3f, 25);
+  check("(haptic/play :medium)", 0.6f, 50);
+  check("(haptic/play :heavy)", 1, 100);
+  check("(haptic/play 0.75 :duration 0.125)", 0.75f, 125);
+  check("(haptic/stop)", 0, 0);
+  check("(haptic/play 0)", 0, 0);
+  check("(haptic/play :light :duration 5)", 0.3f, 5000);
+  for (auto source : {"(haptic/play :bad)", "(haptic/play -1)", "(haptic/play 1.1)",
+                      "(haptic/play 1 :duration)", "(haptic/play 1 :duration 0)",
+                      "(haptic/play 1 :duration 6)", "(haptic/play 1 :time 1)"}) {
+    try {
+      vm.evalSource(source);
+      require(false, source);
+    } catch (const glyph::script::RuntimeError&) {
+      require(vm.pendingHaptic->milliseconds == 5000, "invalid pulse preserves previous request");
+    }
+  }
+  host.loadSource(movingRectGame());
+  require(!vm.pendingHaptic, "new game clears pending feedback");
+}
+
 void testAssetsRenderingAndAudioQueue() {
   glyph::game::GameHost host;
   host.loadSource(R"(
@@ -509,6 +540,7 @@ int main() {
     testAccumulatorPauseAndReset();
     testPointerMotionAfterEdges();
     testInputBridge();
+    testHaptics();
     testAssetsRenderingAndAudioQueue();
     testHotReloadPreservesStateAndSwapsCode();
     testHotReloadFailureKeepsOldCodeRunning();

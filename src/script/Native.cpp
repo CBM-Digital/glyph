@@ -719,6 +719,36 @@ Value nativeWindowUnfocused(VM& vm, const std::vector<Value>& args) {
   return Value::nil();
 }
 
+Value nativeHapticPlay(VM& vm, const std::vector<Value>& args) {
+  HapticPulse pulse{0.6f, 50};
+  if (!args.empty()) {
+    if (args[0].kind == ValueKind::Keyword) {
+      const auto preset = vm.interner().resolve(args[0].id);
+      if (preset == ":light") pulse = {0.3f, 25};
+      else if (preset == ":heavy") pulse = {1.0f, 100};
+      else if (preset != ":medium")
+        throw RuntimeError("haptic/play expects :light, :medium, :heavy or a strength from 0 to 1");
+    } else {
+      const double strength = numberArg(args[0]);
+      if (!(strength >= 0 && strength <= 1))
+        throw RuntimeError("haptic/play strength must be from 0 to 1");
+      pulse.strength = static_cast<float>(strength);
+    }
+  }
+  if (args.size() == 3) {
+    if (vm.interner().resolve(keywordArg(args[1])) != ":duration")
+      throw RuntimeError("haptic/play expects :duration in seconds");
+    const double seconds = numberArg(args[2]);
+    if (!(seconds >= 0.001 && seconds <= 5))
+      throw RuntimeError("haptic/play :duration must be from 0.001 to 5 seconds");
+    pulse.milliseconds = static_cast<std::uint32_t>(std::lround(seconds * 1000));
+  } else if (args.size() == 2) {
+    throw RuntimeError("haptic/play expects a strength or preset followed by :duration and seconds");
+  }
+  vm.pendingHaptic = pulse.strength > 0 ? pulse : HapticPulse{};
+  return Value::nil();
+}
+
 Value nativeSoundPlay(VM& vm, const std::vector<Value>& args) {
   if ((args.size() - 1) % 2 != 0) {
     throw RuntimeError("sound/play expects asset and keyword/value options");
@@ -1058,6 +1088,11 @@ void registerCoreNatives(VM& vm) {
     return Value::booleanValue(vm.input() && vm.input()->activationClick());
   }, 0, 0);
   define(vm, "window/unfocused", nativeWindowUnfocused, 1, 5);
+  define(vm, "haptic/play", nativeHapticPlay, 0, 3);
+  define(vm, "haptic/stop", [](VM& vm, const std::vector<Value>&) {
+    vm.pendingHaptic = HapticPulse{};
+    return Value::nil();
+  }, 0, 0);
   define(vm, "sound/play", nativeSoundPlay, 1, -1);
   define(vm, "music/play", nativeMusicPlay, 1, -1);
   define(vm, "music/stop", nativeMusicStop, 0, 0);

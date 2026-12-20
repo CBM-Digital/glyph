@@ -28,6 +28,7 @@ VM& VM::operator=(VM&& other) noexcept {
   capture = std::move(other.capture);
   profile_=other.profile_;
   unfocusedPolicy = other.unfocusedPolicy;
+  pendingHaptic = other.pendingHaptic;
   random_=std::move(other.random_);
   interner_=std::move(other.interner_);
   globals_=std::move(other.globals_);

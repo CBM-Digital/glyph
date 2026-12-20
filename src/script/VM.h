@@ -32,6 +32,11 @@ namespace glyph::profile { class ProfileStore; }
 
 namespace glyph::script {
 
+struct HapticPulse {
+  float strength = 0;
+  std::uint32_t milliseconds = 0; // Zero cancels the current pulse.
+};
+
 struct UnfocusedPolicy {
   bool keepUpdating = false;
   bool mute = false;
@@ -58,6 +63,8 @@ class VM {
 public:
   std::shared_ptr<CaptureState> capture = std::make_shared<CaptureState>();
   UnfocusedPolicy unfocusedPolicy;
+  // A single output channel. The last request before presentation wins.
+  std::optional<HapticPulse> pendingHaptic;
   VM();
   ~VM();
   VM(VM&&) noexcept = default;
