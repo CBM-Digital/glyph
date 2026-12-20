@@ -136,6 +136,7 @@ if(EMSCRIPTEN)
   target_compile_definitions(glyph_web PRIVATE GLYPH_HAS_SDL_IMAGE=1 GLYPH_HAS_SDL_TTF=1 GLYPH_HAS_SDL_MIXER=1)
   target_link_options(glyph_web PRIVATE ${glyph_ports} ${glyph_eh} --no-entry -lidbfs.js
       --pre-js "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
+      "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/haptics.js'"
       "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/png.js'"
       "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/profile.js'"
       "SHELL:--pre-js '${CMAKE_CURRENT_SOURCE_DIR}/platform/web/bundle.js'"
@@ -150,6 +151,7 @@ if(EMSCRIPTEN)
   # Publish capabilities only after a successful player link.
   set_property(TARGET glyph_web APPEND PROPERTY LINK_DEPENDS
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
+      "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/haptics.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/png.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/profile.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/bundle.js"
