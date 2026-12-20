@@ -1,0 +1,29 @@
+(game haptics
+  :title "Haptics"
+  :size [360 480]
+  :initial initial :update update :view view)
+
+(def initial {:index -1})
+(def labels ["Light" "Medium" "Heavy" "Long pulse" "Stop"])
+
+(defn update [dt state]
+  (if (pressed? :tap)
+    (let [i (mod (+ (:index state) 1) 5)]
+      (do
+        (if (< i 3)
+          (haptic/play (nth [:light :medium :heavy] i))
+          (if (= i 3) (haptic/play 0.7 :duration 2) (haptic/stop)))
+        (assoc state :index i)))
+    state))
+
+(defn view [state]
+  (group
+    (clear "#101b2c")
+    (text :x 28 :y 32 :size 26 :color "#ffffff" :value "Haptics")
+    (text :x 28 :y 78 :size 15 :color "#b3c5d6" :value "Tap, press Space or controller A")
+    (for [i (range 5)]
+      (let [active (= i (:index state)) y (+ 128 (* 64 i))]
+        (group
+          (rect :x 28 :y y :w 304 :h 54 :color (if active "#59e8c1" "#21364d"))
+          (text :x 46 :y (+ y 15) :size 20 :value (nth labels i)
+                :color (if active "#101b2c" "#ffffff")))))))

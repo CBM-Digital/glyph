@@ -1113,7 +1113,7 @@ Collision in Glyph is explicit. The engine provides helpers, but scripts decide 
 
 ---
 
-## 9.12 Audio
+## 9.12 Audio and haptics
 
 Audio functions enqueue engine commands.
 
@@ -1131,6 +1131,8 @@ Recommended rule:
 ```text
 Use audio side effects in update, not view.
 ```
+
+Pair a sound with `(haptic/play :light)` in the same update. Glyph routes the pulse to a controller or the device when available. See [Haptics](USAGE.md#haptics) for presets, custom pulses and cancellation.
 
 ---
 

@@ -1,7 +1,7 @@
 {
   "version": "1.0.0-dev",
   "api": 1,
-  "common": ["gamePause", "atomicProfileSet", "profileStatus", "pointerEdgePositions", "pixelAlignedLighting"],
+  "common": ["gamePause", "atomicProfileSet", "profileStatus", "pointerEdgePositions", "pixelAlignedLighting", "haptics"],
   "desktop": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "windowScale", "liveResize", "exclusiveProfile", "visibleUnfocused", "windowFocusSignals"],
   "web": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "browserLifecycle", "inspectProfile", "transactionalProfiles", "bundleLoader"],
   "ios": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "cancelOutsideTouch", "simulatorExport"],

@@ -1,0 +1,8 @@
+(test "tap through presets, long pulse and stop"
+  (fn []
+    (test/view)
+    (for [i (range 5)]
+      (do
+        (test/play [[:press :tap] [:wait 2] [:release :tap] [:wait 1]])
+        (test/eq (:index (test/state)) i)
+        (test/view)))))

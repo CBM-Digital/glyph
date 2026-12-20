@@ -101,6 +101,31 @@ Add `:pause :game` to a game declaration to draw your own pause screen. Escape, 
 
 Default pause menu: Enter/A resumes, Backspace/B returns to the arcade, Q/Y quits. By default, losing focus pauses the game. Resume deliberately after returning. Alpine supports two touch contacts: drag on the left to steer/tuck/brake and tap on the right to jump. Touch behavior has automated adapter coverage, but still requires device testing.
 
+### Haptics
+
+Call `haptic/play` in an update when an action happens. Use an edge such as `pressed?` so a held button doesn't restart the pulse every tick.
+
+```clojure
+(if (pressed? :tap) (haptic/play :light) nil)
+(haptic/play :heavy)
+(haptic/play 0.7 :duration 0.15)
+(haptic/stop)
+```
+
+Each line is a separate example. The last request in a frame wins, and a new pulse replaces the current one. Both functions return `nil`.
+
+| Preset | Strength | Duration |
+| --- | ---: | ---: |
+| `:light` | 0.3 | 25 ms |
+| `:medium` (default) | 0.6 | 50 ms |
+| `:heavy` | 1 | 100 ms |
+
+`(haptic/play)` uses the medium preset. A numeric strength from 0 to 1 uses 50 ms by default. Zero stops playback. With either a preset or a strength, `:duration` overrides the length in seconds from 0.001 to 5.
+
+Glyph tries controller rumble first, then the Android vibrator, iPhone Core Haptics or browser vibration where available. Devices without amplitude control use the requested timing. Hardware, OS settings and browser permissions can limit feedback, so keep essential cues visible or audible. Headless runs and unsupported devices silently skip playback. Losing focus, pausing through the engine or changing scenes stops feedback.
+
+Run `python3 tools/desktop.py run examples/haptics/game.glyph` with a controller or package the [haptics example](examples/haptics/game.glyph) for a phone. Tap, press Space or press controller A to cycle through the presets, a two-second pulse and stop. The common `haptics` capability indicates API availability regardless of attached hardware.
+
 ### Visible desktop windows without focus
 
 Run `build/glyph --desktop examples/window-focus/game.glyph`. Press X to switch modes. Click or press Space to increment the counter. In Continue mode, switch to another window while leaving Glyph visible. The marker and seconds keep moving silently. Click back into Glyph and check that the counter stays unchanged and the once-per-second tone returns.
