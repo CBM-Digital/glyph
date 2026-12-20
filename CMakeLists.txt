@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 
 project(Glyph LANGUAGES CXX)
 if(APPLE)
-  set_source_files_properties(src/platform/AppleExport.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  set_source_files_properties(src/platform/AppleExport.mm src/platform/IOSHaptics.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 endif()
 
 # Match the stock exporters for standalone single-configuration builds.
@@ -767,6 +767,7 @@ if(GLYPH_TARGET_IOS)
   add_executable(glyph_ios MACOSX_BUNDLE
     src/platform/AppleExport.mm
     src/platform/IOSApp.cpp
+    src/platform/IOSHaptics.mm
     src/platform/SDLDesktopApp.cpp
     ${GLYPH_IOS_ARCADE_RESOURCES}
   )
@@ -808,6 +809,7 @@ if(GLYPH_TARGET_IOS)
     "-framework CoreAudio"
     "-framework CoreGraphics"
     "-framework CoreMotion"
+    "-framework CoreHaptics"
     "-framework Foundation"
     "-framework GameController"
     "-framework ImageIO"
