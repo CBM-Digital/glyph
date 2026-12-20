@@ -1,4 +1,5 @@
 #include "platform/SDLSession.h"
+#include "platform/DeviceHaptics.h"
 
 #include "audio/AudioSystem.h"
 #include "render/DrawCommand.h"
@@ -246,6 +247,8 @@ struct CaptureTargets {
   }
 };
 
+enum class HapticTarget { None, Controller, Device };
+
 struct SDLState {
   CaptureTargets capture;
 #ifdef GLYPH_DESKTOP_EXPORT
@@ -282,7 +285,7 @@ struct SDLState {
   bool pendingSuspend = false;
   float musicVolume = 0.2f;
   SDL_GameController* controller = nullptr;
-  bool controllerRumbling = false;
+  HapticTarget hapticTarget = HapticTarget::None;
   std::set<SDL_Keycode> keys;
   std::set<Uint8> controllerButtons;
   float controllerX = 0, controllerY = 0;
@@ -791,9 +794,10 @@ void SDLCALL filterOutput(void* data, Uint8* stream, int length) {
 
 void stopHaptics(SDLState& sdl) {
 #if SDL_VERSION_ATLEAST(2, 0, 9)
-  if (sdl.controllerRumbling) SDL_GameControllerRumble(sdl.controller, 0, 0, 0);
+  if (sdl.hapticTarget == HapticTarget::Controller) SDL_GameControllerRumble(sdl.controller, 0, 0, 0);
 #endif
-  sdl.controllerRumbling = false;
+  if (sdl.hapticTarget == HapticTarget::Device) deviceHaptic(nullptr, 0, 0);
+  sdl.hapticTarget = HapticTarget::None;
 }
 
 void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell) {
@@ -809,12 +813,15 @@ void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell) {
   if (sdl.controller) {
     const auto magnitude = static_cast<Uint16>(std::max(1L, std::lround(pulse.strength * 65535)));
     if (SDL_GameControllerRumble(sdl.controller, magnitude, magnitude, pulse.milliseconds) == 0) {
-      sdl.controllerRumbling = true;
+      if (sdl.hapticTarget == HapticTarget::Device) stopHaptics(sdl);
+      sdl.hapticTarget = HapticTarget::Controller;
       return;
     }
   }
 #endif
-  stopHaptics(sdl);
+  if (sdl.hapticTarget == HapticTarget::Controller) stopHaptics(sdl);
+  deviceHaptic(sdl.controller, pulse.strength, pulse.milliseconds);
+  sdl.hapticTarget = HapticTarget::Device;
 }
 
 void processAudio(SDLState& sdl, game::GameHost& host) {

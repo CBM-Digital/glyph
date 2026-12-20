@@ -3,6 +3,10 @@ package com.glyph.runtime;
 import android.app.PendingIntent;
 import android.content.*;
 import android.net.Uri;
+import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.view.InputDevice;
 import java.io.*;
 import java.util.UUID;
 import org.libsdl.app.SDLActivity;
@@ -13,6 +17,41 @@ public class GlyphActivity extends SDLActivity {
   private volatile int pngStatus = -1;
   private File pendingFile;
   private PendingIntent callback;
+
+  private Vibrator activeVibrator;
+
+  // SDL2's Android joystick driver does not implement GameControllerRumble.
+  private Vibrator findVibrator(int vendor, int product) {
+    if (vendor >= 0) {
+      for (int id : InputDevice.getDeviceIds()) {
+        InputDevice device = InputDevice.getDevice(id);
+        if (device == null || device.getVendorId() != vendor || device.getProductId() != product ||
+            !(device.supportsSource(InputDevice.SOURCE_GAMEPAD) ||
+              device.supportsSource(InputDevice.SOURCE_JOYSTICK))) continue;
+        Vibrator vibrator = device.getVibrator();
+        if (vibrator.hasVibrator()) return vibrator;
+      }
+    }
+    return (Vibrator) getSystemService(VIBRATOR_SERVICE);
+  }
+
+  public void haptic(int vendor, int product, float strength, int milliseconds) {
+    if (activeVibrator != null) {
+      activeVibrator.cancel();
+      activeVibrator = null;
+    }
+    if (milliseconds == 0) return;
+    Vibrator vibrator = findVibrator(vendor, product);
+    if (vibrator == null || !vibrator.hasVibrator()) return;
+    if (Build.VERSION.SDK_INT >= 26) {
+      int amplitude = vibrator.hasAmplitudeControl() ? Math.max(1, Math.round(255 * strength))
+                                                     : VibrationEffect.DEFAULT_AMPLITUDE;
+      vibrator.vibrate(VibrationEffect.createOneShot(milliseconds, amplitude));
+    } else {
+      vibrator.vibrate(milliseconds);
+    }
+    activeVibrator = vibrator;
+  }
 
   public static final class Choice extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
