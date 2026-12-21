@@ -598,3 +598,26 @@ Run `python3 tools/doctor.py desktop`, replacing desktop with web, ios or androi
 Pass `--pin path/to/glyph.rev` to require an exact 40-character commit and `--requirements game.json` for a game contract such as `{"api":1,"common":["gamePause"],"web":["bundleLoader"]}`. The checker reads the common list and the selected target list. A missing capability, mismatched pin or stale player exits nonzero. Mobile checks cover the source and build tools. Use the export and install tests to verify actual mobile artifacts.
 
 For packaged Mac regression tests, `tools/mac_visit.py` drives a local debug app through SDL. Supply an isolated profile, a fresh results directory and a mapping from presentation numbers to SDL key names or `capture`. It reads BMP frames from the renderer before presentation. The default dummy driver filters synthetic focus-loss events. Set `visible=True` to exercise a real window with normal focus events. The test library is built outside the app and never packaged. This checks SDL handling, not OS keyboard delivery. See `tests/mac_bundle.py`.
+
+## Runtime limits
+
+Each top-level script expression, game update and view starts a new work budget.
+Calls from native collection functions share it. The defaults in
+`script::VM::limits` are 1,000,000 evaluation steps, 512 active evaluation
+frames and 128 nested script calls. An evaluation step counts a visited AST
+expression or an entry through VM::call. Fast-path argument reads are included
+in the enclosing expression. Embedders can lower these limits before evaluation.
+
+The default maximum for a generated range or dynamic collection is 65,536
+entries. The VM also budgets 262,144 collection slots across dynamic literals,
+for, range, vector builders, map updates and higher-order collection operations.
+Filtering charges the input length. These are conservative work estimates.
+They do not measure bytes or bound every native operation. Source forms are
+limited to 65,536 children or map entries and 128 levels of nesting. Map paths
+also allow 128 levels. Keep games from trusted sources.
+
+A view can visit 16,384 render nodes, including vectors and nil, with at most
+128 levels. Text sizes must be positive and at most 512. The SDL host retains
+up to 32 sizes per font. Scene navigation permits 32 stacked scenes including
+the root. An excessive push reports a diagnostic and leaves the current scene
+active. Pop completed scenes before starting another run.
