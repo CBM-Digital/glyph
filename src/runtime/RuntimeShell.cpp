@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <optional>
 #include <system_error>
 #include <utility>
@@ -157,12 +158,38 @@ void RuntimeShell::setProfile(std::shared_ptr<profile::ProfileStore> profile) {
 
 void RuntimeShell::beginFrame() { host().input().beginFrame(); }
 
-void RuntimeShell::tick(double deltaSeconds) {
+void RuntimeShell::tick(double deltaSeconds) { runSteps(deltaSeconds, nullptr); }
+
+void RuntimeShell::advance(double deltaSeconds, const StepHooks& hooks) {
+  // Menu navigation can be requested while paused or before a full step accrues.
+  transition(hooks);
+  runSteps(deltaSeconds, &hooks);
+}
+
+void RuntimeShell::transition(const StepHooks& hooks) {
+  if (host().navigation().commands().empty()) return;
+  const bool changed = processNavigation();
+  if (!navigationError_.empty() && hooks.onNavigationDiagnostic)
+    hooks.onNavigationDiagnostic(navigationError_);
+  if (changed && hooks.onSceneActivated) hooks.onSceneActivated();
+}
+
+void RuntimeShell::runSteps(double deltaSeconds, const StepHooks* hooks) {
   if (paused_) return;
+  constexpr double dt = game::GameHost::fixedDt;
   accumulator_ += deltaSeconds;
-  while (accumulator_ >= game::GameHost::fixedDt) {
+  while (accumulator_ >= dt) {
     host().fixedUpdate();
-    accumulator_ -= game::GameHost::fixedDt;
+    accumulator_ -= dt;
+    if (hooks) {
+      if (hooks->afterUpdate) hooks->afterUpdate();
+      transition(*hooks);
+    }
+    if (paused_) {
+      // Do not replay paused ticks on resume. Keep only the fractional carry.
+      accumulator_ = std::fmod(accumulator_, dt);
+      break;
+    }
   }
 }
 

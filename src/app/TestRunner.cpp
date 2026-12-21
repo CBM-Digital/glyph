@@ -151,10 +151,14 @@ struct Session {
     while (ticks--) {
       ++tick;
       game.beginFrame();
-      game.tick(game::GameHost::fixedDt);
-      game.host().audio().flush();
+      game.advance(game::GameHost::fixedDt, {
+          .afterUpdate = [this] { game.host().audio().flush(); },
+          .onSceneActivated = [this] {
+            previousState = Value::nil();
+            previousResult = Value::nil();
+          },
+          .onNavigationDiagnostic = [](const std::string& message) { throw RuntimeError(message); }});
       game.endFrame();
-      game.processNavigation();
       if (!game.statusError().empty()) throw RuntimeError(game.statusError());
     }
   }

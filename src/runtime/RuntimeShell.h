@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,6 +18,14 @@
 #include <vector>
 
 namespace glyph::runtime {
+
+struct StepHooks {
+  // Drain outgoing effects while the updating host still exists. Do not retain it.
+  std::function<void()> afterUpdate;
+  // Bind the incoming host before the next update in this same frame.
+  std::function<void()> onSceneActivated;
+  std::function<void(const std::string&)> onNavigationDiagnostic;
+};
 
 class RuntimeShell {
 public:
@@ -32,6 +41,8 @@ public:
   void setProfile(std::shared_ptr<profile::ProfileStore> profile);
   const profile::ProfileStore& profile() const { return *profile_; }
   void beginFrame();
+  void advance(double deltaSeconds, const StepHooks& hooks = {});
+  // Compatibility for SDL callers still activating scenes explicitly at frame end.
   void tick(double deltaSeconds);
   std::vector<render::DrawCommand> renderView();
   void endFrame();
@@ -82,6 +93,8 @@ private:
   };
 
   game::ReloadResult loadSources(Scene& scene, std::optional<game::ReloadMode> reload) const;
+  void runSteps(double deltaSeconds, const StepHooks* hooks);
+  void transition(const StepHooks& hooks);
   Scene& currentScene();
   const Scene& currentScene() const;
   std::unique_ptr<Scene> loadSceneFile(const std::string& scenePath) const;

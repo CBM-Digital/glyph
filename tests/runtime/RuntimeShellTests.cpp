@@ -118,7 +118,7 @@ glyph::testing::SimulationTrace runFrames(const std::vector<double>& frames, boo
       shell.setActionDown(":tap", true);
       shell.setActionDown(":tap", false);
     }
-    shell.tick(frames[i]);
+    shell.advance(frames[i]);
     shell.endFrame();
     require(shell.host().state().number == trace.size(), "state matches completed updates");
   }
@@ -185,6 +185,83 @@ void testNavigationRequests() {
   shell.host().navigation().pop();
   require(!shell.processNavigation() && shell.sceneDepth() == 1 && shell.host().navigation().commands().empty(),
           "root pop consumes its request");
+}
+
+glyph::testing::SimulationTrace runTransitionFrames(const std::vector<double>& frames) {
+  using namespace glyph;
+  testing::SimulationTrace trace;
+  runtime::RuntimeShell shell;
+  testing::installTrace(shell, trace);
+  auto scene = [](const std::string& action) {
+    std::string game = testing::traceGame;
+    game.insert(game.find("(trace/tick"), action + "\n");
+    return game;
+  };
+  using Files = std::unordered_map<std::string, std::string>;
+  auto source = std::make_shared<MemoryAssetSource>(Files{
+      {"root.glyph", scene(R"((if (= n 1) (navigation/push "child.glyph") nil))")},
+      {"child.glyph", scene("(if (= n 2) (navigation/pop) nil)")}});
+  shell.loadGameBundle(source, "root.glyph");
+  std::vector<std::string> events;
+  runtime::StepHooks hooks;
+  hooks.afterUpdate = [&] { events.push_back("update " + shell.currentScenePath()); };
+  hooks.onSceneActivated = [&] { events.push_back("activate " + shell.currentScenePath()); };
+  shell.setActionDown(":tap", true);
+  shell.setActionDown(":tap", false);
+  shell.setActionDown(":move", true);
+  for (auto elapsed : frames) {
+    shell.beginFrame();
+    shell.advance(elapsed, hooks);
+    shell.endFrame();
+  }
+  require(events == std::vector<std::string>{"update root.glyph", "activate child.glyph",
+          "update child.glyph", "update child.glyph", "activate root.glyph", "update root.glyph"},
+          "drain each outgoing host before activation and resume parent on next tick");
+  require(shell.sceneDepth() == 1 && shell.host().state().number == 2, "parent advances exactly twice");
+  return trace;
+}
+
+void testNavigationBoundaries() {
+  using namespace glyph;
+  constexpr double dt = game::GameHost::fixedDt;
+  const auto split = runTransitionFrames({dt, dt, dt, dt});
+  require(split.size() == 4 && split.front().edge == ":press" && split.front().held,
+          "first tick consumes queued press");
+  for (std::size_t i = 0; i < split.size(); ++i) {
+    require(split[i].saved == i + 1 && split[i].sound == ":ping", "one save and sound per update");
+    if (i) require(!split[i].held && split[i].edge == ":none", "scene change clears stale input");
+  }
+  const auto difference = firstDifference(split, runTransitionFrames({0.05, dt}));
+  require(difference.empty(), "catch-up across push and pop: " + difference);
+
+  auto root = runtimeTestRoot();
+  writeRuntimeFixture(root);
+  runtime::RuntimeShell shell(root / "index.glyph");
+  int updates = 0, activations = 0, diagnostics = 0;
+  runtime::StepHooks hooks;
+  hooks.afterUpdate = [&] { ++updates; };
+  hooks.onSceneActivated = [&] {
+    ++activations;
+    shell.pause();
+  };
+  hooks.onNavigationDiagnostic = [&](const std::string& message) {
+    require(message.find("at most one") != std::string::npos, "surface conflict before activation");
+    ++diagnostics;
+  };
+  shell.setActionDown(":tap", true);
+  shell.advance(3.25 * dt, hooks);
+  require(updates == 1 && activations == 1 && shell.paused(), "activation can pause remaining updates");
+  shell.resume();
+  shell.advance(0.5 * dt, hooks);
+  require(updates == 1, "resume skips paused catch-up ticks");
+  shell.advance(0.5 * dt, hooks);
+  require(updates == 2, "resume keeps fractional time");
+  shell.pause();
+  shell.host().navigation().pop();
+  shell.host().navigation().push("next.glyph");
+  shell.advance(0, hooks);
+  require(shell.paused() && shell.sceneDepth() == 1 && activations == 2 && updates == 2 && diagnostics == 1,
+          "paused manual navigation activates and reports conflicts on a zero-tick frame");
 }
 
 void testFixedStepTrace() {
@@ -519,6 +596,7 @@ int main() {
   try {
     testFixedStepClocks();
     testNavigationRequests();
+    testNavigationBoundaries();
     testFixedStepTrace();
     testIncludes();
     testIncludeReload();
