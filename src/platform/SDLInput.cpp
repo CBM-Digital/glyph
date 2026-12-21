@@ -29,6 +29,8 @@ void selectController(SDLState& sdl) {
 }
 
 void closeController(SDLState& sdl) {
+  // Cancel even device fallback on shutdown, before the selected handle is lost.
+  stopHaptics(sdl);
   if (sdl.input.controller) SDL_GameControllerClose(sdl.input.controller);
   sdl.input.controller = nullptr;
   sdl.input.controllerId = -1;
@@ -207,7 +209,6 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
     break;
   case SDL_CONTROLLERDEVICEREMOVED:
     if (sdl.input.controller && event.cdevice.which == sdl.input.controllerId) {
-      stopHaptics(sdl);
       closeController(sdl);
       requestPause(sdl, shell, true);
       selectController(sdl);

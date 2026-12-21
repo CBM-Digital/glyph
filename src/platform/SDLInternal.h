@@ -5,6 +5,7 @@
 #include "platform/SDLLifecycle.h"
 #include "platform/SDLInput.h"
 #include "platform/SDLAudio.h"
+#include "platform/SDLFeedback.h"
 #include "runtime/RuntimeShell.h"
 
 #include <SDL.h>
@@ -99,8 +100,6 @@ struct CaptureTargets {
   void reset();
 };
 
-enum class HapticTarget { None, Controller, Device };
-
 struct LiveReload {
   std::string titleSuffix;
   double elapsed = 0;
@@ -125,7 +124,7 @@ struct SDLState {
   SDLAudio output;
   SDLInput input;
   SDLLifecycle lifecycle;
-  HapticTarget hapticTarget = HapticTarget::None;
+  SDLFeedback feedback;
   std::unordered_map<StringId, TextureAsset> textures;
   std::unordered_map<StringId, FontAsset> fonts;
 };
@@ -136,9 +135,7 @@ SDL_Window* createSceneWindow(const game::GameDefinition& scene, const SDLAppOpt
 TextureAsset textureFromPixels(SDL_Renderer* renderer, std::vector<Uint32> pixels, int width, int height);
 TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& path, StringId name);
 void clearLoadedAssets(SDLState& sdl, bool keepPlayingSounds = false);
-void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell);
 
-void stopHaptics(SDLState& sdl);
 void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::ImageStore& images,
                        const SDLAppOptions& options, double dt);
 void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt);

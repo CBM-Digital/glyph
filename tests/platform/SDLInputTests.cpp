@@ -69,7 +69,18 @@ static void testHaptics() {
     platform::processHaptics(sdl, shell);
     if (vm.pendingHaptic) throw std::runtime_error("haptic request was retained");
   };
+  std::vector<Uint32> pulses;
+  sdl.feedback.device = [&](SDL_GameController* controller, float strength, Uint32 duration) {
+    if (duration && (controller != sdl.input.controller || strength != 0.5f))
+      throw std::runtime_error("device fallback lost controller or strength");
+    pulses.push_back(duration);
+  };
   play(); // No controller attached.
+  if (pulses != std::vector<Uint32>{1000}) throw std::runtime_error("missing device fallback");
+  platform::closeController(sdl);
+  platform::closeController(sdl);
+  if (pulses != std::vector<Uint32>{1000, 0}) throw std::runtime_error("cancel fallback once on shutdown");
+  play();
 #if !SDL_VERSION_ATLEAST(2, 24, 0)
   sdl.input.controllerId = 42;
   testControllerRouting(sdl, shell, 42, 43);
@@ -99,6 +110,19 @@ static void testHaptics() {
   play();
   if (otherMotors.first || otherMotors.second) throw std::runtime_error("inactive controller rumbled");
   if (motors.first != 32768 || motors.second != 32768) throw std::runtime_error("controller strength");
+  if (pulses != std::vector<Uint32>{1000, 0, 1000, 0})
+    throw std::runtime_error("controller did not replace device pulse");
+  // Fail the next start, but let SDL stop the previous virtual controller pulse.
+  sdl.feedback.rumble = [](SDL_GameController* pad, Uint16 low, Uint16 high, Uint32 ms) {
+    return ms ? -1 : SDL_GameControllerRumble(pad, low, high, ms);
+  };
+  play();
+  if (motors.first || motors.second || pulses.back() != 1000 ||
+      sdl.feedback.target != platform::HapticTarget::Device)
+    throw std::runtime_error("failed rumble did not replace controller with device");
+  sdl.feedback.rumble = SDL_GameControllerRumble;
+  play();
+  if (pulses.back() != 0 || !motors.first) throw std::runtime_error("rumble recovery");
   vm.evalSource("(haptic/stop)");
   platform::processHaptics(sdl, shell);
   if (motors.first || motors.second) throw std::runtime_error("controller stop");
@@ -130,7 +154,7 @@ static void testHaptics() {
     deviceEvent(SDL_CONTROLLERDEVICEREMOVED, first);
     if (!shell.paused() || sdl.input.controllerId != second || sdl.input.controllerX ||
         shell.input().axis(vm.interner().intern(":move-x")) ||
-        sdl.hapticTarget != platform::HapticTarget::None)
+        sdl.feedback.target != platform::HapticTarget::None)
       throw std::runtime_error("disconnect should clear input, pause and select the remaining controller");
     sdl.lifecycle.userPaused = false;
     platform::updatePause(sdl, shell);
@@ -837,10 +861,14 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
   send(SDLK_F5, false, SDL_KEYUP);
   check(state() == 1, "ignore repeats and releases");
   send(SDLK_a);
-  sdl.hapticTarget = platform::HapticTarget::Device;
+  std::vector<Uint32> feedback;
+  sdl.feedback.device = [&](SDL_GameController*, float, Uint32 ms) { feedback.push_back(ms); };
+  shell.host().vm().evalSource("(haptic/play :light)");
+  platform::processHaptics(sdl, shell);
   send(SDLK_F5);
   check(state() == 0 && shell.statusError().empty(), "F5 resets unchanged source without migration");
-  check(sdl.input.keys.empty() && sdl.hapticTarget == platform::HapticTarget::None, "clear stale input and feedback");
+  check(feedback == std::vector<Uint32>{25, 0}, "reset stops device feedback");
+  check(sdl.input.keys.empty() && sdl.feedback.target == platform::HapticTarget::None, "clear stale input and feedback");
   int w, h;
   SDL_RenderGetLogicalSize(renderer, &w, &h);
   check(w == 160 && h == 120 && std::string(SDL_GetWindowTitle(window)) == "Counter [dev]",

@@ -1,6 +1,5 @@
 #include "platform/SDLSession.h"
 #include "platform/SDLInternal.h"
-#include "platform/DeviceHaptics.h"
 
 #include "render/DrawCommand.h"
 #include "runtime/RuntimeShell.h"
@@ -465,38 +464,6 @@ void clearLoadedAssets(SDLState& sdl, bool keepPlayingSounds) {
   }
   sdl.fonts.clear();
   sdl.output.clearAssets(keepPlayingSounds);
-}
-
-void stopHaptics(SDLState& sdl) {
-#if SDL_VERSION_ATLEAST(2, 0, 9)
-  if (sdl.hapticTarget == HapticTarget::Controller) SDL_GameControllerRumble(sdl.input.controller, 0, 0, 0);
-#endif
-  if (sdl.hapticTarget == HapticTarget::Device) deviceHaptic(nullptr, 0, 0);
-  sdl.hapticTarget = HapticTarget::None;
-}
-
-void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell) {
-  auto& pending = shell.host().vm().pendingHaptic;
-  if (!pending) return;
-  const auto pulse = *pending;
-  pending.reset();
-  if (!pulse.milliseconds || shell.paused() || sdl.lifecycle.backgrounded || sdl.lifecycle.blurred || sdl.handoff) {
-    stopHaptics(sdl);
-    return;
-  }
-#if SDL_VERSION_ATLEAST(2, 0, 9)
-  if (sdl.input.controller) {
-    const auto magnitude = static_cast<Uint16>(std::max(1L, std::lround(pulse.strength * 65535)));
-    if (SDL_GameControllerRumble(sdl.input.controller, magnitude, magnitude, pulse.milliseconds) == 0) {
-      if (sdl.hapticTarget == HapticTarget::Device) stopHaptics(sdl);
-      sdl.hapticTarget = HapticTarget::Controller;
-      return;
-    }
-  }
-#endif
-  if (sdl.hapticTarget == HapticTarget::Controller) stopHaptics(sdl);
-  deviceHaptic(sdl.input.controller, pulse.strength, pulse.milliseconds);
-  sdl.hapticTarget = HapticTarget::Device;
 }
 
 static void activateScene(SDLState& sdl, runtime::RuntimeShell& shell) {
@@ -1308,7 +1275,6 @@ public:
 static void cleanup(SDLState& sdl) {
   stopFocusWatch(sdl);
   sdl.capture.reset();
-  stopHaptics(sdl);
   closeController(sdl);
   clearLoadedAssets(sdl);
   sdl.output.close();
