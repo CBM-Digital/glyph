@@ -646,6 +646,23 @@ void finishLetterbox(SDLState& sdl) {
   SDL_RenderSetLogicalSize(renderer, logicalW, logicalH);
 }
 
+// A failed resize repaint is caught by the event watch. Restore the window
+// even on that path so later frames cannot draw into a cached texture.
+template<class Draw>
+static bool drawInto(SDL_Renderer* renderer, SDL_Texture* target, Draw draw) {
+  if (!target) return false;
+  auto* previous = SDL_GetRenderTarget(renderer);
+  if (SDL_SetRenderTarget(renderer, target)) return false;
+  try {
+    draw();
+  } catch (...) {
+    SDL_SetRenderTarget(renderer, previous);
+    throw;
+  }
+  if (SDL_SetRenderTarget(renderer, previous)) throw std::runtime_error(SDL_GetError());
+  return true;
+}
+
 // Reuse the logical target across physical window resizes.
 // A frame without a clear may depend on the previous backbuffer, so keep it direct.
 template<class Draw>
@@ -675,10 +692,7 @@ static bool drawFrameImpl(SDLState& sdl, bool logical, bool blackBars,
       })) return direct();
 
   auto* frame = ensureFrameTarget(sdl.resources.softwareFrame, renderer, w, h);
-  if (!frame || SDL_SetRenderTarget(renderer, frame)) return direct();
-  paint();
-  if (SDL_SetRenderTarget(renderer, nullptr))
-    throw std::runtime_error(SDL_GetError());
+  if (!drawInto(renderer, frame, paint)) return direct();
 
   // Copy in physical pixels so fractional fits cover the exact last row/column.
   // Restore SDL's logical event mapping before polling or presenting.
@@ -776,9 +790,10 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
     } else {
       const int candidate = state.pinned == 0 ? 1 : 0;
       auto* texture = ensureFrameTarget(targets.slots[candidate], renderer, w, h);
-      if (texture && !SDL_SetRenderTarget(renderer, texture)) {
+      const bool captured = drawInto(renderer, texture, [&] {
         renderCommands(sdl, vm.interner(), {commands.begin(), boundary}, SceneViewport(renderer));
-        if (SDL_SetRenderTarget(renderer, nullptr)) throw std::runtime_error(SDL_GetError());
+      });
+      if (captured) {
         targets.margins[candidate] = sdl.presentation.clearColor;
         if (!SDL_RenderSetLogicalSize(renderer, 0, 0)) {
           if (!SDL_RenderCopy(renderer, texture, nullptr, &fit)) next = candidate;

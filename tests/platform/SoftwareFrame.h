@@ -291,6 +291,16 @@ void testFrames(const std::string& driver) {
     int tw, th;
     if (SDL_QueryTexture(sdl.resources.softwareFrame.get(), nullptr, nullptr, &tw, &th) || tw != 320 || th != 180)
       throw std::runtime_error("wrong target size");
+    struct PaintFailure {};
+    try {
+      platform::drawFrame(sdl, true, false, scene.commands, [&] {
+        if (!SDL_GetRenderTarget(renderer)) throw std::runtime_error("expected offscreen repaint");
+        throw PaintFailure{};
+      });
+      throw std::runtime_error("paint failure was swallowed");
+    } catch (const PaintFailure&) {
+      if (SDL_GetRenderTarget(renderer)) throw std::runtime_error("failed repaint left target bound");
+    }
     // Force a real SDL target bind failure with a non-target texture.
     sdl.resources.softwareFrame.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 320, 180));
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
