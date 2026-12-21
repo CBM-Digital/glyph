@@ -13,7 +13,10 @@
 #endif
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
+#include <memory>
+#include <type_traits>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -138,6 +141,44 @@ int profileGame(int argc, char** argv) {
   return 0;
 }
 
+// The count precedes the transcript, so keep an anonymous, process-local
+// copy of the commands until the final view has run.
+class AudioTranscript {
+  using Command = glyph::audio::AudioCommand;
+  static_assert(std::is_trivially_copyable_v<Command>);
+  std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{nullptr, &std::fclose};
+  AudioStats stats_;
+
+public:
+  void drain(glyph::audio::AudioSystem& audio) {
+    const auto& commands = audio.commands();
+    if (commands.empty()) return;
+    if (!file_) file_.reset(std::tmpfile());
+    if (!file_ || std::fwrite(commands.data(), sizeof(Command), commands.size(), file_.get()) != commands.size())
+      throw std::runtime_error("cannot write audio spool");
+    stats_.observe(audio);
+    audio.flush();
+  }
+
+  void print() {
+    stats_.report();
+    if (file_ && (std::fflush(file_.get()) || std::fseek(file_.get(), 0, SEEK_SET)))
+      throw std::runtime_error("cannot rewind audio spool");
+    std::cout << "audio-commands: " << stats_.total << '\n';
+    for (std::size_t i = 0; i < stats_.total && std::cout; ++i) {
+      Command command;
+      if (std::fread(&command, sizeof(Command), 1, file_.get()) != 1)
+        throw std::runtime_error("cannot read audio spool");
+      std::cout << "  - " << audioCommandName(command.type);
+      if (command.handle.id != 0) {
+        std::cout << " asset#" << command.handle.id;
+      }
+      std::cout << " volume=" << command.volume << " pitch=" << command.pitch << '\n';
+    }
+
+  }
+};
+
 int runGame(int argc, char** argv) {
   if (argc < 3) {
     std::cerr << "usage: glyph --run path/to/game.glyph [--frames N]\n";
@@ -158,14 +199,18 @@ int runGame(int argc, char** argv) {
 
   glyph::game::GameHost host;
   host.loadSource(readFile(file), file);
+  AudioTranscript transcript;
+  transcript.drain(host.audio());
 
   for (int frame = 0; frame < frames; ++frame) {
     host.input().beginFrame();
     host.tick(glyph::game::GameHost::fixedDt);
+    transcript.drain(host.audio());
     host.input().endFrame();
   }
 
   const auto commands = host.renderView();
+  transcript.drain(host.audio());
 
   std::cout << "game: " << host.definition().title << '\n';
   std::cout << "size: " << host.definition().logicalSize.x << "x" << host.definition().logicalSize.y
@@ -185,15 +230,9 @@ int runGame(int argc, char** argv) {
     std::cout << '\n';
   }
 
-  std::cout << "audio-commands: " << host.audio().commands().size() << '\n';
-  for (const auto& command : host.audio().commands()) {
-    std::cout << "  - " << audioCommandName(command.type);
-    if (command.handle.id != 0) {
-      std::cout << " asset#" << command.handle.id;
-    }
-    std::cout << " volume=" << command.volume << " pitch=" << command.pitch << '\n';
-  }
-
+  transcript.print();
+  std::cout.flush();
+  if (!std::cout) throw std::runtime_error("cannot write game transcript");
   return 0;
 }
 

@@ -30,3 +30,35 @@ with tempfile.TemporaryDirectory() as directory:
     profile("silent.glyph", 500000, 0, 0, [1])
     profile("noisy.glyph", 500000, 500000, 1, [1])
     profile("root.glyph", 4, 6, 1, [2, 1])
+
+    def run(game, frames):
+        return [GLYPH, "--run", GAMES / game, "--frames", str(frames)]
+
+    assert subprocess.check_output(run("mixed.glyph", 2)) == (GAMES / "mixed.txt").read_bytes()
+    for game, total in [("silent.glyph", 0), ("noisy.glyph", 1000000)]:
+        with subprocess.Popen(run(game, 1000000), env=ENV, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as child:
+            header = [child.stdout.readline() for _ in range(8)]
+            assert header[3] == b"state: 1e+06\n"
+            assert header[-1] == f"audio-commands: {total}\n".encode()
+            for _ in range(total):
+                assert child.stdout.readline() == b"  - music/stop volume=1 pitch=1\n"
+            assert not child.stdout.read()
+            assert child.wait() == 0
+            assert child.stderr.read() == f"audio total={total} peak={int(bool(total))}\n".encode()
+
+    if os.name == "posix":
+        import resource
+        import signal
+
+        def limit_file():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (64, 64))
+
+        result = subprocess.run(run("noisy.glyph", 10000), capture_output=True,
+                                preexec_fn=limit_file, restore_signals=False)
+        assert result.returncode == 1 and b"audio spool" in result.stderr, result.stderr
+        with subprocess.Popen(run("noisy.glyph", 100000), stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, restore_signals=False) as child:
+            child.stdout.close()
+            assert child.wait() == 1 and b"write game transcript" in child.stderr.read()

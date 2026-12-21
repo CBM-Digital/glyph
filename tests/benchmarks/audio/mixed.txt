@@ -1,0 +1,13 @@
+game: Audio
+size: 64x64
+frames: 2
+state: 2
+assets: 0
+draw-commands: 1
+  - clear
+audio-commands: 5
+  - music/set-volume volume=0.25 pitch=1
+  - music/stop volume=1 pitch=1
+  - music/set-volume volume=0.25 pitch=1
+  - music/stop volume=1 pitch=1
+  - music/set-volume volume=0.75 pitch=1
