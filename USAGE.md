@@ -216,33 +216,33 @@ Set `:touch-bounds :cancel` to reject touches starting in the margins and cancel
 
 Games that draw their own interface can declare `:diagnostics :console` to keep reload, navigation and profile diagnostics off the canvas. Check stderr for failures. Pause ownership is configured separately with `:pause :game`.
 
-The SDL desktop target watches the active scene and all its included files. Saving any of them reloads the scene. Fixing a syntax error or restoring a missing include triggers another attempt automatically.
+Start a development session with `build/glyph --desktop examples/arcade/index.glyph`. The desktop player watches the top scene on the navigation stack and its included files.
 
-On successful reload:
+- **Save an edit** to replace the code and reload the asset manifest. The scene keeps its current state, held controls, queued input and random sequence. Changing `:initial` alone does not add fields to existing state.
+- **Press F5** in the focused window to reload the active scene from disk and start from its new `:initial`, even without a file change. This skips migration, clears held controls and pending gameplay effects, and preserves the scene stack and pause state. F5 is enabled only in desktop sessions with live reload. Holding it does not repeat the reset.
+- **Fix a compile or migration error** and save again. The old scene stays active on failure. Check the overlay or stderr for details. Restoring a missing include also triggers a retry.
 
-```text
-current game state is preserved
-update/view functions are replaced
-asset manifests are reloaded
-the window keeps running
+Reset leaves saved progress intact and discards profile writes from recompilation. Ordinary reload commits staged profile changes only after the new code and migration succeed. Reset starts a fresh random sequence using the new program's initialization. Use `(random/seed 17)` at the top level or set `GLYPH_RANDOM_SEED` before launch for repeatable resets. Ordinary reload restores the previous random sequence before calling the migration hook, so any random draws inside that hook advance it.
+
+### Migrating live state
+
+Suppose the previous game stored only `{:score 12}`. Add a two-argument `:migrate` function to carry the score forward and supply the new combo default.
+
+```clojure
+(game counter
+  :title "Counter" :size [320 180]
+  :initial {:score 0 :combo 1}
+  :migrate migrate
+  :update advance :view draw)
+
+(defn migrate [old initial]
+  (assoc initial :score (:score old) :combo (:combo old (:combo initial))))
+
+(defn advance [dt state] state)
+(defn draw [state] empty)
 ```
 
-On reload failure:
-
-```text
-the old script keeps running
-state is preserved
-a reload error overlay appears in the window
-the error is printed to stderr
-```
-
-Try it with:
-
-```bash
-build/glyph --desktop examples/arcade/index.glyph
-```
-
-Then change a color or text string in the current scene and save. The desktop runtime watches the top scene file on the navigation stack.
+Saving the edit produces `{:score 12 :combo 1}`. Later edits keep the current combo. F5 starts at `{:score 0 :combo 1}`. This hook migrates live scene state only. Changing a protected game ID or profile schema still requires a restart.
 
 ## Arcade Scene Bundle
 
