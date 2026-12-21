@@ -1,5 +1,7 @@
 # Glyph engine sprint plan
 
+Continue with [S17–S27 · Performance and mobile](PERFORMANCE_SPRINTS.md) for profiling, pixel rendering, memory, frame pacing and platform qualification.
+
 Baseline commit `d690eca` fixes the five reproduced defects. Keep its regression tests. This plan covers the six remaining design problems and eight cross-subsystem invariants from the review.
 
 **One sprint is one agent chat.** Start a fresh chat for each numbered sprint. The numbered steps within a sprint are its intended small commits, in order. Each commit should build and pass the affected tests. Reproduce failures locally first, then commit the failing case together with its fix. Keep mechanical moves separate from behavior changes. Stop after the sprint and report commit hashes, tests run, untested targets and any changed interface the next sprint needs.
