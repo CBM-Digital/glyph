@@ -24,12 +24,14 @@ void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 int main(int argc, char** argv) {
   if (argc != 2) return 2;
   glyph::runtime::RuntimeShell shell(argv[1]);
+  glyph::render::FrameCommands commands;
   constexpr int frames = 120;
   for (int i = -frames; i < frames; ++i) {
     if (i == 0) requests = bytes = 0;
     shell.beginFrame();
     shell.tick(1.0 / 60);
-    if (shell.renderView().size() != 121) return 1;
+    shell.host().renderFrame(commands);
+    if (commands.current().size() != 121) return 1;
     shell.endFrame();
   }
   std::printf("Dots per frame: %zu ordinary new calls, %zu bytes requested\n",
@@ -37,6 +39,6 @@ int main(int argc, char** argv) {
   // Allow for STL variation while catching a return to per-element callback
   // vectors or a tree allocation per field. Debug iterators add extra nodes.
 #if defined(NDEBUG) && !defined(_GLIBCXX_DEBUG) && (!defined(_ITERATOR_DEBUG_LEVEL) || !_ITERATOR_DEBUG_LEVEL)
-  if (!requests || requests > 540 * frames || bytes > 400 * 1024 * frames) return 1;
+  if (!requests || requests > 220 * frames || bytes > 120 * 1024 * frames) return 1;
 #endif
 }

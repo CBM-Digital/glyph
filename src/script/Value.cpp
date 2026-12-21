@@ -4,6 +4,8 @@
 #include "script/Error.h"
 
 #include <unordered_map>
+#include <array>
+#include <span>
 #include <cmath>
 #include <mutex>
 #include <sstream>
@@ -75,16 +77,33 @@ namespace {
 // Most render maps are only read by the compiler. Keep small records flat
 // until script code asks for ordered iteration or a persistent edit.
 struct RenderFields {
-  std::vector<std::pair<StringId, Value>> fields;
+  using Field = std::pair<StringId, Value>;
+  std::span<Field> fields;
   std::once_flag initialized;
-  Value::Map ordered;
+  std::unique_ptr<Value::Map> ordered;
 };
+
+// Coallocate exactly the fields required with their shared owner. The span
+// never leaves this nonmovable record, including when script retains a node.
+template<std::size_t N>
+struct InlineFields : RenderFields {
+  std::array<Field, N> entries;
+  InlineFields() { fields = entries; }
+};
+
+template<std::size_t... I>
+auto recordFactories(std::index_sequence<I...>) {
+  using Factory = std::shared_ptr<RenderFields>(*)();
+  return std::array<Factory, sizeof...(I)>{
+      []() -> std::shared_ptr<RenderFields> { return std::make_shared<InlineFields<I + 1>>(); }...};
+}
+constexpr std::size_t maxOptions = 12;
 } // namespace
 
 Value Value::renderMap(StringId tag, StringId type, const Vector& options) {
   runtime::StorageScope storage(runtime::Storage::Values);
   if (options.size() % 2) throw RuntimeError("render function expects keyword/value option pairs");
-  bool compact = options.size() <= 24;
+  bool compact = options.size() <= 2 * maxOptions;
   for (std::size_t i = 0; i < options.size(); i += 2) {
     if (options[i].kind != ValueKind::Keyword) throw RuntimeError("expected keyword");
     // Closure rebinding and cycle accounting require a single owning graph.
@@ -103,11 +122,11 @@ Value Value::renderMap(StringId tag, StringId type, const Vector& options) {
       entries.insert_or_assign(options[i].id, options[i + 1]);
     return mapValue(std::move(entries));
   }
-  auto record = std::make_shared<RenderFields>();
-  record->fields.reserve(1 + options.size() / 2);
-  record->fields.emplace_back(tag, keywordValue(type));
+  static const auto factories = recordFactories(std::make_index_sequence<maxOptions + 1>{});
+  auto record = factories[options.size() / 2]();
+  record->fields[0] = {tag, keywordValue(type)};
   for (std::size_t i = 0; i < options.size(); i += 2)
-    record->fields.emplace_back(options[i].id, options[i + 1]);
+    record->fields[1 + i / 2] = {options[i].id, options[i + 1]};
   Value out;
   out.kind = ValueKind::Map;
   out.compact_ = true;
@@ -119,9 +138,9 @@ const Value::Map* Value::materializeMap() const {
   runtime::StorageScope storage(runtime::Storage::Values);
   auto& record = *static_cast<RenderFields*>(object_.get());
   std::call_once(record.initialized, [&] {
-    for (const auto& [key, value] : record.fields) record.ordered.insert_or_assign(key, value);
+    record.ordered = std::make_unique<Map>(record.fields.begin(), record.fields.end());
   });
-  return &record.ordered;
+  return record.ordered.get();
 }
 
 const Value* Value::field(StringId key) const {
