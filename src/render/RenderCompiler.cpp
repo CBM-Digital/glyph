@@ -1,3 +1,4 @@
+#include "render/GridLine.h"
 #include "render/RenderCompiler.h"
 
 #include "script/Error.h"
@@ -222,6 +223,11 @@ DrawCommand RenderCompiler::compileLine(const script::Value& node) const {
     command.y2 = numberField(node, ":y2");
   }
   command.width = numberField(node, ":width", 1.0);
+  if (get(node, ":grid")) {
+    command.grid = numberField(node, ":grid");
+    if (!GridLine{}.prepare(command))
+      fail("line :grid requires positive finite spacing and width, coordinates within 2^30 cells and at most 65536 samples");
+  }
   command.color = stringField(node, ":color", "#fff");
   return command;
 }

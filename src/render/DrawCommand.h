@@ -42,6 +42,7 @@ struct DrawCommand {
   double x2 = 0.0;
   double y2 = 0.0;
   double width = 1.0;
+  double grid = 0.0;
   double zoom = 1.0;
   double scale = 1.0;
   double rotation = 0.0;

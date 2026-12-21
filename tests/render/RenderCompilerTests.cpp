@@ -49,6 +49,26 @@ void testRenderMapSemantics() {
   require(vm.globals().use_count() == owners, "render fields release local functions");
 }
 
+void testGridLines() {
+  glyph::script::VM vm;
+  glyph::render::RenderCompiler compiler(vm.interner());
+  auto lines = compiler.compile(vm.evalSource(R"(
+    (group (line :from [1 2] :angle 0 :length 4 :grid 0.5)
+           (line :x1 0 :y1 0 :x2 2 :y2 3 :grid 1)
+           (line :from [1 2] :angle 90 :length 4)
+           (line :x1 0 :y1 0 :x2 2 :y2 3)))"));
+  require(lines.size() == 4 && lines[0].grid == 0.5 && lines[0].x2 == 5 &&
+          lines[1].grid == 1 && lines[2].grid == 0 && lines[3].grid == 0,
+          "one command per line, grid opt-in");
+  for (std::string value : {"0", "-1", "nil", "true", "0.00000000001", "(* 1e200 1e200)"}) {
+    auto line = vm.evalSource("(line :x1 0 :y1 0 :x2 2 :y2 3 :grid " + value + ")");
+    try {
+      compiler.compile(line);
+      require(false, "accepted invalid grid " + value);
+    } catch (const glyph::script::RuntimeError&) {}
+  }
+}
+
 void testRenderLimits() {
   using glyph::script::Value;
   glyph::script::VM vm;
@@ -213,6 +233,7 @@ void testNamedGridAtlasSource() {
 int main() {
   try {
     testRenderMapSemantics();
+    testGridLines();
     testRenderLimits();
     testCaptureBoundary();
     testMilestoneAcceptance();

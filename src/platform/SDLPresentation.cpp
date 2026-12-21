@@ -1,3 +1,4 @@
+#include "render/GridLine.h"
 #include "platform/SDLInternal.h"
 #include "script/Error.h"
 #include "runtime/Diagnostics.h"
@@ -450,6 +451,44 @@ struct SceneViewport {
   }
 };
 
+static void drawGridLine(SDL_Renderer* renderer, const Transform& t,
+                         const render::DrawCommand& line, int w, int h) {
+  render::GridLine grid;
+  if (!grid.prepare(line)) return;
+  if ((w <= 0 || h <= 0) && SDL_GetRendererOutputSize(renderer, &w, &h)) return;
+  const double scale = std::hypot(t.a, t.b);
+  if (!(scale > 0 && std::isfinite(scale))) return;
+  const double size = std::max(1.0, std::floor(line.width * scale + 0.5));
+  std::array<SDL_Rect, 256> spans;
+  int count = 0;
+  auto flush = [&] {
+    if (count && SDL_RenderFillRects(renderer, spans.data(), count) < 0)
+      throw script::RuntimeError(SDL_GetError());
+    count = 0;
+  };
+  grid.visit(line.grid, [&](double x, double y) {
+    double left = std::floor(t.a * x + t.c * y + t.tx + 0.5);
+    double top = std::floor(t.b * x + t.d * y + t.ty + 0.5);
+    double right = left + size, bottom = top + size;
+    if (!(left < w && top < h && right > 0 && bottom > 0)) return;
+    int px = int(std::max(0.0, left)), py = int(std::max(0.0, top));
+    int pw = int(std::min(double(w), right)) - px;
+    int ph = int(std::min(double(h), bottom)) - py;
+    // Merge touching spans only. Overlaps must retain stamp multiplicity.
+    if (count) {
+      auto& prev = spans[count - 1];
+      if (prev.y == py && prev.h == ph && (prev.x + prev.w == px || px + pw == prev.x)) {
+        prev.x = std::min(prev.x, px);
+        prev.w += pw;
+        return;
+      }
+    }
+    spans[count++] = {px, py, pw, ph};
+    if (count == int(spans.size())) flush();
+  });
+  flush();
+}
+
 static void renderCommands(SDLState& sdl, const StringInterner& interner,
                     std::span<const render::DrawCommand> commands, const SceneViewport& viewport) {
   auto* destination = SDL_GetRenderTarget(sdl.renderer);
@@ -559,6 +598,10 @@ static void renderCommands(SDLState& sdl, const StringInterner& interner,
       break;
     case render::DrawCommandType::Line: {
       setColor(sdl.renderer, command.color.empty() ? "#fff" : command.color, command.filter);
+      if (command.grid != 0) {
+        drawGridLine(sdl.renderer, current, command, viewport.w, viewport.h);
+        break;
+      }
       const SDL_FPoint a = apply(current, static_cast<float>(command.x1), static_cast<float>(command.y1));
       const SDL_FPoint b = apply(current, static_cast<float>(command.x2), static_cast<float>(command.y2));
       drawLine(sdl.renderer, a, b, static_cast<float>(command.width * std::abs(current.a)));
