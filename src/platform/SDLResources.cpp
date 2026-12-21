@@ -265,6 +265,8 @@ void SDLResources::release() {
 }
 
 void clearLoadedAssets(SDLState& sdl, bool keepPlayingSounds) {
+  // Resize events must never replay commands against a different asset table.
+  sdl.presentation.discard();
   sdl.resources.release();
   sdl.output.clearAssets(keepPlayingSounds);
 }

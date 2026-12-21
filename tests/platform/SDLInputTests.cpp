@@ -706,7 +706,7 @@ static void testFractionalLetterbox(int width, int height) {
   int logicalW, logicalH;
   SDL_RenderGetLogicalSize(sdl.renderer, &logicalW, &logicalH);
   if (logicalW != 320 || logicalH != 180) throw std::runtime_error("draw changed input units");
-  sdl.clearColor = {48, 71, 60, 255};
+  sdl.presentation.clearColor = {48, 71, 60, 255};
   platform::finishLetterbox(sdl);
   SDL_RenderPresent(sdl.renderer);
 

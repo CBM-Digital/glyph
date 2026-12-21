@@ -10,6 +10,7 @@
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace glyph::platform {
 
@@ -261,16 +262,15 @@ static bool drawTTFText(SDLState& sdl, const Transform& transform, const render:
   if (!surface) {
     return false;
   }
-  SDL_Texture* texture = SDL_CreateTextureFromSurface(sdl.renderer, surface);
+  Texture texture(SDL_CreateTextureFromSurface(sdl.renderer, surface));
   const SDL_FPoint p = apply(transform, static_cast<float>(command.x), static_cast<float>(command.y));
   SDL_FRect dst{p.x, p.y, static_cast<float>(surface->w), static_cast<float>(surface->h)};
   SDL_FreeSurface(surface);
   if (!texture) {
     return false;
   }
-  SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-  SDL_RenderCopyF(sdl.renderer, texture, nullptr, &dst);
-  SDL_DestroyTexture(texture);
+  SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
+  SDL_RenderCopyF(sdl.renderer, texture.get(), nullptr, &dst);
   return true;
 }
 #endif
@@ -508,8 +508,8 @@ static void renderCommands(SDLState& sdl, const StringInterner& interner,
     case Type::PointLight:
       break; // Handled before applying the ambient filter.
     case render::DrawCommandType::Clear:
-      sdl.clearColor = filteredColor(command.color.empty() ? "#000" : command.color, command.filter);
-      SDL_SetRenderDrawColor(sdl.renderer, sdl.clearColor.r, sdl.clearColor.g, sdl.clearColor.b, sdl.clearColor.a);
+      sdl.presentation.clearColor = filteredColor(command.color.empty() ? "#000" : command.color, command.filter);
+      SDL_SetRenderDrawColor(sdl.renderer, sdl.presentation.clearColor.r, sdl.presentation.clearColor.g, sdl.presentation.clearColor.b, sdl.presentation.clearColor.a);
       SDL_RenderClear(sdl.renderer);
       break;
     case render::DrawCommandType::Rect: {
@@ -636,7 +636,7 @@ void finishLetterbox(SDLState& sdl) {
   if (sx * logicalW >= width - .001f && sy * logicalH >= height - .001f) return;
   const SDL_Rect scene = fittedViewport(width, height, logicalW, logicalH, SDL_RenderGetIntegerScale(renderer));
   SDL_RenderSetLogicalSize(renderer, 0, 0);
-  SDL_SetRenderDrawColor(renderer, sdl.clearColor.r, sdl.clearColor.g, sdl.clearColor.b, 255);
+  SDL_SetRenderDrawColor(renderer, sdl.presentation.clearColor.r, sdl.presentation.clearColor.g, sdl.presentation.clearColor.b, 255);
   const SDL_Rect margins[] = {
     {0, 0, scene.x, height}, {scene.x + scene.w, 0, width - scene.x - scene.w, height},
     {scene.x, 0, scene.w, scene.y}, {scene.x, scene.y + scene.h, scene.w, height - scene.y - scene.h},
@@ -654,7 +654,7 @@ static bool drawFrameImpl(SDLState& sdl, bool logical, bool blackBars,
   auto* renderer = sdl.renderer;
   auto paint = [&] {
     draw();
-    if (blackBars) sdl.clearColor = {0, 0, 0, 255};
+    if (blackBars) sdl.presentation.clearColor = {0, 0, 0, 255};
   };
   auto direct = [&] {
     paint();
@@ -683,7 +683,7 @@ static bool drawFrameImpl(SDLState& sdl, bool logical, bool blackBars,
   // Copy in physical pixels so fractional fits cover the exact last row/column.
   // Restore SDL's logical event mapping before polling or presenting.
   if (SDL_RenderSetLogicalSize(renderer, 0, 0)) return direct();
-  const auto color = sdl.clearColor;
+  const auto color = sdl.presentation.clearColor;
   bool ok = true;
   if (fit.w != width || fit.h != height)
     ok = !SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255) && !SDL_RenderClear(renderer);
@@ -754,7 +754,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
     const auto fit = fittedViewport(width, height, w, h, SDL_RenderGetIntegerScale(renderer));
     auto ui = commands.end();
     if (playback) {
-      sdl.clearColor = {0, 0, 0, 255};
+      sdl.presentation.clearColor = {0, 0, 0, 255};
       SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
       SDL_RenderClear(renderer);
       if (SDL_RenderSetLogicalSize(renderer, 0, 0)) throw std::runtime_error(SDL_GetError());
@@ -762,7 +762,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
       for (; ui != commands.end() && ui->type == Type::DrawImage; ++ui) {
         auto* texture = imageTexture(sdl, ui->handle);
         if (!texture) continue;
-        if (ui->handle == state.live) sdl.clearColor = targets.margins[state.pinned];
+        if (ui->handle == state.live) sdl.presentation.clearColor = targets.margins[state.pinned];
         int tw, th;
         if (!texture || SDL_QueryTexture(texture, nullptr, nullptr, &tw, &th)) {
           state.error = ":unavailable";
@@ -779,7 +779,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
       if (texture && !SDL_SetRenderTarget(renderer, texture)) {
         renderCommands(sdl, vm.interner(), {commands.begin(), boundary}, SceneViewport(renderer));
         if (SDL_SetRenderTarget(renderer, nullptr)) throw std::runtime_error(SDL_GetError());
-        targets.margins[candidate] = sdl.clearColor;
+        targets.margins[candidate] = sdl.presentation.clearColor;
         if (!SDL_RenderSetLogicalSize(renderer, 0, 0)) {
           if (!SDL_RenderCopy(renderer, texture, nullptr, &fit)) next = candidate;
           if (SDL_RenderSetLogicalSize(renderer, w, h)) throw std::runtime_error(SDL_GetError());
@@ -792,7 +792,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
     }
     if (ui != commands.end()) renderCommands(sdl, vm.interner(), {ui, commands.end()}, SceneViewport(renderer));
     overlay();
-    if (blackBars) sdl.clearColor = {0, 0, 0, 255};
+    if (blackBars) sdl.presentation.clearColor = {0, 0, 0, 255};
     finishLetterbox(sdl);
   }
   SDL_RenderPresent(renderer);
@@ -800,8 +800,51 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
 }
 
 void SDLPresentation::present(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars) {
+  commands = shell.renderView();
+  draw(sdl, shell, blackBars);
+}
+
+bool SDLPresentation::redraw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars) {
+  if (commands.empty()) return false;
+  draw(sdl, shell, blackBars);
+  return true;
+}
+
+void SDLPresentation::draw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars) {
   presentScene(sdl, shell.host().vm(), commands, shell.host().definition().logicalSoftwareFrame,
                blackBars, [&] { drawOverlay(sdl, shell, lastProfileError); });
 }
+
+int SDLCALL LiveResize::watch(void* data, SDL_Event* event) {
+  auto& self = *static_cast<LiveResize*>(data);
+  if (event->type != SDL_WINDOWEVENT || event->window.event != SDL_WINDOWEVENT_EXPOSED ||
+      SDL_ThreadID() != self.thread || !self.polling || self.sdl.lifecycle.backgrounded ||
+      event->window.windowID != SDL_GetWindowID(self.sdl.window)) return 0;
+  int w, h;
+  if (SDL_GetRendererOutputSize(self.sdl.renderer, &w, &h) == 0 &&
+      (w != self.width || h != self.height)) {
+    self.polling = false;
+    self.width = w;
+    self.height = h;
+    try { self.redraw(); }
+    catch (const std::exception& e) { SDL_Log("Resize redraw failed: %s", e.what()); }
+    self.polling = true;
+  }
+  return 0;
+}
+
+LiveResize::LiveResize(SDLState& state, std::function<void()> draw) : sdl(state), redraw(std::move(draw)) {
+  SDL_AddEventWatch(watch, this);
+}
+LiveResize::~LiveResize() { SDL_DelEventWatch(watch, this); }
+
+int LiveResize::poll(SDL_Event* event) {
+  polling = true;
+  const int result = SDL_PollEvent(event);
+  polling = false;
+  return result;
+}
+
+void LiveResize::presented() { SDL_GetRendererOutputSize(sdl.renderer, &width, &height); }
 
 } // namespace glyph::platform

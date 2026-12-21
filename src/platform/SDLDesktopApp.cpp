@@ -1,8 +1,6 @@
 #include "platform/SDLSession.h"
 #include "platform/SDLInternal.h"
 
-#include "render/DrawCommand.h"
-#include "runtime/RuntimeShell.h"
 #include "script/Error.h"
 
 #ifdef __EMSCRIPTEN__
@@ -11,25 +9,15 @@
 #endif
 
 #include <algorithm>
-#include <array>
-#include <atomic>
-#include <cctype>
 #include <cmath>
-#include <cstring>
-#include <cstdint>
-#include <deque>
+#include <cstdlib>
 #include <filesystem>
-#include <fstream>
-#include <functional>
 #include <iostream>
-#include <map>
-#include <set>
-#include <span>
+#include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <utility>
-#include <vector>
 
 namespace glyph::platform {
 #ifdef __EMSCRIPTEN__
@@ -109,12 +97,14 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
   switch (event.type) {
   case SDL_RENDER_TARGETS_RESET:
     cancelPNG(sdl, shell);
+    sdl.presentation.discard();
     sdl.capture.reset();
     sdl.resources.resetTargets();
     break;
   case SDL_RENDER_DEVICE_RESET:
     sdl.resources.invalidateTextures();
     cancelPNG(sdl, shell);
+    sdl.presentation.discard();
     sdl.capture.reset();
     break;
   case SDL_QUIT:
@@ -125,50 +115,6 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     break;
   }
 }
-
-// AppKit can run an entire resize inside SDL_PollEvent. Replay the last
-// frame on the render thread without ticking the game or consuming input.
-class LiveResize {
-  SDLState& sdl;
-  std::function<void()> redraw;
-  SDL_threadID thread = SDL_ThreadID();
-  int width = 0, height = 0;
-  bool polling = false;
-
-  static int SDLCALL watch(void* data, SDL_Event* event) {
-    auto& self = *static_cast<LiveResize*>(data);
-    if (event->type != SDL_WINDOWEVENT || event->window.event != SDL_WINDOWEVENT_EXPOSED ||
-        SDL_ThreadID() != self.thread || !self.polling || self.sdl.lifecycle.backgrounded ||
-        event->window.windowID != SDL_GetWindowID(self.sdl.window)) return 0;
-    int w, h;
-    if (SDL_GetRendererOutputSize(self.sdl.renderer, &w, &h) == 0 &&
-        (w != self.width || h != self.height)) {
-      self.polling = false;
-      self.width = w;
-      self.height = h;
-      try { self.redraw(); }
-      catch (const std::exception& e) { SDL_Log("Resize redraw failed: %s", e.what()); }
-      self.polling = true;
-    }
-    return 0;
-  }
-
-public:
-  LiveResize(SDLState& state, std::function<void()> draw) : sdl(state), redraw(std::move(draw)) {
-    SDL_AddEventWatch(watch, this);
-  }
-  LiveResize(const LiveResize&) = delete;
-  ~LiveResize() { SDL_DelEventWatch(watch, this); }
-
-  int poll(SDL_Event* event) {
-    polling = true;
-    const int result = SDL_PollEvent(event);
-    polling = false;
-    return result;
-  }
-
-  void presented() { SDL_GetRendererOutputSize(sdl.renderer, &width, &height); }
-};
 
 static void cleanup(SDLState& sdl) {
   stopFocusWatch(sdl);
@@ -197,7 +143,6 @@ struct SDLSession::Impl {
 
   SDLState sdl;
   std::unique_ptr<profile::ImageStore> images;
-  SDLPresentation presentation;
   std::optional<LiveResize> resize;
   bool presented = false;
   Uint64 last = 0;
@@ -262,7 +207,7 @@ void SDLSession::Impl::initialize() {
   loadSceneAssets(sdl, shell);
   if (options.resizableWindow && !options.fullscreen)
     resize.emplace(sdl, [this] {
-      if (!presentation.commands.empty()) presentation.present(sdl, shell, options.blackLetterbox);
+      sdl.presentation.redraw(sdl, shell, options.blackLetterbox);
     });
   last = SDL_GetPerformanceCounter();
   frequency = static_cast<double>(SDL_GetPerformanceFrequency());
@@ -380,8 +325,7 @@ bool SDLSession::Impl::frame() {
     SDL_Delay(1);
     return running;
   }
-  presentation.commands = shell.renderView();
-  presentation.present(sdl, shell, options.blackLetterbox);
+  sdl.presentation.present(sdl, shell, options.blackLetterbox);
   publishPNG(sdl, shell);
   presented = true;
   if (resize) resize->presented();

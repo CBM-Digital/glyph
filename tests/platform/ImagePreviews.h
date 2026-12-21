@@ -31,7 +31,12 @@ void testImagePreviews(platform::SDLState& sdl) {
   vm.defineGlobal("album", shell.host().state());
   vm.defineGlobal("card", vm.evalSource("(first (:cards album))"));
   vm.defineGlobal("id", vm.evalSource("(first (:ids album))"));
-  auto cache = sdl.capture.uploaded;
+  const auto uploads = [&] {
+    std::map<std::shared_ptr<script::ImageHandle>, SDL_Texture*> result;
+    for (const auto& [handle, texture] : sdl.capture.uploaded) result.emplace(handle, texture.get());
+    return result;
+  };
+  auto cache = uploads();
   require(cache.size() == 5, "expected five uploads");
   std::vector<Uint32> base;
   for (int scale : {1, 2, 4}) {
@@ -42,7 +47,7 @@ void testImagePreviews(platform::SDLState& sdl) {
       require(!SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888,
                                    pixels.data(), w * 4), "preview readback");
     });
-    require(cache == sdl.capture.uploaded, "resize replaced preview textures");
+    require(cache == uploads(), "resize replaced preview textures");
     if (scale == 1) {
       base = pixels;
       require((base[20*640+25] & 0xffffff) == 0x4e7f8f, "lost thin line");
@@ -60,7 +65,7 @@ void testImagePreviews(platform::SDLState& sdl) {
         R"((group (clear "#88aacc") (camera :x 7 :y 0 (draw-image card :x 20))))"));
     commands[1].x += i;
     platform::presentScene(sdl, vm, commands, true, false, [] {});
-    require(cache == sdl.capture.uploaded, "motion replaced textures");
+    require(cache == uploads(), "motion replaced textures");
   }
   platform::bindImages(sdl, vm, store);
   auto original = vm.capture->pixels.rgba;

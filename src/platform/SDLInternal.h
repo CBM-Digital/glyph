@@ -13,30 +13,18 @@
 
 #include <SDL.h>
 
-#include <array>
-#include <filesystem>
-#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_map>
-#include <utility>
 #include <vector>
 
 namespace glyph::platform {
 
-struct Color {
-  Uint8 r = 255;
-  Uint8 g = 255;
-  Uint8 b = 255;
-  Uint8 a = 255;
-};
-
 struct CaptureTargets {
   std::shared_ptr<script::CaptureState> owner;
   Texture slots[2];
-  std::map<std::shared_ptr<script::ImageHandle>, SDL_Texture*> uploaded;
+  std::map<std::shared_ptr<script::ImageHandle>, Texture> uploaded;
   Color margins[2]{};
 
   void activate(const std::shared_ptr<script::CaptureState>& scene);
@@ -68,7 +56,7 @@ struct SDLState {
 #ifdef __EMSCRIPTEN__
   bool softwareSurface = false;
 #endif
-  Color clearColor{0, 0, 0, 255};
+  SDLPresentation presentation;
   SDLAudio output;
   SDLInput input;
   SDLLifecycle lifecycle;

@@ -83,7 +83,7 @@ static void testResourceLifetime(platform::SDLState& sdl, const std::filesystem:
                 root / "main.ttf");
   std::ofstream(root / "tile.ppm") << "P3\n1 1\n255\n255 0 0\n";
   std::ofstream(root / "assets.glyph") << R"(
-    (game assets :title "Assets" :size [32 32] :initial 0 :update step :view view
+    (game assets :title "Assets" :size [32 32] :logical-software-frame true :initial 0 :update step :view view
       :assets {:tile "tile.ppm" :main "main.ttf"})
     (defn step [dt n] n)
     (defn view [n]
@@ -96,7 +96,7 @@ static void testResourceLifetime(platform::SDLState& sdl, const std::filesystem:
   auto& assets = sdl.resources;
   sdl.reload.emplace();
   const auto checkReleased = [&] {
-    if (!assets.textures.empty() || !assets.fonts.empty() || assets.softwareFrame ||
+    if (sdl.presentation.redraw(sdl, shell, false) || !assets.textures.empty() || !assets.fonts.empty() || assets.softwareFrame ||
         assets.lighting.map || assets.lighting.radial || SDL_GetRenderTarget(sdl.renderer))
       throw std::runtime_error("previous scene retained renderer resources");
   };
@@ -113,7 +113,11 @@ static void testResourceLifetime(platform::SDLState& sdl, const std::filesystem:
         throw std::runtime_error("reload did not start with fresh sprite and frame resources");
       SDL_SetWindowSize(sdl.window, 32 * scale, 32 * scale);
       SDL_PumpEvents();
-      platform::presentScene(sdl, shell.host().vm(), shell.renderView(), true, false, [] {});
+      if (sdl.presentation.redraw(sdl, shell, false))
+        throw std::runtime_error("resize replayed commands from a previous scene");
+      sdl.presentation.present(sdl, shell, false);
+      if (!sdl.presentation.redraw(sdl, shell, false))
+        throw std::runtime_error("resize lost current scene commands");
       if (!assets.softwareFrame || !assets.textures.begin()->second.filtered)
         throw std::runtime_error("resized scene did not populate render caches");
 #if GLYPH_HAS_SDL_TTF

@@ -7,7 +7,6 @@
 namespace glyph::platform {
 
 void CaptureTargets::releaseTextures() {
-  for (auto& entry : uploaded) SDL_DestroyTexture(entry.second);
   uploaded.clear();
   for (auto& slot : slots) slot.reset();
 }
@@ -53,9 +52,7 @@ void CaptureTargets::reset() {
 void CaptureTargets::releaseUnusedImages() {
   const auto& state = *owner;
   std::erase_if(uploaded, [&](const auto& entry) {
-    if (entry.first == state.loaded || state.previews.contains(entry.first)) return false;
-    SDL_DestroyTexture(entry.second);
-    return true;
+    return entry.first != state.loaded && !state.previews.contains(entry.first);
   });
 }
 
@@ -68,7 +65,7 @@ SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::ImageHand
     state.error = ":invalid-image";
     return nullptr;
   }
-  if (auto found = targets.uploaded.find(handle); found != targets.uploaded.end()) return found->second;
+  if (auto found = targets.uploaded.find(handle); found != targets.uploaded.end()) return found->second.get();
   const auto& pixels = handle == state.loaded ? state.pixels : preview->second;
   auto* texture = SDL_CreateTexture(sdl.renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
                                     pixels.width, pixels.height);
@@ -78,7 +75,7 @@ SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::ImageHand
     SDL_DestroyTexture(texture);
     texture = nullptr;
   }
-  if (texture) targets.uploaded.emplace(handle, texture);
+  if (texture) targets.uploaded.emplace(handle, Texture(texture));
   else state.error = ":unavailable";
   return texture;
 }

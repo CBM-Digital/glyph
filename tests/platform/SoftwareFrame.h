@@ -115,7 +115,7 @@ void testCapture(platform::SDLState& sdl) {
     auto commands = view ? render::RenderCompiler(vm.interner()).compile(vm.evalSource(view)) : shell.renderView();
     platform::presentScene(sdl, vm, commands, true, true, [&] {
       // Read the complete display buffer, never the retained target.
-      sdl.clearColor = {0, 0, 0, 255};
+      sdl.presentation.clearColor = {0, 0, 0, 255};
       platform::finishLetterbox(sdl);
       if (SDL_GetRenderTarget(renderer) || SDL_RenderSetLogicalSize(renderer, 0, 0) ||
           SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, pixels.data(), w * 4) ||

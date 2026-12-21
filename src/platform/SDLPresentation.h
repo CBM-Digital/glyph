@@ -13,11 +13,43 @@ namespace glyph::platform {
 
 struct SDLState;
 
+struct Color {
+  Uint8 r = 255;
+  Uint8 g = 255;
+  Uint8 b = 255;
+  Uint8 a = 255;
+};
+
 struct SDLPresentation {
-  std::vector<render::DrawCommand> commands;
-  std::string lastProfileError;
+  Color clearColor{0, 0, 0, 255};
 
   void present(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars);
+  bool redraw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars);
+  void discard() { commands.clear(); }
+
+private:
+  std::vector<render::DrawCommand> commands;
+  std::string lastProfileError;
+  void draw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars);
+};
+
+// AppKit can run an entire resize inside SDL_PollEvent. Replay the last
+// frame on the render thread without ticking the game or consuming input.
+class LiveResize {
+  SDLState& sdl;
+  std::function<void()> redraw;
+  SDL_threadID thread = SDL_ThreadID();
+  int width = 0, height = 0;
+  bool polling = false;
+
+  static int SDLCALL watch(void* data, SDL_Event* event);
+
+public:
+  LiveResize(SDLState& state, std::function<void()> draw);
+  LiveResize(const LiveResize&) = delete;
+  ~LiveResize();
+  int poll(SDL_Event* event);
+  void presented();
 };
 
 SDL_Rect fittedViewport(int width, int height, int logicalW, int logicalH, bool integerScale);
