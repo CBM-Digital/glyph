@@ -15,9 +15,9 @@ class StaticFiles(SimpleHTTPRequestHandler):
         pass
 
 
-def check_error(page, source, started, expected):
+def check_player(page, source, started, expected):
     page.add_script_tag(url="player/glyph.js")
-    result = page.evaluate("""async source => {
+    result = page.evaluate("""async ([source, profile]) => {
         let message = "";
         const mod = await createGlyph({
             canvas: document.body.appendChild(document.createElement("canvas")),
@@ -28,11 +28,13 @@ def check_error(page, source, started, expected):
         mod.FS.writeFile("/game/game.glyph", source);
         const started = mod.ccall("glyph_start", "number", ["string", "string"],
                                   ["game.glyph", "/save"]);
-        for (let i = 0; i < 120 && !message; ++i)
+        if (profile) mod.ccall("glyph_profiler", null, ["number"], [1]);
+        for (let i = 0; i < (profile ? 10 : 120) && !message; ++i)
             await new Promise(requestAnimationFrame);
+        if (profile) mod.ccall("glyph_profiler", null, ["number"], [0]);
         return [started, message];
-    }""", source)
-    assert result[0] == started and expected in result[1], result
+    }""", [source, not expected])
+    assert result[0] == started and (expected in result[1] if expected else not result[1]), result
     print(result, flush=True)
 
 
@@ -63,6 +65,7 @@ def compare(browser, url):
               flush=True)
         scene = (Path(__file__).parent / "dots/game.glyph").read_text()
         for source, started, expected in [
+            (scene, 1, ""),
             ("(", 0, "unterminated list"),
             (scene.replace("(< (mod i 3) 2)", "missingPredicate"), 1, "missingPredicate"),
             (scene.replace("(range 180)", "(range 1000000000)"), 0, "range size limit"),
@@ -71,7 +74,7 @@ def compare(browser, url):
         ]:
             page = browser.new_page()
             page.goto(url + mode + "/")
-            check_error(page, source, started, expected)
+            check_player(page, source, started, expected)
             page.close()
 
 
