@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Glyph desktop benchmark summary v1",
+  "type": "object",
+  "required": ["schema", "scenario", "backend", "build", "configuration", "compiler", "viewport",
+    "epoch", "seed", "setup_ticks", "end_tick", "ticks", "frames", "samples", "state",
+    "commands", "audio", "peaks", "percentile", "median_ms", "p95_ms", "p99_ms", "worst_ms",
+    "misses", "exceeded"],
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "duration": {"type": "number", "minimum": 0}
+  },
+  "properties": {
+    "schema": {"const": 1},
+    "scenario": {"type": "string", "minLength": 1},
+    "backend": {"type": "string", "pattern": "^(headless|sdl/.+)$"},
+    "build": {
+      "type": "object",
+      "required": ["api", "version", "target", "revision"],
+      "properties": {
+        "api": {"type": "integer"},
+        "version": {"type": "string"},
+        "target": {"const": "desktop"},
+        "revision": {"type": "string"}
+      }
+    },
+    "configuration": {"type": "string"},
+    "compiler": {"type": "string"},
+    "viewport": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+    "epoch": {"$ref": "#/$defs/count"},
+    "seed": {"$ref": "#/$defs/count"},
+    "setup_ticks": {"$ref": "#/$defs/count"},
+    "end_tick": {"$ref": "#/$defs/count"},
+    "ticks": {"$ref": "#/$defs/count"},
+    "frames": {"type": "integer", "minimum": 1},
+    "samples": {"type": "integer", "minimum": 1},
+    "state": {"type": "string"},
+    "commands": {"$ref": "#/$defs/count"},
+    "audio": {"$ref": "#/$defs/count"},
+    "peaks": {
+      "type": "object",
+      "required": ["commands", "audio", "steps", "slots"],
+      "additionalProperties": {"$ref": "#/$defs/count"}
+    },
+    "percentile": {"const": "nearest-rank"},
+    "median_ms": {"$ref": "#/$defs/duration"},
+    "p95_ms": {"$ref": "#/$defs/duration"},
+    "p99_ms": {"$ref": "#/$defs/duration"},
+    "worst_ms": {"$ref": "#/$defs/duration"},
+    "misses": {"$ref": "#/$defs/count"},
+    "exceeded": {"type": "boolean"}
+  }
+}

@@ -376,6 +376,8 @@ An entry path is relative to the project root. Starting at the suite's directory
 
 ## Profiling frames
 
+For deterministic desktop scenarios with isolated saves, warm-up, sample windows and JSON or CSV output, see [Reproducible desktop scenarios](docs/BENCHMARKS.md).
+
 Press **F3** in the SDL player to toggle the profiler, or launch with `GLYPH_PROFILER=1`. Embedded hosts can call `SDLSession::setProfilerEnabled(true)`. After starting a browser player, call `mod.ccall("glyph_profiler", null, ["number"], [1])` on its Emscripten module. Pass zero to disable it.
 
 The panel shows the previous completed frame. The graph tracks up to 120 intervals between presentations, newest on the right, with a 16.67 ms reference line. P95 is the 95th percentile of those intervals. Intervals include time spent waiting and drawing the panel. Stage timings are elapsed milliseconds on the CPU. Draw covers SDL submission and game overlays. Present can include vsync waits. Neither measures GPU execution directly.
