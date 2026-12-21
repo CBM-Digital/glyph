@@ -208,6 +208,39 @@ void testEscapedCollectionReader() {
   require(root.use_count() == owners, "discarding the returned vector releases its reader");
 }
 
+void testNestedCollectionClosures() {
+  using namespace glyph::script;
+  VM vm;
+  const std::weak_ptr<Env> root = vm.globals();
+  const auto baseline = root.use_count();
+  {
+    auto readers = vm.evalSource(R"(
+      (let [x 20 outer (fn [] x)]
+        (let [x 3
+              sum (fn [n] (if (= n 0) x (+ n ((:sum table) (- n 1)))))
+              table {:sum sum :outer outer}
+              both ((fn [row] [row row]) table)]
+          both))
+    )");
+    require(readers.vector() && readers.vector()->size() == 2, "two escaped rows");
+    const auto* row = readers.vector()->front().map();
+    require(row && row == readers.vector()->back().map(), "rebinding preserves shared map identity");
+    requireNumber(vm.call(row->at(vm.interner().intern(":outer")), {}), 20,
+                  "outer capture survives inner shadowing");
+    requireNumber(vm.call(row->at(vm.interner().intern(":sum")), {Value::numberValue(4)}), 13,
+                  "escaped closure recurses through its local map");
+  }
+  require(root.use_count() == baseline, "discarding nested collections releases both frames");
+  try {
+    vm.evalSource("(let [m {:callbacks [(fn [] 1)]}] (missing-collection-test))");
+    require(false, "expected a deliberate failure");
+  } catch (const RuntimeError& error) {
+    require(std::string(error.what()).find("missing-collection-test") != std::string::npos,
+            "unexpected collection test error");
+  }
+  require(root.use_count() == baseline, "unwinding releases collection closures");
+}
+
 void testLiteralCollections() {
   glyph::script::VM vm;
   auto result = vm.evalSource(R"(
@@ -421,6 +454,7 @@ int main() {
     testRepeatedClosureLifetime();
     testClosureUnwindAndReuse();
     testEscapedCollectionReader();
+    testNestedCollectionClosures();
     testLiteralCollections();
     testParsedPrograms();
     testStdLibAcceptance();
