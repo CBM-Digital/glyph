@@ -7,6 +7,7 @@
 #include "platform/SDLAudio.h"
 #include "platform/SDLFeedback.h"
 #include "platform/SDLCapture.h"
+#include "platform/SDLPresentation.h"
 #include "runtime/RuntimeShell.h"
 
 #include <SDL.h>
@@ -148,14 +149,5 @@ void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt);
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused = false);
 SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::ImageHandle>& handle);
 void bindImages(SDLState& sdl, script::VM& vm, profile::ImageStore& store);
-
-SDL_Rect fittedViewport(int width, int height, int logicalW, int logicalH, bool integerScale);
-void renderCommands(SDLState& sdl, const StringInterner& interner,
-                    const std::vector<render::DrawCommand>& commands);
-void finishLetterbox(SDLState& sdl);
-bool drawFrame(SDLState& sdl, bool logical, bool blackBars,
-               const std::vector<render::DrawCommand>& commands, const std::function<void()>& draw);
-void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawCommand>& commands,
-                  bool logicalSoftware, bool blackBars, const std::function<void()>& overlay);
 
 } // namespace glyph::platform

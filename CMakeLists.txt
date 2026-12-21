@@ -124,6 +124,7 @@ endfunction()
 # Keep platform entry points and native bridges on their individual targets.
 set(GLYPH_SDL_SOURCES
   src/platform/SDLDesktopApp.cpp
+  src/platform/SDLPresentation.cpp
   src/platform/SDLInput.cpp
   src/platform/SDLCapture.cpp
   src/platform/SDLImages.cpp
