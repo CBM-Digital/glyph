@@ -84,6 +84,21 @@ std::string audioCommandName(glyph::audio::AudioCommandType type) {
   return "unknown";
 }
 
+struct AudioStats {
+  std::size_t total = 0;
+  std::size_t peak = 0;
+
+  void observe(const glyph::audio::AudioSystem& audio) {
+    total += audio.commands().size();
+    peak = std::max(peak, audio.commands().size());
+  }
+
+  void report() const {
+    if (std::getenv("GLYPH_AUDIO_STATS"))
+      std::cerr << "audio total=" << total << " peak=" << peak << '\n';
+  }
+};
+
 int profileGame(int argc, char** argv) {
   int frames = 600;
   if (argc == 5 && std::string_view(argv[3]) == "--frames") {
@@ -96,19 +111,30 @@ int profileGame(int argc, char** argv) {
   }
 
   glyph::runtime::RuntimeShell shell{std::filesystem::path(argv[2])};
+  AudioStats stats;
+  const auto drain = [&] {
+    auto& audio = shell.host().audio();
+    stats.observe(audio);
+    audio.flush();
+  };
+  drain();
+  glyph::runtime::StepHooks hooks;
+  hooks.afterUpdate = drain; // Before navigation can replace the active host.
+  hooks.onSceneActivated = drain;
   std::cout << "frame,update_ms,view_ms,compile_ms,ticks,steps,slots,commands,scene_depth\n";
   for (int i = 0; i < frames; ++i) {
     glyph::runtime::FrameProfile p;
-    glyph::runtime::StepHooks hooks;
     hooks.profile = &p;
     shell.beginFrame();
     shell.advance(glyph::game::GameHost::fixedDt, hooks);
     shell.renderView(&p);
+    drain(); // A view can also emit audio.
     shell.endFrame();
     std::cout << i + 1 << ',' << p.update << ',' << p.view << ',' << p.compile << ','
               << p.ticks << ',' << p.steps << ',' << p.slots << ',' << p.commands << ','
               << shell.sceneDepth() << '\n';
   }
+  stats.report();
   return 0;
 }
 

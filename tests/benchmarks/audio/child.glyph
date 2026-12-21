@@ -1,0 +1,3 @@
+(game audio :title "Audio" :size [64 64] :initial 0 :update update :view view)
+(defn update [dt n] (do (music/stop) (navigation/pop) (+ n 1)))
+(defn view [n] (do (music/stop) (clear "#101018")))

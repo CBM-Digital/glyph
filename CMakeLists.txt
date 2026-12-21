@@ -388,6 +388,11 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   add_test(NAME glyph_test_cli COMMAND "${CMAKE_COMMAND}"
     "-DGLYPH=$<TARGET_FILE:glyph>" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/cli.cmake")
   add_test(NAME glyph_arcade_tests COMMAND glyph_arcade_tests)
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME glyph_headless_audio COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/headless_audio.py" "$<TARGET_FILE:glyph>")
+  endif()
   set(dots_game "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmarks/dots/game.glyph")
   add_test(NAME glyph_profile_cli COMMAND glyph --profile "${dots_game}" --frames 2)
   set_tests_properties(glyph_profile_cli PROPERTIES PASS_REGULAR_EXPRESSION "2,[0-9.]+,[0-9.]+,[0-9.]+,1,[0-9]+,[0-9]+,121,1")
