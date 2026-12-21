@@ -151,6 +151,7 @@ struct SDLState {
   int presentationFps = 0;
   double nextPresent = 0;
   bool userPaused = false;
+  bool activationPending = false;
   bool pendingSuspend = false;
   float musicVolume = 0.2f;
   SDL_GameController* controller = nullptr;

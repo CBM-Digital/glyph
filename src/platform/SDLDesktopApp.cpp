@@ -829,7 +829,7 @@ static void setNativeAudioPaused(SDLState& sdl, bool paused) {
 }
 
 void updatePause(SDLState& sdl, runtime::RuntimeShell& shell) {
-  shell.setPaused(sdl.backgrounded || sdl.userPaused);
+  shell.setPaused(sdl.backgrounded || sdl.userPaused || sdl.activationPending);
   setNativeAudioPaused(sdl, shell.paused());
 }
 static void clearDeviceControls(SDLState& sdl, runtime::RuntimeShell& shell) {
@@ -2257,6 +2257,32 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
     processHaptics(sdl, shell);
     processAudio(sdl, shell.host());
   };
+  const auto activate = [&] {
+    clearControls(sdl, shell);
+    bindScene();
+    try {
+      activateScene(sdl, shell);
+    } catch (const script::ScriptError& error) {
+      // The stack already changed. Stop catch-up until resources are ready.
+      if (!sdl.activationPending) std::cerr << "scene activation failed: " << error.what() << '\n';
+      shell.setStatusError(error.what());
+      sdl.activationPending = true;
+      updatePause(sdl, shell);
+      return;
+    }
+    if (std::exchange(sdl.activationPending, false)) {
+      shell.clearStatusError();
+      updatePause(sdl, shell);
+    }
+    syncWindow(sdl, shell, options.runUnfocused);
+    if (!options.titleSuffix.empty())
+      SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + options.titleSuffix).c_str());
+    std::cerr << "activated scene " << shell.currentScenePath() << '\n';
+  };
+  if (sdl.activationPending && shell.host().navigation().commands().empty()) {
+    activate();
+    if (sdl.activationPending) return;
+  }
   // Manual navigation can replace the current host even on a zero-tick frame.
   if (!shell.host().navigation().commands().empty()) drain();
   shell.advance(std::min(dt, 0.25), {
@@ -2264,26 +2290,13 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
         if (sdl.blurred) syncWindow(sdl, shell, options.runUnfocused);
         if (!shell.host().navigation().commands().empty()) drain();
       },
-      .onSceneActivated = [&] {
-        clearControls(sdl, shell);
-        bindScene();
-        try {
-          activateScene(sdl, shell);
-        } catch (const script::ScriptError& error) {
-          shell.setStatusError(error.what());
-          std::cerr << "scene activation failed: " << error.what() << '\n';
-        }
-        syncWindow(sdl, shell, options.runUnfocused);
-        if (!options.titleSuffix.empty())
-          SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + options.titleSuffix).c_str());
-        std::cerr << "activated scene " << shell.currentScenePath() << '\n';
-      },
+      .onSceneActivated = activate,
       .onNavigationDiagnostic = [](const std::string& message) {
         std::cerr << "navigation: " << message << '\n';
       }});
   // Keep the normal per-frame coalescing of feedback and drain initial music
   // even when a transition lands on the last fixed step.
-  drain();
+  if (!sdl.activationPending) drain();
 }
 
 bool SDLSession::Impl::frame() {
@@ -2310,7 +2323,7 @@ bool SDLSession::Impl::frame() {
   }
 
   advanceSimulation(sdl, shell, *images, options, dt);
-  if (sdl.backgrounded || !presentationDue(sdl, now / static_cast<double>(frequency))) {
+  if (sdl.activationPending || sdl.backgrounded || !presentationDue(sdl, now / static_cast<double>(frequency))) {
     shell.endFrame();
     // Skipping vsync must not turn the event loop into a busy spin.
     SDL_Delay(1);

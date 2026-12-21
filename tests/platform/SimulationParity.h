@@ -82,7 +82,39 @@ static void testSimulationParity(const std::filesystem::path& root) {
     frame(dt, key);
     if (shell.statusError().empty() || read(log).find(shell.statusError()) == std::string::npos)
       throw std::runtime_error("runner/SDL navigation diagnostic mismatch");
+    if (key == SDLK_BACKSPACE) {
+      if (shell.sceneDepth() != 1) throw std::runtime_error("failed push replaced root");
+      frame(dt, SDLK_RETURN);
+      if (shell.sceneDepth() != 2 || !shell.statusError().empty())
+        throw std::runtime_error("valid push after failure did not recover");
+    }
   }
+  if (shell.sceneDepth() != 2) throw std::runtime_error("first navigation request did not win");
+  frame(0, SDLK_ESCAPE);
+  if (!shell.paused()) throw std::runtime_error("pause menu did not open");
+  frame(0, SDLK_BACKSPACE);
+  if (shell.paused() || shell.sceneDepth() != 1 || !shell.statusError().empty() ||
+      std::string(SDL_GetWindowTitle(sdl.window)) != "Root")
+    throw std::runtime_error("zero-tick pause menu pop did not restore root");
+
+  // Temporarily remove the renderer to force a real SDL texture upload failure.
+  std::ofstream(root / "pixel.ppm") << "P3\n1 1\n255\n255 0 0\n";
+  std::ofstream(root / "sprite.glyph") << R"(
+    (game sprite :title "Sprite" :size [32 32] :initial 0 :update step :view view :assets {:pixel "pixel.ppm"})
+    (defn step [dt n] (+ n 1))
+    (defn view [state] empty))";
+  shell.host().navigation().push("sprite.glyph");
+  auto* renderer = sdl.renderer;
+  sdl.renderer = nullptr;
+  frame(3 * dt);
+  sdl.renderer = renderer;
+  if (!sdl.activationPending || !shell.paused() || shell.host().state().number != 0 ||
+      shell.statusError().find("upload sprite") == std::string::npos)
+    throw std::runtime_error("failed resource activation did not block updates");
+  frame(dt);
+  if (sdl.activationPending || shell.paused() || !shell.statusError().empty() ||
+      sdl.textures.empty() || shell.host().state().number != 1)
+    throw std::runtime_error("resource retry failed or replayed blocked ticks");
   platform::clearLoadedAssets(sdl);
 #if GLYPH_HAS_SDL_MIXER
   Mix_CloseAudio();
