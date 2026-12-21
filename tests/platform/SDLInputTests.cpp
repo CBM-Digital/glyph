@@ -162,14 +162,14 @@ static void testPauseReasons() {
   platform::SDLState sdl;
   std::vector<int> transitions;
   int mutes = 0;
-  sdl.audioDevice = 1;
-  sdl.pauseDevice = [&](SDL_AudioDeviceID, int paused) { transitions.push_back(paused); };
-  sdl.clearQueue = [&](SDL_AudioDeviceID) { ++mutes; };
+  sdl.output.audioDevice = 1;
+  sdl.output.pauseDevice = [&](SDL_AudioDeviceID, int paused) { transitions.push_back(paused); };
+  sdl.output.clearQueue = [&](SDL_AudioDeviceID) { ++mutes; };
   shell.host().vm().evalSource("(window/unfocused :continue :mute true)");
   sdl.lifecycle.blurred = true;
   platform::syncWindow(sdl, shell);
   platform::syncWindow(sdl, shell);
-  if (!sdl.lifecycle.focusMuted || mutes != 1 || !transitions.empty())
+  if (!sdl.output.focusMuted || mutes != 1 || !transitions.empty())
     throw std::runtime_error("visible blur mutes once without pausing playback");
   sdl.lifecycle.blurred = false;
   platform::syncWindow(sdl, shell);
@@ -243,7 +243,7 @@ static void testWindowFocus() {
   send(SDL_KEYDOWN, SDLK_SPACE);
   send(SDL_KEYDOWN, SDLK_LEFT);
   blur();
-  check(!shell.paused() && sdl.lifecycle.focusMuted && sdl.input.keys.empty() &&
+  check(!shell.paused() && sdl.output.focusMuted && sdl.input.keys.empty() &&
         shell.input().axis(vm.interner().intern(":move-x")) == 0, "opt-in clears held controls");
   send(SDL_KEYDOWN, SDLK_ESCAPE);
   sdl.input.controllerId = 42;
@@ -265,13 +265,13 @@ static void testWindowFocus() {
         "background actions ignored while tone clock advances");
 #if GLYPH_HAS_SDL_MIXER
   Uint8 samples[] = {42, 17};
-  platform::filterOutput(&sdl, samples, sizeof(samples));
+  platform::filterOutput(&sdl.output, samples, sizeof(samples));
   check(!samples[0] && !samples[1], "post-mix output silenced");
 #endif
   focus();
 #if GLYPH_HAS_SDL_MIXER
   samples[0] = 42;
-  platform::filterOutput(&sdl, samples, sizeof(samples));
+  platform::filterOutput(&sdl.output, samples, sizeof(samples));
   check(samples[0] == 42, "original mix passes through on focus");
 #endif
   send(SDL_MOUSEMOTION, 0, 501);
@@ -291,7 +291,7 @@ static void testWindowFocus() {
   send(SDL_MOUSEBUTTONUP, 0, 650);
   tick();
   check(!shell.input().activationClick() && !shell.input().pointerReleased(), "no second activation on release");
-  check(!sdl.lifecycle.focusMuted && !sdl.lifecycle.presentationFps && field(":actions") == 0, "activation click consumed");
+  check(!sdl.output.focusMuted && !sdl.lifecycle.presentationFps && field(":actions") == 0, "activation click consumed");
   send(SDL_MOUSEBUTTONDOWN, 0, 700);
   send(SDL_MOUSEBUTTONUP, 0, 710);
   tick();
@@ -376,7 +376,7 @@ static void testWindowFocus() {
   press(SDLK_RETURN);
   press(SDLK_x);
   blur();
-  check(sdl.lifecycle.backgrounded && !sdl.lifecycle.focusMuted, "late blur uses updated suspend policy");
+  check(sdl.lifecycle.backgrounded && !sdl.output.focusMuted, "late blur uses updated suspend policy");
   focus();
   press(SDLK_RETURN);
   shell.host().loadSource(R"(

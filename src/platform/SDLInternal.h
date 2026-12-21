@@ -4,6 +4,7 @@
 #include "platform/SDLDesktopApp.h"
 #include "platform/SDLLifecycle.h"
 #include "platform/SDLInput.h"
+#include "platform/SDLAudio.h"
 #include "runtime/RuntimeShell.h"
 
 #include <SDL.h>
@@ -128,10 +129,7 @@ struct SDLState {
   bool softwareSurface = false;
 #endif
   Color clearColor{0, 0, 0, 255};
-  SDL_AudioDeviceID audioDevice = 0;
-  std::function<void(SDL_AudioDeviceID, int)> pauseDevice = SDL_PauseAudioDevice;
-  std::function<void(SDL_AudioDeviceID)> clearQueue = SDL_ClearQueuedAudio;
-  SDL_AudioSpec audioSpec {};
+  SDLAudio output;
   SDLInput input;
   SDLLifecycle lifecycle;
   float musicVolume = 0.2f;
@@ -140,7 +138,6 @@ struct SDLState {
   std::unordered_map<StringId, FontAsset> fonts;
   std::unordered_map<StringId, AudioAsset> audio;
 #if GLYPH_HAS_SDL_MIXER
-  bool mixerOpen = false;
   std::vector<Mix_Chunk*> finishingSounds;
   std::unordered_map<StringId, Mix_Chunk*> chunks;
   std::unordered_map<StringId, Mix_Music*> music;
@@ -154,10 +151,6 @@ SDL_Window* createSceneWindow(const game::GameDefinition& scene, const SDLAppOpt
 TextureAsset textureFromPixels(SDL_Renderer* renderer, std::vector<Uint32> pixels, int width, int height);
 TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& path, StringId name);
 void clearLoadedAssets(SDLState& sdl, bool keepPlayingSounds = false);
-#if GLYPH_HAS_SDL_MIXER
-void SDLCALL filterOutput(void* data, Uint8* stream, int length);
-#endif
-
 void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell);
 
 void stopHaptics(SDLState& sdl);

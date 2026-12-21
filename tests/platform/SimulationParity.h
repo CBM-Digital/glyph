@@ -9,18 +9,11 @@ static void testSimulationParity(const std::filesystem::path& root) {
   sdl.window = SDL_CreateWindow("Root", 0, 0, 32, 32, SDL_WINDOW_HIDDEN);
   sdl.renderer = SDL_CreateRenderer(sdl.window, -1, SDL_RENDERER_SOFTWARE);
   if (!sdl.renderer) throw std::runtime_error(SDL_GetError());
-  sdl.audioSpec.freq = 48000;
-  sdl.audioSpec.format = AUDIO_F32SYS;
-  sdl.audioSpec.channels = 2;
-  sdl.audioSpec.samples = 1024;
+  sdl.output.open(true);
 #if GLYPH_HAS_SDL_MIXER
-  if (Mix_OpenAudio(48000, AUDIO_S16SYS, 2, 1024)) throw std::runtime_error(Mix_GetError());
-  Mix_ReserveChannels(1);
-  sdl.mixerOpen = true;
+  if (!sdl.output.mixerOpen) throw std::runtime_error(Mix_GetError());
 #else
-  // Leave the dummy device paused so queued samples remain observable.
-  sdl.audioDevice = SDL_OpenAudioDevice(nullptr, 0, &sdl.audioSpec, nullptr, 0);
-  if (!sdl.audioDevice) throw std::runtime_error(SDL_GetError());
+  if (!sdl.output.audioDevice) throw std::runtime_error(SDL_GetError());
 #endif
   const auto read = [&](const char* path) {
     std::ifstream input(root / path);
@@ -72,8 +65,8 @@ static void testSimulationParity(const std::filesystem::path& root) {
     frame(0);
     if (!sdl.finishingSounds.empty()) throw std::runtime_error("finished sound retained");
 #else
-    if (!SDL_GetQueuedAudioSize(sdl.audioDevice)) throw std::runtime_error("lost queued sound");
-    SDL_ClearQueuedAudio(sdl.audioDevice);
+    if (!SDL_GetQueuedAudioSize(sdl.output.audioDevice)) throw std::runtime_error("lost queued sound");
+    SDL_ClearQueuedAudio(sdl.output.audioDevice);
 #endif
   }
   for (auto [key, log] : {std::pair{SDLK_BACKSPACE, "cancel.log"}, {SDLK_x, "secondary.log"}}) {
@@ -116,10 +109,14 @@ static void testSimulationParity(const std::filesystem::path& root) {
       sdl.textures.empty() || shell.host().state().number != 1)
     throw std::runtime_error("resource retry failed or replayed blocked ticks");
   platform::clearLoadedAssets(sdl);
+  sdl.output.setPaused(true);
+  sdl.output.setFocusMuted(true);
+  sdl.output.close();
+  if (sdl.output.audioDevice || sdl.output.nativeAudioPaused || sdl.output.focusMuted)
+    throw std::runtime_error("audio state survived shutdown");
 #if GLYPH_HAS_SDL_MIXER
-  Mix_CloseAudio();
-#else
-  SDL_CloseAudioDevice(sdl.audioDevice);
+  if (sdl.output.mixerOpen || Mix_QuerySpec(nullptr, nullptr, nullptr))
+    throw std::runtime_error("mixer survived shutdown");
 #endif
   SDL_DestroyRenderer(sdl.renderer);
   SDL_DestroyWindow(sdl.window);

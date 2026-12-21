@@ -54,31 +54,9 @@ bool consumeFocusClick(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
   return false;
 }
 
-static void setNativeAudioPaused(SDLState& sdl, bool paused) {
-  if (sdl.lifecycle.nativeAudioPaused == paused) {
-    return;
-  }
-
-  if (sdl.audioDevice != 0) {
-    sdl.pauseDevice(sdl.audioDevice, paused ? 1 : 0);
-  }
-#if GLYPH_HAS_SDL_MIXER
-  if (sdl.mixerOpen) {
-    if (paused) {
-      Mix_Pause(-1);
-      Mix_PauseMusic();
-    } else {
-      Mix_Resume(-1);
-      Mix_ResumeMusic();
-    }
-  }
-#endif
-  sdl.lifecycle.nativeAudioPaused = paused;
-}
-
 void updatePause(SDLState& sdl, runtime::RuntimeShell& shell) {
   shell.setPaused(sdl.lifecycle.backgrounded || sdl.lifecycle.userPaused || sdl.lifecycle.activationPending);
-  setNativeAudioPaused(sdl, shell.paused());
+  sdl.output.setPaused(shell.paused());
 }
 
 void setActivationPending(SDLState& sdl, runtime::RuntimeShell& shell, bool pending) {
@@ -126,10 +104,7 @@ void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview) {
                        (sdl.lifecycle.blurred && !preview && !policy.keepUpdating);
   const bool active = sdl.lifecycle.blurred && !blocked && policy.keepUpdating;
   const bool mute = active && policy.mute;
-  if (mute != sdl.lifecycle.focusMuted) {
-    sdl.lifecycle.focusMuted = mute;
-    if (mute && sdl.audioDevice) sdl.clearQueue(sdl.audioDevice);
-  }
+  sdl.output.setFocusMuted(mute);
   const int fps = active ? policy.fps : 0;
   if (fps != sdl.lifecycle.presentationFps) {
     sdl.lifecycle.presentationFps = fps;

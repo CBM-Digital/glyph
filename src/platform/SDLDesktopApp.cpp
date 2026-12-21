@@ -525,7 +525,7 @@ static void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
       break;
     case assets::AssetType::Sound:
 #if GLYPH_HAS_SDL_MIXER
-      if (sdl.mixerOpen && path.extension() != ".tone") {
+      if (sdl.output.mixerOpen && path.extension() != ".tone") {
         sdl.chunks[asset.name] = Mix_LoadWAV(path.string().c_str());
         if (sdl.chunks[asset.name]) {
           break;
@@ -533,17 +533,17 @@ static void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
       }
 #endif
       if (path.extension() == ".tone") {
-        sdl.audio[asset.name] = loadTone(path, sdl.audioSpec.freq, false);
+        sdl.audio[asset.name] = loadTone(path, sdl.output.audioSpec.freq, false);
       } else {
-        sdl.audio[asset.name] = loadWav(path, sdl.audioSpec);
+        sdl.audio[asset.name] = loadWav(path, sdl.output.audioSpec);
       }
       if (sdl.audio[asset.name].samples.empty()) {
-        sdl.audio[asset.name] = makeTone(660.0f, 0.18f, 0.35f, sdl.audioSpec.freq);
+        sdl.audio[asset.name] = makeTone(660.0f, 0.18f, 0.35f, sdl.output.audioSpec.freq);
       }
       break;
     case assets::AssetType::Music:
 #if GLYPH_HAS_SDL_MIXER
-      if (sdl.mixerOpen && path.extension() != ".tone" && path.extension() != ".music") {
+      if (sdl.output.mixerOpen && path.extension() != ".tone" && path.extension() != ".music") {
         sdl.music[asset.name] = Mix_LoadMUS(path.string().c_str());
         if (sdl.music[asset.name]) {
           break;
@@ -551,12 +551,12 @@ static void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
       }
 #endif
       if (path.extension() == ".tone" || path.extension() == ".music") {
-        sdl.audio[asset.name] = loadTone(path, sdl.audioSpec.freq, true);
+        sdl.audio[asset.name] = loadTone(path, sdl.output.audioSpec.freq, true);
       } else {
-        sdl.audio[asset.name] = loadWav(path, sdl.audioSpec);
+        sdl.audio[asset.name] = loadWav(path, sdl.output.audioSpec);
       }
       if (sdl.audio[asset.name].samples.empty()) {
-        sdl.audio[asset.name] = makeTone(220.0f, 1.5f, 0.18f, sdl.audioSpec.freq);
+        sdl.audio[asset.name] = makeTone(220.0f, 1.5f, 0.18f, sdl.output.audioSpec.freq);
       }
       break;
     case assets::AssetType::Script:
@@ -564,7 +564,7 @@ static void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
       break;
     }
 #if GLYPH_HAS_SDL_MIXER
-    if (sdl.mixerOpen) {
+    if (sdl.output.mixerOpen) {
       auto samples = sdl.audio.find(asset.name);
       if (samples != sdl.audio.end()) {
         sdl.chunks[asset.name] = mixerSamples(samples->second);
@@ -661,12 +661,6 @@ static Mix_Chunk* pitchedChunk(SDLState& sdl, StringId asset, Mix_Chunk* source,
 }
 #endif
 
-#if GLYPH_HAS_SDL_MIXER
-void SDLCALL filterOutput(void* data, Uint8* stream, int length) {
-  if (static_cast<SDLState*>(data)->lifecycle.focusMuted) SDL_memset(stream, 0, length);
-}
-#endif
-
 void stopHaptics(SDLState& sdl) {
 #if SDL_VERSION_ATLEAST(2, 0, 9)
   if (sdl.hapticTarget == HapticTarget::Controller) SDL_GameControllerRumble(sdl.input.controller, 0, 0, 0);
@@ -741,8 +735,8 @@ static void processAudio(SDLState& sdl, game::GameHost& host) {
       }
 #endif
       auto found = sdl.audio.find(command.asset);
-      if (found != sdl.audio.end() && !sdl.lifecycle.focusMuted) {
-        queueAudio(sdl.audioDevice, found->second, muted?0.0f:command.volume, command.pitch);
+      if (found != sdl.audio.end() && !sdl.output.focusMuted) {
+        queueAudio(sdl.output.audioDevice, found->second, muted?0.0f:command.volume, command.pitch);
       }
       break;
     }
@@ -751,7 +745,7 @@ static void processAudio(SDLState& sdl, game::GameHost& host) {
       Mix_HaltMusic();
       Mix_HaltChannel(0);
 #endif
-      if (sdl.audioDevice) sdl.clearQueue(sdl.audioDevice);
+      if (sdl.output.audioDevice) sdl.output.clearQueue(sdl.output.audioDevice);
       break;
     case audio::AudioCommandType::SetMusicVolume:
       sdl.musicVolume = std::clamp(command.volume, 0.0f, 1.0f);
@@ -1582,15 +1576,7 @@ static void cleanup(SDLState& sdl) {
   stopHaptics(sdl);
   closeController(sdl);
   clearLoadedAssets(sdl);
-  if (sdl.audioDevice != 0) {
-    SDL_CloseAudioDevice(sdl.audioDevice);
-  }
-#if GLYPH_HAS_SDL_MIXER
-  if (sdl.mixerOpen) {
-    Mix_SetPostMix(nullptr, nullptr);
-    Mix_CloseAudio();
-  }
-#endif
+  sdl.output.close();
 #if GLYPH_HAS_SDL_TTF
   TTF_Quit();
 #endif
@@ -1689,18 +1675,6 @@ void SDLSession::Impl::initialize() {
               << '\n';
   }
 #endif
-#if GLYPH_HAS_SDL_MIXER
-  if (Mix_OpenAudioDevice(48000, AUDIO_S16SYS, 2, options.lowLatencyAudio ? 1024 : 2048, nullptr, 0) != 0) {
-    std::cerr << "warning: SDL_mixer initialization failed; using queued WAV/tone audio: " << Mix_GetError()
-              << '\n';
-  } else {
-    sdl.mixerOpen = true;
-    // Silence the output without changing channel gains or playback clocks.
-    Mix_SetPostMix(filterOutput, &sdl);
-    Mix_ReserveChannels(1); // Channel zero loops synthesized music.
-  }
-#endif
-
   startFocusWatch(sdl);
   const auto& initialHost = shell.host();
   images = std::make_unique<profile::ImageStore>(shell.profile().path(),
@@ -1726,29 +1700,7 @@ void SDLSession::Impl::initialize() {
     SDL_SetWindowTitle(sdl.window, (initialHost.definition().title + options.titleSuffix).c_str());
   SDL_SetRenderDrawBlendMode(sdl.renderer, SDL_BLENDMODE_BLEND);
 
-  SDL_AudioSpec desired {};
-  desired.freq = 48000;
-  desired.format = AUDIO_F32SYS;
-  desired.channels = 2;
-  desired.samples = options.lowLatencyAudio ? 1024 : 2048;
-  sdl.audioSpec = desired;
-#if GLYPH_HAS_SDL_MIXER
-  if (!sdl.mixerOpen)
-#endif
-  {
-    sdl.audioDevice = SDL_OpenAudioDevice(nullptr, 0, &desired, &sdl.audioSpec, 0);
-  }
-  if (sdl.audioDevice != 0) {
-    sdl.pauseDevice(sdl.audioDevice, 0);
-#if GLYPH_HAS_SDL_MIXER
-  } else if (sdl.mixerOpen) {
-    sdl.audioSpec = desired;
-#endif
-  } else {
-    std::cerr << "warning: audio disabled: " << SDL_GetError() << '\n';
-    sdl.audioSpec = desired;
-  }
-
+  sdl.output.open(options.lowLatencyAudio);
   initializeWindowFocus(sdl, shell);
   loadSDLAssets(sdl, shell);
   if (options.resizableWindow && !options.fullscreen)

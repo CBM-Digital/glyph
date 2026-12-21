@@ -1,7 +1,6 @@
 #pragma once
 
 #include <SDL.h>
-#include <atomic>
 #include <deque>
 #include <optional>
 
@@ -21,13 +20,11 @@ struct SDLLifecycle {
   std::optional<std::deque<bool>> nativeFocusClicks;
   bool guardFocusClick = false;
   Uint32 focusTime = 0;
-  std::atomic<bool> focusMuted{false};
   int presentationFps = 0;
   double nextPresent = 0;
   bool userPaused = false;
   bool activationPending = false;
   bool pendingSuspend = false;
-  bool nativeAudioPaused = false;
 };
 
 void initializeWindowFocus(SDLState& sdl, runtime::RuntimeShell& shell);

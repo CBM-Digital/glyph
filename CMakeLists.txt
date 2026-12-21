@@ -125,6 +125,7 @@ endfunction()
 set(GLYPH_SDL_SOURCES
   src/platform/SDLDesktopApp.cpp
   src/platform/SDLInput.cpp
+  src/platform/SDLAudio.cpp
   src/platform/SDLLifecycle.cpp
 )
 
