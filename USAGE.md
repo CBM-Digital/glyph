@@ -101,6 +101,19 @@ Add `:pause :game` to a game declaration to draw your own pause screen. Escape, 
 
 Default pause menu: Enter/A resumes, Backspace/B returns to the arcade, Q/Y quits. By default, losing focus pauses the game. Resume deliberately after returning. Alpine supports two touch contacts: drag on the left to steer/tuck/brake and tap on the right to jump. Touch behavior has automated adapter coverage, but still requires device testing.
 
+### Updating a map inside the game callback
+
+When your game defines `(defn update [dt state] ...)`, use `core/update` for the map operation. For example, change `(update state :x + 1)` to `(core/update state :x + 1)`. Keep `:update update` in the game declaration.
+
+```clojure
+(defn update [dt state]
+  (core/update state :x + (* 100 dt)))
+```
+
+You can also pass `core/update` as a value or bind it locally with `(let [change core/update] (change state :x + 1))`. The operation calls the supplied function with the current field value and any extra arguments, then returns a new map.
+
+**Compatibility.** This release still accepts the short call inside a game callback. When a named script function receives the wrong number of arguments, Glyph can retry the native registered under that name. An alias of the game callback does not inherit that fallback. Use the explicit spelling wherever the two names collide. Unshadowed `update` calls can stay as written. The plan keeps legacy dispatch as the default until a separately announced breaking release. See the [migration inventory](docs/native-dispatch.md) for affected examples and tests.
+
 ### Haptics
 
 Call `haptic/play` in an update when an action happens. Use an edge such as `pressed?` so a held button doesn't restart the pulse every tick.
