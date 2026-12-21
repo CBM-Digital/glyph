@@ -21,6 +21,8 @@ public:
 private:
   friend class RenderCompiler;
   std::vector<DrawCommand> front_, spare_;
+  std::weak_ptr<void> group_;
+  std::weak_ptr<script::Env> generation_;
 };
 
 class RenderCompiler {
@@ -29,7 +31,9 @@ public:
 
   std::vector<DrawCommand> compile(const script::Value& root) const;
 
-  void compileFrame(const script::Value& root, FrameCommands& frame) const;
+  // Returns true only for direct replay of the current immutable block.
+  bool compileFrame(const script::Value& root, FrameCommands& frame,
+                    const std::shared_ptr<script::Env>& generation = {}) const;
 
 private:
   void compileInto(const script::Value& root, std::vector<DrawCommand>& commands) const;

@@ -18,6 +18,7 @@ struct FrameProfile {
 
   double update = 0, view = 0, compile = 0, draw = 0, present = 0;
   std::size_t ticks = 0, steps = 0, slots = 0, commands = 0;
+  bool commandReuse = false;
   bool textAvailable = false;
   std::uint64_t textHits = 0, textMisses = 0, textEvictions = 0;
   std::uint64_t presentations = 0, requests = 0, requestedBytes = 0, liveBytes = 0;

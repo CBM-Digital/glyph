@@ -465,6 +465,23 @@ static void testSceneLighting(platform::SDLState& sdl) {
   for (std::size_t i = 0; i < pixels.size(); ++i)
     if ((pixels[i] & 0xffffff) != expected[i])
       throw std::runtime_error("wrong filtered pixel at " + std::to_string(i));
+  const auto fixed = vm.evalSource(R"((def staticGroup (group (clear "#000")
+      (transform :x 2 :y 0 (color-filter :brightness -0.5
+        (rect :x 2 :y 0 :w 1 :h 1 :color "#fff"))))))");
+  render::FrameCommands frames;
+  auto read = [&](const auto& commands) {
+    std::array<Uint32, 11> pixels{};
+    platform::renderCommands(sdl, vm.interner(), commands);
+    if (SDL_RenderReadPixels(sdl.renderer, &area, SDL_PIXELFORMAT_ARGB8888, pixels.data(), sizeof(pixels)))
+      throw std::runtime_error(SDL_GetError());
+    return pixels;
+  };
+  auto reference = read(compiler.compile(fixed));
+  compiler.compileFrame(fixed, frames, vm.globals());
+  sdl.resources.resetTargets();
+  if (!compiler.compileFrame(fixed, frames, vm.globals()) || read(frames.current()) != reference ||
+      (reference[4] & 0xffffff) != 0x808080)
+    throw std::runtime_error("cached transformed filter after target reset");
   const auto lights = compiler.compile(vm.evalSource(R"(
     (group
       (lighting :ambient "#333"

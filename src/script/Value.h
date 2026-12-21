@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+namespace glyph::render { class RenderCompiler; }
+
 namespace glyph::script {
 
 class VM;
@@ -90,6 +92,7 @@ public:
   static Value nativeValue(StringId name, NativeFn fn, int minArgs = 0, int maxArgs = -1);
 
 private:
+  friend class render::RenderCompiler;
   friend struct Env;
   friend class VM;
   const Map* materializeMap() const;

@@ -160,3 +160,18 @@ with tempfile.TemporaryDirectory() as directory:
     for control, grid in zip(*costs):
         assert control[0] == 2049 and grid[0] == 33
         assert all(g * 10 <= c * 3 for g, c in zip(grid, control)), (control, grid)
+
+# Distinguish shared identity from equivalent freshly constructed trees.
+with tempfile.TemporaryDirectory() as directory:
+    for name in ('retained', 'geometry', 'changing'):
+        scenario = Path(__file__).parent / 'benchmarks/scenarios' / (name + '.bench.glyph')
+        path = Path(directory) / (name + '.csv')
+        result = json.loads(subprocess.check_output(
+            [glyph, 'benchmark', scenario, '--allocations', '--csv', path]))
+        assert result['state'] == '1320' and result['samples'] == 1200
+        with path.open() as stream:
+            rows = list(csv.DictReader(stream))
+        assert [int(r['command_reuse']) for r in rows] == [0] + [int(name == 'retained')] * 1319
+        assert all(int(r['commands']) == 513 for r in rows)
+        if name == 'retained':
+            assert all(int(r['requested_bytes']) < 4096 for r in rows[1:])

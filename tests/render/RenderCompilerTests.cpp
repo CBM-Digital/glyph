@@ -221,6 +221,31 @@ void testCameraTransformAndSpriteCommands() {
   require(commands[4].type == glyph::render::DrawCommandType::PopCamera, "pop camera");
 }
 
+void testGroupReuse() {
+  using namespace glyph;
+  script::VM vm;
+  render::RenderCompiler compiler(vm.interner());
+  render::FrameCommands frames;
+  auto present = [&](script::Value tree) { return compiler.compileFrame(tree, frames, vm.globals()); };
+  const auto group = vm.evalSource(R"((group (clear "#fff")))");
+  require(!present(group), "first compile");
+  auto* block = frames.current().data();
+  for (int i = 0; i < 1200; ++i)
+    require(present(group) && frames.current().data() == block, "direct command replay");
+  auto equal = vm.evalSource(R"((group (clear "#fff")))");
+  require(!present(equal) && present(equal) && !present(group), "identity and single-entry eviction");
+  for (int i = 0; i < 256; ++i) {
+    auto fresh = vm.evalSource(R"((group (clear "#fff")))");
+    require(!present(fresh), "recycled addresses never hit");
+  }
+  for (auto source : {R"((group (clear "#fff") (capture-boundary)))",
+                      R"((group {:node :draw-image}))",
+                      R"((group (for [i (range 4097)] (clear "#000"))))"}) {
+    auto unsafe = vm.evalSource(source);
+    require(!present(unsafe) && !present(unsafe), "skip transient and oversized blocks");
+  }
+}
+
 void testNamedGridAtlasSource() {
   glyph::script::VM vm;
   glyph::assets::AssetManager assets;
@@ -246,6 +271,14 @@ void testNamedGridAtlasSource() {
   require(commands[0].sourceRect.x == 55 && commands[0].sourceRect.y == 34 &&
               commands[0].sourceRect.w == 16 && commands[0].sourceRect.h == 12,
           "grid atlas source rect");
+  auto group = vm.evalSource("(def tile (group (sprite :image :tiles :src :grass :x 8 :y 9)))");
+  glyph::render::FrameCommands frames;
+  compiler.compileFrame(group, frames, vm.globals());
+  assets.loadManifest(vm.evalSource(R"({:tiles {:path "tiles.png"
+      :grid {:tile [16 12] :frames {:grass [0 0]}}}})"), vm.interner());
+  require(!compiler.compileFrame(group, frames, vm.globals()) &&
+          frames.current()[0].sourceRect.x == 0 && compiler.compile(group)[0].sourceRect.x == 0,
+          "asset replacement resolves again");
 }
 
 } // namespace
@@ -260,6 +293,7 @@ int main() {
     testGroupAndPrimitiveCommands();
     testCameraTransformAndSpriteCommands();
     testNamedGridAtlasSource();
+    testGroupReuse();
   } catch (const glyph::script::ScriptError& error) {
     std::cerr << "ScriptError: " << error.what() << '\n';
     return 1;

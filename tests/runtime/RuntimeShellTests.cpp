@@ -184,6 +184,36 @@ void testFrameProfile() {
           profiler.p95() == 124, "rolling p95 ignores expired frames");
 }
 
+void testSceneReuse() {
+  auto root = runtimeTestRoot();
+  auto source = [](std::string color) {
+    return R"((game scene :title "Scene" :size [32 32] :initial 0 :update step :view draw)
+              (defn step [dt n] n)
+              (def fixed (group (clear ")" + color + R"(")))
+              (defn draw [n] fixed))";
+  };
+  writeFile(root / "index.glyph", source("#111"));
+  writeFile(root / "next.glyph", source("#222"));
+  glyph::runtime::RuntimeShell shell(root / "index.glyph");
+  glyph::render::FrameCommands frames;
+  auto verify = [&](std::string color) {
+    glyph::runtime::FrameProfile p;
+    shell.host().renderFrame(frames, &p);
+    require(!p.commandReuse && frames.current()[0].color == color, "scene change invalidates block");
+    shell.host().renderFrame(frames, &p);
+    require(p.commandReuse && frames.current()[0].color == shell.renderView()[0].color, "scene replay");
+  };
+  verify("#111");
+  shell.host().navigation().push("next.glyph");
+  require(shell.processNavigation(), "push cached scene");
+  verify("#222");
+  shell.host().navigation().pop();
+  require(shell.processNavigation(), "pop cached scene");
+  verify("#111");
+  require(shell.host().reloadSourcePreservingState(source("#333")).success, "reload cached scene");
+  verify("#333");
+}
+
 void testSceneLimit() {
   auto root = runtimeTestRoot();
   writeRuntimeFixture(root);
@@ -648,6 +678,7 @@ int main() {
     testFixedStepClocks();
     testFrameProfile();
     testSceneLimit();
+    testSceneReuse();
     testNavigationRequests();
     testNavigationBoundaries();
     testFixedStepTrace();

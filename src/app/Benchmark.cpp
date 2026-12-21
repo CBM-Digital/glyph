@@ -187,7 +187,7 @@ int BenchmarkReport::publish() const {
   std::ostringstream rows;
   rows << "frame,window,start_tick,end_tick,ticks,steps,slots,commands,audio,update_ms,view_ms,"
           "compile_ms,draw_ms,present_ms,frame_ms,command_capacity_bytes,presentations,interval_ms,"
-          "text_hits,text_misses,text_evictions,text_bytes,requests,requested_bytes,live_bytes\n" << std::setprecision(17);
+          "text_hits,text_misses,text_evictions,text_bytes,requests,requested_bytes,live_bytes,command_reuse\n" << std::setprecision(17);
   size_t index = 0, misses = 0;
   std::uint64_t hits = 0, textMisses = 0, evictions = 0;
   for (auto& row : frames) {
@@ -220,7 +220,7 @@ int BenchmarkReport::publish() const {
       rows << ',';
       if (counters) rows << p.requests << ',' << p.requestedBytes << ',' << p.liveBytes;
       else rows << ",,";
-      rows << '\n';
+      rows << ',' << p.commandReuse << '\n';
     }
   }
   std::sort(samples.begin(), samples.end());

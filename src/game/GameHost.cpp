@@ -254,13 +254,14 @@ std::vector<render::DrawCommand> GameHost::evaluateView(script::Value* viewTree,
   render::RenderCompiler compiler(vm_.interner(), &assets_);
   runtime::StorageScope storage(runtime::Storage::Commands);
   std::vector<render::DrawCommand> owned;
-  if (frame) compiler.compileFrame(tree, *frame);
-  else owned = compiler.compile(tree);
+  const bool reused = frame && compiler.compileFrame(tree, *frame, vm_.globals());
+  if (!frame) owned = compiler.compile(tree);
   const auto& commands = frame ? frame->current() : owned;
   if (profile) {
     profile->compile = runtime::FrameProfile::since(middle);
     profile->view = std::chrono::duration<double, std::milli>(middle - start).count();
     profile->commands = commands.size();
+    profile->commandReuse = reused;
     profile->commandCapacityBytes = commands.capacity() * sizeof(render::DrawCommand);
     profile->steps += vm_.stepsUsed();
     profile->slots += vm_.slotsUsed();

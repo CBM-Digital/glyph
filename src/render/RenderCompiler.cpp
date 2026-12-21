@@ -25,7 +25,14 @@ std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) cons
   return commands;
 }
 
-void RenderCompiler::compileFrame(const script::Value& root, FrameCommands& frame) const {
+bool RenderCompiler::compileFrame(const script::Value& root, FrameCommands& frame,
+                                  const std::shared_ptr<script::Env>& generation) const {
+  // A fresh view result with no other owner cannot recur. Requiring a
+  // live owner on both sides also excludes recycled object addresses.
+  const bool retained = generation && root.kind == script::ValueKind::Map && root.object_.use_count() > 1;
+  if (retained && frame.group_.lock() == root.object_ && frame.generation_.lock() == generation)
+    return true;
+
   auto& next = frame.spare_;
   try {
     compileInto(root, next);
@@ -34,9 +41,31 @@ void RenderCompiler::compileFrame(const script::Value& root, FrameCommands& fram
     std::vector<DrawCommand>().swap(next);
     throw;
   }
+  frame.group_.reset();
+  frame.generation_.reset();
+  // Only whole groups have a known empty outer transform/filter stack.
+  // Local commands survive renderer reset. Resolve all assets, transient
+  // images and capture boundaries afresh, even under a retained parent.
+  if (retained && frame.front_.capacity() <= FrameCommands::idleLimit &&
+      interner_.resolve(keywordField(root, ":node")) == ":group") {
+    bool safe = true;
+    for (const auto& cmd : frame.front_) {
+      using Type = DrawCommandType;
+      if (cmd.type == Type::Sprite || cmd.type == Type::Text || cmd.type == Type::DrawImage ||
+          cmd.type == Type::CaptureBoundary || cmd.color.capacity() > 64) {
+        safe = false;
+        break;
+      }
+    }
+    if (safe) {
+      frame.group_ = root.object_;
+      frame.generation_ = generation;
+    }
+  }
   next.clear();
   if (frame.front_.size() <= FrameCommands::idleLimit && next.capacity() > FrameCommands::idleLimit)
     std::vector<DrawCommand>().swap(next);
+  return false;
 }
 
 void RenderCompiler::compileInto(const script::Value& root, std::vector<DrawCommand>& commands) const {
