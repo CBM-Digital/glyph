@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 
+namespace glyph::script { struct CaptureState; }
 namespace glyph::runtime { class RuntimeShell; }
 
 namespace glyph::platform {
@@ -18,6 +19,7 @@ struct PNGSession {
   std::optional<media::Control> pressed;
   std::optional<SDL_FingerID> finger;
   unsigned token = 0;
+  std::weak_ptr<script::CaptureState> owner;
   Uint64 ignoreUntil = 0;
 #ifdef GLYPH_DESKTOP_EXPORT
   std::unique_ptr<DesktopExport> exporter;

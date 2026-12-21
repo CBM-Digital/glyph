@@ -24,6 +24,7 @@ bool exportPending(const SDLState& sdl) {
 
 void cancelPNG(SDLState& sdl, runtime::RuntimeShell& shell) {
   sdl.png.pressed.reset();
+  sdl.png.finger.reset();
   shell.host().vm().capture->png.disarm();
 #ifdef __EMSCRIPTEN__
   EM_ASM({ Module.png?.clear(); });
@@ -31,8 +32,13 @@ void cancelPNG(SDLState& sdl, runtime::RuntimeShell& shell) {
 }
 
 void closePNG(SDLState& sdl) {
-#ifdef GLYPH_DESKTOP_EXPORT
-  sdl.png.exporter.reset();
+#ifdef __EMSCRIPTEN__
+  EM_ASM({
+    if (Module.png) {
+      Module.png.clear();
+      Module.png.file = null;
+    }
+  });
 #endif
   sdl.png = {};
 }
@@ -47,13 +53,33 @@ static media::Control normalizedControl(SDLState& sdl, media::Control c) {
           c.w * fit.w / w / width, c.h * fit.h / h / height};
 }
 
+#ifdef __EMSCRIPTEN__
+// The browser has one File per canvas. Rebuild it on return to a stacked
+// scene even if both scenes issued the same numeric request token.
+static void bindWebFile(PNGSession& session, const std::shared_ptr<script::CaptureState>& scene) {
+  auto& png = scene->png;
+  session.owner = scene;
+  session.token = png.token;
+  png.routes = EM_ASM_INT({
+    const bridge = Module.png;
+    if (!bridge || typeof File === 'undefined') return 0;
+    bridge.file = new File([HEAPU8.subarray($0, $0 + $1)], "Image.png", {type:"image/png", lastModified:0});
+    return bridge.routes(bridge.file);
+  }, png.bytes.data(), png.bytes.size());
+}
+#endif
+
 void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
   using namespace media;
   auto& png = shell.host().vm().capture->png;
 #ifdef __EMSCRIPTEN__
   int status = EM_ASM_INT({ return Module.png?.result || 0; });
   if (status) {
-    if (!sdl.png.handoff) sdl.png.handoff = png.transfer = std::make_shared<Transfer>();
+    if (!sdl.png.handoff) {
+      sdl.png.handoff = std::make_shared<Transfer>();
+      if (auto owner = sdl.png.owner.lock(); owner && owner->png.token == sdl.png.token)
+        owner->png.transfer = sdl.png.handoff;
+    }
     if (status != int(Result::Busy)) {
       sdl.png.handoff->result = Result(status);
       EM_ASM({ Module.png.result = 0; });
@@ -78,19 +104,18 @@ void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
     sdl.png.handoff.reset();
   }
 #ifdef __EMSCRIPTEN__
-  if (png.routes && !sdl.png.handoff)
-    png.routes = EM_ASM_INT({ return Module.png?.routes(Module.png.file) || 0; });
+  if (png.routes && !sdl.png.handoff) {
+    if (sdl.png.owner.lock() != shell.host().vm().capture || sdl.png.token != png.token)
+      bindWebFile(sdl.png, shell.host().vm().capture);
+    else
+      png.routes = EM_ASM_INT({ return Module.png?.routes(Module.png.file) || 0; });
+  }
 #endif
   if (png.status(png.token) != Result::Preparing) return;
   png.step();
   if (png.status(png.token) != Result::Ready) return;
 #ifdef __EMSCRIPTEN__
-  png.routes = EM_ASM_INT({
-    const bridge = Module.png;
-    if (!bridge || typeof File === 'undefined') return 0;
-    bridge.file = new File([HEAPU8.subarray($0, $0 + $1)], "Image.png", {type:"image/png", lastModified:0});
-    return bridge.routes(bridge.file);
-  }, png.bytes.data(), png.bytes.size());
+  bindWebFile(sdl.png, shell.host().vm().capture);
 #elif defined(__MACOSX__)
   png.routes = Share | File;
 #elif defined(__IPHONEOS__)
@@ -109,6 +134,9 @@ void publishPNG(SDLState& sdl, runtime::RuntimeShell& shell) {
   if (shell.paused() || sdl.lifecycle.blurred || sdl.lifecycle.backgrounded || sdl.png.handoff) png.disarm();
   png.visible = png.controls;
 #ifdef __EMSCRIPTEN__
+  if (!png.routes) sdl.png.owner.reset();
+  else if (sdl.png.owner.lock() != shell.host().vm().capture || sdl.png.token != png.token)
+    bindWebFile(sdl.png, shell.host().vm().capture);
   EM_ASM({
     if (Module.png) {
       Module.png.controls = [];
@@ -158,6 +186,7 @@ bool pngPointer(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& ev
   if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_FINGERDOWN) {
     if (sdl.png.pressed) return true;
     if (!hit || sdl.lifecycle.userPaused || sdl.input.mouseDown || sdl.input.activeFinger) return false;
+    sdl.png.owner = shell.host().vm().capture;
     sdl.png.pressed = hit;
     sdl.png.token = png.token;
     sdl.png.finger = finger;
@@ -167,7 +196,8 @@ bool pngPointer(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& ev
   if (sdl.png.finger != finger) return true;
   auto pressed = sdl.png.pressed;
   sdl.png.pressed.reset();
-  if (pressed == hit && png.token == sdl.png.token) beginPNGExport(sdl, shell, *hit);
+  if (pressed == hit && png.token == sdl.png.token && sdl.png.owner.lock() == shell.host().vm().capture)
+    beginPNGExport(sdl, shell, *hit);
   return true;
 }
 #endif

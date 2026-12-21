@@ -1064,10 +1064,12 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
   if (consumeLifecycleEvent(sdl, shell, event, runUnfocused)) return;
   switch (event.type) {
   case SDL_RENDER_TARGETS_RESET:
+    cancelPNG(sdl, shell);
     sdl.capture.reset();
     sdl.lighting.ambient.clear();
     break;
   case SDL_RENDER_DEVICE_RESET:
+    cancelPNG(sdl, shell);
     sdl.capture.reset();
     SDL_DestroyTexture(sdl.softwareFrame);
     sdl.softwareFrame = nullptr;
@@ -1256,7 +1258,10 @@ void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt) {
     if (!result) return;
     if (!result->success) throw script::RuntimeError(result->error);
     if (reset) clearDeviceControls(sdl, shell);
-    else stopHaptics(sdl);
+    else {
+      stopHaptics(sdl);
+      cancelPNG(sdl, shell);
+    }
     shell.clearStatusError();
     clearLoadedAssets(sdl);
     loadSDLAssets(sdl, shell);

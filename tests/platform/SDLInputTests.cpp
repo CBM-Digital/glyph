@@ -894,8 +894,22 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
   send(SDLK_ESCAPE);
   shell.host().vm().evalSource("(haptic/play :heavy)");
   platform::processHaptics(sdl, shell);
+  // A reloaded VM may reuse the token and button coordinates. It must not
+  // inherit the press that belonged to the previous VM.
+  auto& png = shell.host().vm().capture->png;
+  const auto token = png.prepare({1, 1, {10, 20, 30, 255}}, 1);
+  png.step();
+  png.routes = media::Share;
+  check(png.arm(token, {media::Share, 0, 0, 16, 16}), "arm before reload");
+  platform::publishPNG(sdl, shell);
+  SDL_Event press{};
+  press.type = SDL_MOUSEBUTTONDOWN;
+  press.button.button = SDL_BUTTON_LEFT;
+  platform::consumeEvent(sdl, shell, press, running);
+  check(sdl.png.pressed.has_value(), "press before reload");
   fs::last_write_time(file, brokenTime + std::chrono::seconds(4));
   platform::pollReload(sdl, shell, 0.25);
+  check(!sdl.png.pressed && !sdl.png.handoff, "preserving reload cancels unfinished export gesture");
   check(state() == 10 && feedback == std::vector<Uint32>{25, 0, 100, 0},
         "preserving live reload must also stop the outgoing pulse");
   platform::clearLoadedAssets(sdl);
