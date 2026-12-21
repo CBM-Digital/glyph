@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace glyph::runtime { class RuntimeShell; }
+namespace glyph::runtime { class RuntimeShell; class FrameProfiler; }
 namespace glyph::script { class VM; }
 
 namespace glyph::platform {
@@ -30,7 +30,7 @@ struct SDLPresentation {
 private:
   std::vector<render::DrawCommand> commands;
   std::string lastProfileError;
-  void draw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars);
+  void draw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars, runtime::FrameProfiler* profiler);
 };
 
 // AppKit can run an entire resize inside SDL_PollEvent. Replay the last
@@ -59,6 +59,7 @@ void finishLetterbox(SDLState& sdl);
 bool drawFrame(SDLState& sdl, bool logical, bool blackBars,
                const std::vector<render::DrawCommand>& commands, const std::function<void()>& draw);
 void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawCommand>& commands,
-                  bool logicalSoftware, bool blackBars, const std::function<void()>& overlay);
+                  bool logicalSoftware, bool blackBars, const std::function<void()>& overlay,
+                  runtime::FrameProfiler* profiler = nullptr);
 
 } // namespace glyph::platform

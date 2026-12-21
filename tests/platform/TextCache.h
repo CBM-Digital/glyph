@@ -67,6 +67,15 @@ static void testTextCache(bool benchmark) {
   cmd.text = "Start game";
   draw();
   check(cache.misses == 1 && cache.labels.size() == 1, "reupload after reset");
+  script::VM vm;
+  runtime::FrameProfiler profiler;
+  platform::presentScene(sdl, vm, commands, false, false, [] {});
+
+  const auto game = pixels();
+  for (int i = 0; i < 2; ++i)
+    platform::presentScene(sdl, vm, commands, false, false, [] {}, &profiler);
+  check(profiler.size() == 1 && profiler.last.textHits == 1 && !profiler.last.textMisses &&
+        profiler.last.textBytes == cache.bytes && pixels() != game, "HUD displays per-frame cache activity");
   if (benchmark) {
     using Clock = std::chrono::steady_clock;
     for (bool cold : {true, false}) {

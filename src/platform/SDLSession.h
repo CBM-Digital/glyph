@@ -16,6 +16,7 @@ public:
 #endif
   void initialize();
   bool frame();
+  void setProfilerEnabled(bool enabled);
   void setBackgrounded(bool paused);
   bool backgrounded() const;
 

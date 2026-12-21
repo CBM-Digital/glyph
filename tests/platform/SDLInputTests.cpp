@@ -971,6 +971,10 @@ int main(int argc, char** argv){try {
  const auto check=[](bool v,const char* why){if(!v)throw std::runtime_error(why);};
  const auto key=[&](SDL_Keycode code,bool down){SDL_Event e{};e.type=down?SDL_KEYDOWN:SDL_KEYUP;e.key.keysym.sym=code;platform::consumeEvent(sdl,shell,e,running);};
  const auto axis=[&]{return shell.input().axis(shell.host().vm().interner().intern(":move-x"));};
+ key(SDLK_F3,true);key(SDLK_F3,false);
+ check(sdl.profiler.has_value(),"F3 enables frame profiling");
+ key(SDLK_F3,true);key(SDLK_F3,false);
+ check(!sdl.profiler,"F3 disables frame profiling");
  key(SDLK_a,true);check(axis()==-1,"left key moves left");
  key(SDLK_d,true);check(axis()==0,"opposite held keys cancel");
  key(SDLK_a,false);check(axis()==1,"releasing left preserves held right");

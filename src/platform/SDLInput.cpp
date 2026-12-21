@@ -143,6 +143,13 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
     const bool down = event.type == SDL_KEYDOWN;
     const auto key = event.key.keysym.sym;
     if (down && event.key.repeat) break;
+    if (key == SDLK_F3) {
+      if (down) {
+        if (sdl.profiler) sdl.profiler.reset();
+        else sdl.profiler.emplace();
+      }
+      break;
+    }
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__IPHONEOS__)
     if (key == SDLK_F5 && sdl.reload) {
       // Apply once after polling, before the next simulation step, even while paused.

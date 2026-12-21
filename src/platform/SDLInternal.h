@@ -48,6 +48,7 @@ struct LiveReload {
 };
 
 struct SDLState {
+  std::optional<runtime::FrameProfiler> profiler;
   std::optional<LiveReload> reload;
   CaptureTargets capture;
   PNGSession png;

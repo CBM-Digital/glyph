@@ -138,6 +138,8 @@ struct SDLSession::Impl {
   SDLAppOptions options;
   Impl(runtime::RuntimeShell value, SDLAppOptions appOptions)
       : shell(std::move(value)), options(appOptions) {
+    if (const char* enabled = std::getenv("GLYPH_PROFILER"); enabled && std::string_view(enabled) == "1")
+      sdl.profiler.emplace();
     if (options.hotReload) sdl.reload = LiveReload{options.titleSuffix};
   }
 
@@ -161,7 +163,13 @@ void SDLSession::initialize() { impl_->initialize(); }
 bool SDLSession::frame() { return impl_->frame(); }
 bool SDLSession::backgrounded() const { return impl_->sdl.lifecycle.backgrounded; }
 
+void SDLSession::setProfilerEnabled(bool enabled) {
+  if (enabled) impl_->sdl.profiler.emplace();
+  else impl_->sdl.profiler.reset();
+}
+
 void SDLSession::setBackgrounded(bool paused) {
+  if (paused && impl_->sdl.profiler) impl_->sdl.profiler.emplace();
   setLifecyclePaused(impl_->sdl, impl_->shell, paused);
   impl_->last = SDL_GetPerformanceCounter();
 }
@@ -289,7 +297,8 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
       .onSceneActivated = activate,
       .onNavigationDiagnostic = [](const std::string& message) {
         std::cerr << "navigation: " << message << '\n';
-      }});
+      },
+      .profile = sdl.profiler ? &sdl.profiler->pending : nullptr});
   // Keep the normal per-frame coalescing of feedback and drain initial music
   // even when a transition lands on the last fixed step.
   if (!sdl.lifecycle.activationPending) drain();
@@ -314,6 +323,7 @@ bool SDLSession::Impl::frame() {
 
   if (sdl.lifecycle.blurred && !sdl.lifecycle.backgrounded) syncWindow(sdl, shell, options.runUnfocused);
   if (sdl.lifecycle.backgrounded) {
+    if (sdl.profiler) sdl.profiler.emplace();
     shell.endFrame();
     return running;
   }

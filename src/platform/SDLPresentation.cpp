@@ -5,6 +5,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <iostream>
 #include <optional>
 #include <span>
@@ -143,6 +144,8 @@ static std::string overlayText(std::string value) {
 
 static std::array<std::string_view, 7> glyphFor(char c) {
   switch (c) {
+  case '.':
+    return {"000", "000", "000", "000", "000", "000", "010"};
   case '0':
     return {"111", "101", "101", "101", "101", "101", "111"};
   case '1':
@@ -761,10 +764,82 @@ static void drawOverlay(SDLState& sdl, runtime::RuntimeShell& shell, std::string
   }
 }
 
+// Display the last completed frame. Batch each row of bitmap glyphs so
+// measuring a text-heavy game does not itself populate the label cache.
+static void drawProfiler(SDL_Renderer* renderer, const runtime::FrameProfiler& profiler) {
+  int w, h;
+  SDL_RenderGetLogicalSize(renderer, &w, &h);
+  const int scale = std::clamp(std::min(w / 212, h / 130), 1, 3);
+  auto color = [&](Uint8 r, Uint8 g, Uint8 b, Uint8 a = 255) {
+    SDL_SetRenderDrawColor(renderer, r, g, b, a);
+  };
+  SDL_BlendMode blend;
+  SDL_GetRenderDrawBlendMode(renderer, &blend);
+  Uint8 r, g, b, a;
+  SDL_GetRenderDrawColor(renderer, &r, &g, &b, &a);
+  SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+  SDL_Rect panel{4, 4, 204 * scale, 88 * scale};
+  color(9, 17, 29, 238);
+  SDL_RenderFillRect(renderer, &panel);
+
+  auto row = [&](int y, const char* text) {
+    SDL_Rect pixels[48 * 21];
+    int count = 0;
+    for (int i = 0; i < 48 && text[i]; ++i) {
+      auto glyph = glyphFor(text[i]);
+      for (int dy = 0; dy < 7; ++dy)
+        for (int dx = 0; dx < 3; ++dx)
+          if (glyph[dy][dx] == '1')
+            pixels[count++] = {4 + (6 + i * 4 + dx) * scale, 4 + (y + dy) * scale, scale, scale};
+    }
+    SDL_RenderFillRects(renderer, pixels, count);
+  };
+  const auto& p = profiler.last;
+  char line[128];
+  const auto n = profiler.size();
+  const double ms = n ? profiler.interval(n - 1) : 0;
+  color(89, 234, 194);
+  std::snprintf(line, sizeof(line), "GLYPH   %.0F FPS   %.2F MS   P95 %.2F", ms > 0 ? 1000 / ms : 0,
+                ms, profiler.p95());
+  row(5, line);
+  color(228, 236, 248);
+  std::snprintf(line, sizeof(line), "UPDATE %.2F   VIEW %.2F   COMPILE %.2F", p.update, p.view, p.compile);
+  row(16, line);
+  std::snprintf(line, sizeof(line), "DRAW %.2F   PRESENT %.2F   COMMANDS %zu", p.draw, p.present, p.commands);
+  row(26, line);
+  std::snprintf(line, sizeof(line), "TICKS %zu   STEPS %zu   SLOTS %zu", p.ticks, p.steps, p.slots);
+  row(36, line);
+  std::snprintf(line, sizeof(line), "TEXT %llu HIT   %llu MISS   %zu KIB",
+                static_cast<unsigned long long>(p.textHits), static_cast<unsigned long long>(p.textMisses),
+                p.textBytes / 1024);
+  row(46, line);
+
+  // The reference line marks the 60 Hz budget. Keep the newest sample at right.
+  const int base = 4 + 82 * scale;
+  for (std::size_t i = 0; i < n; ++i) {
+    const double sample = profiler.interval(i);
+    if (sample > 17.0) color(255, 142, 92);
+    else color(89, 201, 188);
+    const int height = std::clamp(int(std::min(sample, 40.0) * 0.6 * scale), 1, 24 * scale);
+    SDL_Rect bar{4 + (126 - int(n - i)) * scale, base - height, scale, height};
+    SDL_RenderFillRect(renderer, &bar);
+  }
+  color(164, 183, 210);
+  SDL_RenderDrawLine(renderer, 4 + 6 * scale, base - 10 * scale, 4 + 126 * scale, base - 10 * scale);
+  row(61, "                                60 HZ BUDGET");
+  row(73, "                                F3 TO HIDE");
+  SDL_SetRenderDrawColor(renderer, r, g, b, a);
+  SDL_SetRenderDrawBlendMode(renderer, blend);
+}
+
 // Render the opted-in world once. Only publish its slot after presenting the
 // complete frame. A pinned slot is never reused, even during live resize.
 void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawCommand>& commands,
-                  bool logicalSoftware, bool blackBars, const std::function<void()>& overlay) {
+                  bool logicalSoftware, bool blackBars, const std::function<void()>& overlay,
+                  runtime::FrameProfiler* profiler) {
+  using Clock = runtime::FrameProfile::Clock;
+  const auto start = profiler ? Clock::now() : Clock::time_point{};
+  const auto hits = sdl.resources.text.hits, misses = sdl.resources.text.misses;
   using Type = render::DrawCommandType;
   auto& targets = sdl.capture;
   auto& state = *vm.capture;
@@ -831,24 +906,39 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
     if (blackBars) sdl.presentation.clearColor = {0, 0, 0, 255};
     finishLetterbox(sdl);
   }
+  if (profiler) {
+    auto& p = profiler->pending;
+    p.draw = runtime::FrameProfile::since(start);
+    p.textHits = sdl.resources.text.hits - hits;
+    p.textMisses = sdl.resources.text.misses - misses;
+    p.textBytes = sdl.resources.text.bytes;
+    drawProfiler(renderer, *profiler);
+  }
+  const auto beforePresent = profiler ? Clock::now() : Clock::time_point{};
   SDL_RenderPresent(renderer);
+  if (profiler) {
+    profiler->pending.present = runtime::FrameProfile::since(beforePresent);
+    profiler->finish(Clock::now());
+  }
   state.presented = next;
 }
 
 void SDLPresentation::present(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars) {
-  commands = shell.renderView();
-  draw(sdl, shell, blackBars);
+  auto* profiler = sdl.profiler ? &*sdl.profiler : nullptr;
+  commands = shell.renderView(profiler ? &profiler->pending : nullptr);
+  draw(sdl, shell, blackBars, profiler);
 }
 
 bool SDLPresentation::redraw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars) {
   if (commands.empty()) return false;
-  draw(sdl, shell, blackBars);
+  draw(sdl, shell, blackBars, nullptr);
   return true;
 }
 
-void SDLPresentation::draw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars) {
+void SDLPresentation::draw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars,
+                           runtime::FrameProfiler* profiler) {
   presentScene(sdl, shell.host().vm(), commands, shell.host().definition().logicalSoftwareFrame,
-               blackBars, [&] { drawOverlay(sdl, shell, lastProfileError); });
+               blackBars, [&] { drawOverlay(sdl, shell, lastProfileError); }, profiler);
 }
 
 int SDLCALL LiveResize::watch(void* data, SDL_Event* event) {

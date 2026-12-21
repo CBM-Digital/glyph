@@ -53,3 +53,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int glyph_start(const char* entry, const char* p
 extern "C" EMSCRIPTEN_KEEPALIVE void glyph_background(int hidden) {
   if (session) session->setBackgrounded(hidden != 0);
 }
+
+extern "C" EMSCRIPTEN_KEEPALIVE void glyph_profiler(int enabled) {
+  if (session) session->setProfilerEnabled(enabled != 0);
+}
