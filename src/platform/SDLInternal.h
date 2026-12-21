@@ -108,7 +108,14 @@ struct CaptureTargets {
 
 enum class HapticTarget { None, Controller, Device };
 
+struct LiveReload {
+  std::string titleSuffix;
+  double elapsed = 0;
+  bool resetRequested = false;
+};
+
 struct SDLState {
+  std::optional<LiveReload> reload;
   CaptureTargets capture;
 #ifdef GLYPH_DESKTOP_EXPORT
   std::unique_ptr<DesktopExport> exporter;
@@ -192,6 +199,7 @@ bool presentationDue(SDLState& sdl, double now);
 void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected = false);
 void deliverPendingSuspend(SDLState& sdl, runtime::RuntimeShell& shell);
 
+void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt);
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused = false);
 void publishPNG(SDLState& sdl, runtime::RuntimeShell& shell);
 void bindImages(SDLState& sdl, script::VM& vm, profile::ImageStore& store);

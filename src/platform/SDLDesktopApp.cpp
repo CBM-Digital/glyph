@@ -1823,6 +1823,13 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     const bool down=event.type==SDL_KEYDOWN;
     const auto key=event.key.keysym.sym;
     if(down && event.key.repeat) break;
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__IPHONEOS__)
+    if (key == SDLK_F5 && sdl.reload) {
+      // Apply once after polling, before the next simulation step, even while paused.
+      if (down) sdl.reload->resetRequested = true;
+      break;
+    }
+#endif
     if(key==SDLK_ESCAPE || key==SDLK_AC_BACK) {
       if(down) requestPause(sdl,shell);
       break;
@@ -2053,7 +2060,9 @@ struct SDLSession::Impl {
   runtime::RuntimeShell shell;
   SDLAppOptions options;
   Impl(runtime::RuntimeShell value, SDLAppOptions appOptions)
-      : shell(std::move(value)), options(appOptions) {}
+      : shell(std::move(value)), options(appOptions) {
+    if (options.hotReload) sdl.reload = LiveReload{options.titleSuffix};
+  }
 
   SDLState sdl;
   std::unique_ptr<profile::ImageStore> images;
@@ -2065,10 +2074,8 @@ struct SDLSession::Impl {
   void drawScene();
   Uint64 last = 0;
   double frequency = 0;
-  double reloadPollSeconds = 0;
 
   void initialize();
-  void pollReload(double dt);
   bool frame();
 };
 
@@ -2192,19 +2199,23 @@ void SDLSession::Impl::initialize() {
   frequency = static_cast<double>(SDL_GetPerformanceFrequency());
 }
 
-void SDLSession::Impl::pollReload(double dt) {
-  reloadPollSeconds += dt;
-  if (reloadPollSeconds < 0.25) return;
-  reloadPollSeconds = 0.0;
+void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt) {
+  if (!sdl.reload) return;
+  auto& reload = *sdl.reload;
+  const bool reset = std::exchange(reload.resetRequested, false);
+  reload.elapsed += dt;
+  if (!reset && reload.elapsed < 0.25) return;
+  reload.elapsed = 0;
   try {
-    const auto result = shell.reloadIfChanged();
+    const auto result = reset ? shell.reload(game::ReloadMode::Reset) : shell.reloadIfChanged();
     if (!result) return;
     if (!result->success) throw script::RuntimeError(result->error);
-    stopHaptics(sdl);
+    if (reset) clearDeviceControls(sdl, shell);
+    else stopHaptics(sdl);
     shell.clearStatusError();
     clearLoadedAssets(sdl);
     loadSDLAssets(sdl, shell);
-    SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + options.titleSuffix).c_str());
+    SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + reload.titleSuffix).c_str());
     SDL_RenderSetLogicalSize(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
                              static_cast<int>(shell.host().definition().logicalSize.y));
     std::cerr << "reloaded " << shell.currentSceneFile().string() << '\n';
@@ -2237,7 +2248,7 @@ bool SDLSession::Impl::frame() {
     return running;
   }
 
-  if (options.hotReload) pollReload(dt);
+  pollReload(sdl, shell, dt);
   shell.host().vm().capture->supported = SDL_RenderTargetSupported(sdl.renderer);
   bindImages(sdl, shell.host().vm(), *images);
   advancePNG(sdl, shell);
