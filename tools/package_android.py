@@ -5,14 +5,39 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import struct
 import sys
 import tempfile
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
 from build_android import PROJECT, export_tools
 
 LIBRARIES = ("glyph", "glyph_script", "c++_shared", "SDL2", "SDL2_image", "SDL2_ttf", "SDL2_mixer")
 MACHINES = {"arm64-v8a": 183, "x86_64": 62}
+
+
+PAGE = 16 * 1024
+
+
+def verify_library(data, name, abi):
+    if (len(data) < 64 or data[:6] != b"\x7fELF\x02\x01"
+            or int.from_bytes(data[18:20], "little") != MACHINES[abi]):
+        raise ValueError(f"Wrong ELF architecture: {name}")
+    table, = struct.unpack_from("<Q", data, 32)
+    stride, count = struct.unpack_from("<HH", data, 54)
+    if stride < 56 or table + stride * count > len(data):
+        raise ValueError(f"Invalid ELF program headers: {name}")
+    loaded = False
+    for i in range(count):
+        kind, _, offset, virtual, _, _, _, alignment = struct.unpack_from(
+            "<II6Q", data, table + stride * i
+        )
+        if kind == 1:  # PT_LOAD
+            loaded = True
+            if alignment < PAGE or alignment & (alignment - 1) or (virtual - offset) % PAGE:
+                raise ValueError(f"ELF segment lacks 16 KiB alignment: {name}")
+    if not loaded:
+        raise ValueError(f"Missing ELF load segment: {name}")
 
 
 def verify(apk, bundle, notices, asset_root, abi):
@@ -40,13 +65,17 @@ def verify(apk, bundle, notices, asset_root, abi):
             name = f"lib/{abi}/lib{library}.so"
             if name not in names:
                 raise ValueError(f"Missing APK library: {name}")
-            with archive.open(name) as stream:
-                header = stream.read(20)
-            if (
-                header[:6] != b"\x7fELF\x02\x01"
-                or int.from_bytes(header[18:20], "little") != MACHINES[abi]
-            ):
-                raise ValueError(f"Wrong ELF architecture: {name}")
+        with open(apk, "rb") as raw:
+            for info in archive.infolist():
+                if not (info.filename.startswith("lib/") and info.filename.endswith(".so")):
+                    continue
+                verify_library(archive.read(info), info.filename, abi)
+                if info.compress_type == ZIP_STORED:
+                    # APK local header padding can differ from the central directory.
+                    raw.seek(info.header_offset + 26)
+                    filename, extra = struct.unpack("<HH", raw.read(4))
+                    if (raw.tell() + filename + extra) % PAGE:
+                        raise ValueError(f"APK entry lacks 16 KiB alignment: {info.filename}")
 
 
 def export(

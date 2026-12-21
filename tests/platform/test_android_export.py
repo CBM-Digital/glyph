@@ -1,12 +1,13 @@
 """Reject damaged APKs before replacing the previous export."""
 
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import subprocess
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import build_android
@@ -86,15 +87,25 @@ class AndroidExport(unittest.TestCase):
             (notices / "SDL.txt").write_bytes(b"license")
             entries = {"assets/custom/game.glyph": b"scene", "assets/Notices/SDL.txt": b"license"}
             header = b"\x7fELF\x02\x01" + bytes(12) + bytes([183, 0])
+            header = bytearray(header + bytes(100))
+            struct.pack_into("<Q", header, 32, 64)
+            struct.pack_into("<HH", header, 54, 56, 1)
+            struct.pack_into("<II6Q", header, 64, 1, 0, 0, 0, 0, 0, 0, 16384)
             entries.update({f"lib/arm64-v8a/lib{name}.so": header for name in LIBRARIES})
 
-            def check(files):
-                with ZipFile(root / "test.apk", "w") as archive:
+            def check(files, compression=ZIP_DEFLATED):
+                with ZipFile(root / "test.apk", "w", compression) as archive:
                     for name, value in files.items():
                         archive.writestr(name, value)
                 verify(root / "test.apk", game, notices, "custom", "arm64-v8a")
 
             check(entries)
+            with self.assertRaisesRegex(ValueError, "APK entry lacks"):
+                check(entries, compression=0)
+            for size in (0, 4096, 8192):
+                bad = header[:-8] + struct.pack("<Q", size)
+                with self.assertRaisesRegex(ValueError, "ELF segment lacks"):
+                    check(entries | {"lib/arm64-v8a/libextra.so": bad})
             for name in entries:
                 with self.subTest(name=name), self.assertRaises(ValueError):
                     check({key: value for key, value in entries.items() if key != name})
