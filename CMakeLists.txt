@@ -199,6 +199,7 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   target_compile_definitions(glyph_script PRIVATE GLYPH_DESKTOP_PROFILE_LOCK=1)
   find_package(Threads REQUIRED)
   add_executable(glyph src/app/Main.cpp src/app/TestRunner.cpp src/app/Benchmark.cpp)
+  target_compile_definitions(glyph PRIVATE GLYPH_CONFIG="$<CONFIG>" GLYPH_COMPILER="${CMAKE_CXX_COMPILER_ID}-${CMAKE_CXX_COMPILER_VERSION}")
   set(glyph_linux_export OFF)
   if(SDL2_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND PkgConfig_FOUND)
     pkg_check_modules(GIO IMPORTED_TARGET gio-unix-2.0>=2.52)
@@ -414,6 +415,14 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   add_test(NAME glyph_arcade_tests COMMAND glyph_arcade_tests)
   find_package(Python3 QUIET COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME glyph_benchmark COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark.py" "$<TARGET_FILE:glyph>")
+    if(SDL2_FOUND)
+      add_test(NAME glyph_benchmark_sdl COMMAND glyph benchmark
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmarks/scenarios/idle.bench.glyph" --sdl)
+      set_tests_properties(glyph_benchmark_sdl PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "sdl/software")
+    endif()
     add_test(NAME glyph_headless_audio COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/headless_audio.py" "$<TARGET_FILE:glyph>")
   endif()

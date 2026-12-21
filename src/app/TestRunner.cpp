@@ -82,18 +82,8 @@ void event(runtime::RuntimeShell& game, const Args& step, const StringInterner& 
 volatile std::sig_atomic_t cancelled = 0;
 void interruptBenchmark(int) { cancelled = 1; }
 
-struct Benchmark {
-  bool sdl = false;
-  std::string backend = "headless";
-  std::vector<BenchmarkFrame> frames;
-  std::uint64_t setupTicks = 0, endTick = 0;
-  std::uint32_t seed = 0, epoch = 0;
-  Vec2 size;
-
+struct Benchmark : BenchmarkReport {
   fs::path directory;
-  std::string id, state;
-  std::uint64_t audio = 0, commands = 0, ticks = 0;
-
   Benchmark() {
     std::random_device random;
     for (int i = 0; i < 16; ++i) {
@@ -294,14 +284,16 @@ struct Session {
     if (!plan) {
       window("warmup", 120, 1, {});
       window("sample", 1200, 1, {});
-    } else for (const auto& value : *plan) {
-      const auto& step = vectorArg(value);
-      if (step.empty()) throw RuntimeError("empty benchmark window");
-      auto op = keyword(step[0], names);
-      if (op == ":reload" && step.size() == 1) window("reload", 1, 0, step);
-      else if ((op == ":warmup" || op == ":sample" || op == ":transition") && step.size() >= 2)
-        window(op.substr(1), countArg(step[1]), step.size() > 2 ? countArg(step[2]) : 1, step);
-      else throw RuntimeError("invalid benchmark window " + op);
+    } else {
+      for (const auto& value : *plan) {
+        const auto& step = vectorArg(value);
+        if (step.empty()) throw RuntimeError("empty benchmark window");
+        auto op = keyword(step[0], names);
+        if (op == ":reload" && step.size() == 1) window("reload", 1, 0, step);
+        else if ((op == ":warmup" || op == ":sample" || op == ":transition") && step.size() >= 2)
+          window(op.substr(1), countArg(step[1]), step.size() > 2 ? countArg(step[2]) : 1, step);
+        else throw RuntimeError("invalid benchmark window " + op);
+      }
     }
     if (!sampled) throw RuntimeError("no samples selected");
     run.endTick = tick;
@@ -501,7 +493,7 @@ struct Suite {
         benchmark->ticks = session->tick;
       }
       ++results.passed;
-      printResult(std::cout, "PASS " + file.string() + " / " + name);
+      if (!benchmark) printResult(std::cout, "PASS " + file.string() + " / " + name);
     } catch (const std::exception& error) {
       ++results.failed;
       printResult(std::cerr, "FAIL " + file.string() + " / " + name + " (tick " +
@@ -530,12 +522,13 @@ struct Suite {
     });
     bind("test/start", 1, 2, [this](const Args& args) {
       if (session->game.sceneDepth()) throw RuntimeError("game already started");
+      if (benchmark) assertions = 0;
       session->start(root / stringArg(args[0]), args.size() == 2 ? args[1] : Value::mapValue({}), vm.interner());
       return Value::nil();
     });
     bind("test/play", 1, 1, [this](const Args& args) {
       ensureStarted();
-      if (benchmark) assertions = 0;
+      if (benchmark && benchmark->state.empty()) assertions = 0;
       session->play(vectorArg(args[0]), vm.interner());
       return Value::nil();
     });
@@ -588,21 +581,17 @@ struct Suite {
 } // namespace
 
 int runBenchmark(int argc, char** argv) {
-  if (argc < 3 || !fs::is_regular_file(argv[2]) ||
-      (argc != 3 && !(argc == 4 && std::string_view(argv[3]) == "--sdl")))
-    throw RuntimeError("usage: glyph benchmark scenario.glyph [--sdl]");
   std::signal(SIGINT, interruptBenchmark);
   Benchmark benchmark;
-  benchmark.sdl = argc == 4;
+  benchmark.options(argc, argv);
   VM::ProgramCache cache;
   Results results;
   Suite suite(fs::absolute(argv[2]).lexically_normal(), results, cache);
+  suite.root = suite.file.parent_path();
   suite.benchmark = &benchmark;
   suite.run();
-  if (results.failed || results.passed != 1) return 1;
-  std::cout << benchmark.backend << " " << benchmark.ticks << " ticks " << benchmark.commands << " commands "
-            << benchmark.audio << " audio " << benchmark.state << '\n';
-  return 0;
+  if (results.failed || results.passed != 1 || cancelled) return 1;
+  return benchmark.publish();
 }
 
 int runTests(int argc, char** argv) {

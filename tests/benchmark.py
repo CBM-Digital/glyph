@@ -1,4 +1,6 @@
 """Black-box scenario isolation and deterministic replay."""
+import csv
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -48,20 +50,51 @@ with tempfile.TemporaryDirectory() as directory:
         assert not list(root.glob("glyph-benchmark-*"))
         return result.stdout + result.stderr
 
-    first = run(normal)
-    assert first == run(normal) and "1322 ticks 1320 commands 1320 audio" in first
+    first = json.loads(run(normal))
+    repeat = json.loads(run(normal))
+    for key in ["scenario", "state", "ticks", "commands", "audio", "peaks", "seed", "epoch"]:
+        assert first[key] == repeat[key]
+    assert first["ticks"] == 1322 and first["commands"] == first["audio"] == 1320
+    assert first["samples"] == 1200 and first["setup_ticks"] == 2
     assert fixture.read_text() == data
     run(normal.replace(':fixture "save"', '').replace('1) 7', '1) 0'))
     run(normal.replace('(test/eq (nth (test/state) 0) :ready)', ''), 1)
     fixture.write_text("damaged")
     assert ":recovered" in run(normal, 1)
     assert fixture.read_text() == "damaged"
+    future = "{:version 1 :data {:score 7 :counter {:schema 2}}}"
+    fixture.write_text(future)
+    assert ":future" in run(normal.replace("1) 7", "1) 0"), 1)
+    assert fixture.read_text() == future
     fixture.write_text(data)
     windows = normal.replace("(bench/run)", """(bench/run [
         [:warmup 57] [:sample 1 0 [:press :add]] [:sample 1 3]
         [:reload] [:sample 1 1 [:release :add]]])""").replace(
         "2) 1)", "2) 2)").replace("4) 22)", "4) 1)")
-    assert "63 ticks 61 commands 61 audio" in run(windows)
+    run(windows, 0, "--json", "summary", "--csv", "frames")
+    summary = json.loads((root / "summary").read_text())
+    assert summary["ticks"] == 63 and summary["commands"] == summary["audio"] == 61
+    assert summary["backend"] == "headless" and summary["samples"] == 3
+    assert summary["schema"] == 1 and summary["build"]["revision"]
+    rows = list(csv.DictReader((root / "frames").read_text().splitlines()))
+    assert len(rows) == 61 and all(not row["draw_ms"] and not row["present_ms"] for row in rows)
+    assert all(row["window"] == "warmup" for row in rows[:57])
+    assert [(row["window"], int(row["start_tick"]), int(row["end_tick"])) for row in rows[-4:]] == [
+        ("sample", 59, 59), ("sample", 59, 62), ("reload", 62, 62), ("sample", 62, 63)]
+    times = sorted(float(row["frame_ms"]) for row in rows if row["window"] == "sample")
+    assert summary["median_ms"] == times[1] and summary["p95_ms"] == summary["p99_ms"] == times[2]
+    assert summary["worst_ms"] == times[2] and summary["misses"] == sum(t > 16.67 for t in times)
+    teardown = json.loads(run(windows.replace("(test/eq (nth (test/state) 4) 1)",
+        "(test/play [[:wait 60]]) (test/eq (nth (test/state) 4) 2)")))
+    assert teardown["end_tick"] == 63 and teardown["ticks"] == 123 and teardown["state"] == summary["state"]
+    run(windows, 2, "--max-commands", "0")
+    run(windows, 1, "--max-steps", "-1")
+    run(windows, 1, "--csv", fixture)
+    assert fixture.read_text() == data
+    run("(", 1)
+    run("", 1)
+    run(normal.replace("2) 1)", "2) 7)"), 1, "--json", "failed")
+    assert not (root / "failed").exists()
     run(normal.replace("(bench/run)", "(bench/run [[:warmup 5]])"), 1)
 
     if os.name == "posix":
@@ -91,7 +124,22 @@ with tempfile.TemporaryDirectory() as directory:
   (bench/run [[:transition 2] [:sample 1 0]])
   (test/eq (test/state) 1)))
 """
-    assert "2 ticks 3 commands 3 audio" in run(navigation)
+    result = json.loads(run(navigation, 0, "--csv", "transition"))
+    assert result["ticks"] == 2 and result["commands"] == result["audio"] == 3
+    assert result["samples"] == 1
+    assert [row["window"] for row in csv.DictReader((root / "transition").read_text().splitlines())] == [
+        "transition", "transition", "sample"]
     run(navigation.replace("transition", "sample"), 1)
     if "--sdl" in sys.argv:
-        assert "sdl/" in run(navigation, 0, "--sdl")
+        assert "sdl/" in run(navigation, 0, "--sdl", "--csv", "sdl")
+        for row in csv.DictReader((root / "sdl").read_text().splitlines()):
+            assert float(row["draw_ms"]) >= 0 and float(row["present_ms"]) >= 0
+
+    for name, draws, sounds, steps, slots in [
+            ("idle", 1, 0, 9, 1), ("geometry", 513, 0, 3080, 4100), ("audio", 1, 1, 9, 1)]:
+        path = audio.parent / "scenarios" / (name + ".bench.glyph")
+        report = json.loads(subprocess.check_output([
+            glyph, "benchmark", path, "--max-commands", str(draws), "--max-audio", str(sounds),
+            "--max-steps", str(steps), "--max-slots", str(slots)], cwd=root, env=env))
+        assert report["scenario"] == name and report["state"] == "1320"
+        assert report["commands"] == 1320 * draws and report["audio"] == 1320 * sounds

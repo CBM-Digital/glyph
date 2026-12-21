@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/RuntimeShell.h"
+#include <map>
 
 namespace glyph {
 
@@ -9,6 +10,23 @@ struct BenchmarkFrame {
   std::uint64_t startTick, audio = 0;
   runtime::FrameProfile stages;
   double elapsed = 0;
+};
+
+struct BenchmarkReport {
+  bool sdl = false;
+  std::string backend = "headless";
+  std::vector<BenchmarkFrame> frames;
+  std::uint64_t setupTicks = 0, endTick = 0;
+  std::uint32_t seed = 0, epoch = 0;
+  Vec2 size;
+
+  std::string json, csv;
+  std::map<std::string, std::uint64_t> limits;
+  std::string id, state;
+  std::uint64_t audio = 0, commands = 0, ticks = 0;
+
+  void options(int argc, char** argv);
+  int publish() const;
 };
 
 class BenchmarkDisplay {
