@@ -108,11 +108,11 @@ static void testSimulationParity(const std::filesystem::path& root) {
   sdl.renderer = nullptr;
   frame(3 * dt);
   sdl.renderer = renderer;
-  if (!sdl.activationPending || !shell.paused() || shell.host().state().number != 0 ||
+  if (!sdl.lifecycle.activationPending || !shell.paused() || shell.host().state().number != 0 ||
       shell.statusError().find("upload sprite") == std::string::npos)
     throw std::runtime_error("failed resource activation did not block updates");
   frame(dt);
-  if (sdl.activationPending || shell.paused() || !shell.statusError().empty() ||
+  if (sdl.lifecycle.activationPending || shell.paused() || !shell.statusError().empty() ||
       sdl.textures.empty() || shell.host().state().number != 1)
     throw std::runtime_error("resource retry failed or replayed blocked ticks");
   platform::clearLoadedAssets(sdl);

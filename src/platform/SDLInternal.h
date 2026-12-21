@@ -2,6 +2,7 @@
 
 // Private to the SDL adapter and its display-free tests. Embedders use SDLSession.h.
 #include "platform/SDLDesktopApp.h"
+#include "platform/SDLLifecycle.h"
 #include "runtime/RuntimeShell.h"
 
 #include <SDL.h>
@@ -16,8 +17,6 @@
 #endif
 
 #include <array>
-#include <atomic>
-#include <deque>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -138,21 +137,7 @@ struct SDLState {
   std::function<void(SDL_AudioDeviceID)> clearQueue = SDL_ClearQueuedAudio;
   SDL_AudioSpec audioSpec {};
   std::optional<SDL_FingerID> activeFinger;
-  bool backgrounded = false;
-  bool blurred = false;
-  bool mobileFocusLost = false;
-  bool hidden = false;
-  bool minimized = false;
-  bool suspended = false;
-  std::optional<std::deque<bool>> nativeFocusClicks;
-  bool guardFocusClick = false;
-  Uint32 focusTime = 0;
-  std::atomic<bool> focusMuted{false};
-  int presentationFps = 0;
-  double nextPresent = 0;
-  bool userPaused = false;
-  bool activationPending = false;
-  bool pendingSuspend = false;
+  SDLLifecycle lifecycle;
   float musicVolume = 0.2f;
   SDL_GameController* controller = nullptr;
   SDL_JoystickID controllerId = -1;
@@ -165,7 +150,6 @@ struct SDLState {
   float touchX = 0, touchY = 0;
   bool touchJump = false;
   bool mouseDown = false;
-  bool nativeAudioPaused = false;
   std::unordered_map<StringId, TextureAsset> textures;
   std::unordered_map<StringId, FontAsset> fonts;
   std::unordered_map<StringId, AudioAsset> audio;
@@ -192,14 +176,9 @@ bool openController(SDLState& sdl, int deviceIndex);
 void closeController(SDLState& sdl);
 void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell);
 
-void updatePause(SDLState& sdl, runtime::RuntimeShell& shell);
+void stopHaptics(SDLState& sdl);
+void clearDeviceControls(SDLState& sdl, runtime::RuntimeShell& shell);
 void clearControls(SDLState& sdl, runtime::RuntimeShell& shell);
-void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview = false);
-void setLifecyclePaused(SDLState& sdl, runtime::RuntimeShell& shell, bool paused, bool preview = false);
-void mobileWindowEvent(SDLState& sdl, runtime::RuntimeShell& shell, Uint8 event);
-bool presentationDue(SDLState& sdl, double now);
-void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected = false);
-void deliverPendingSuspend(SDLState& sdl, runtime::RuntimeShell& shell);
 
 void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::ImageStore& images,
                        const SDLAppOptions& options, double dt);

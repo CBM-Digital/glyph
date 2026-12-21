@@ -103,14 +103,14 @@ static void testHaptics() {
   platform::processHaptics(sdl, shell);
   if (motors.first || motors.second) throw std::runtime_error("controller stop");
   play();
-  sdl.blurred = true;
+  sdl.lifecycle.blurred = true;
   platform::syncWindow(sdl, shell);
   if (motors.first || motors.second) throw std::runtime_error("rumble on blur");
   play();
   if (motors.first || motors.second) throw std::runtime_error("rumble while blurred");
-  sdl.blurred = false;
+  sdl.lifecycle.blurred = false;
   platform::syncWindow(sdl, shell);
-  sdl.userPaused = false;
+  sdl.lifecycle.userPaused = false;
   platform::updatePause(sdl, shell);
   // Only test automatic selection in an isolated virtual device list. Never
   // send test rumble to a physical controller attached to the test machine.
@@ -132,7 +132,7 @@ static void testHaptics() {
         shell.input().axis(vm.interner().intern(":move-x")) ||
         sdl.hapticTarget != platform::HapticTarget::None)
       throw std::runtime_error("disconnect should clear input, pause and select the remaining controller");
-    sdl.userPaused = false;
+    sdl.lifecycle.userPaused = false;
     platform::updatePause(sdl, shell);
     play();
     if (otherMotors.first != 32768 || otherMotors.second != 32768)
@@ -166,12 +166,12 @@ static void testPauseReasons() {
   sdl.pauseDevice = [&](SDL_AudioDeviceID, int paused) { transitions.push_back(paused); };
   sdl.clearQueue = [&](SDL_AudioDeviceID) { ++mutes; };
   shell.host().vm().evalSource("(window/unfocused :continue :mute true)");
-  sdl.blurred = true;
+  sdl.lifecycle.blurred = true;
   platform::syncWindow(sdl, shell);
   platform::syncWindow(sdl, shell);
-  if (!sdl.focusMuted || mutes != 1 || !transitions.empty())
+  if (!sdl.lifecycle.focusMuted || mutes != 1 || !transitions.empty())
     throw std::runtime_error("visible blur mutes once without pausing playback");
-  sdl.blurred = false;
+  sdl.lifecycle.blurred = false;
   platform::syncWindow(sdl, shell);
   platform::requestPause(sdl, shell);
   platform::setLifecyclePaused(sdl, shell, true);
@@ -194,7 +194,7 @@ static void testPauseReasons() {
   platform::setLifecyclePaused(sdl, shell, true);
   mobile(SDL_WINDOWEVENT_FOCUS_GAINED);
   platform::setLifecyclePaused(sdl, shell, false);
-  if (!shell.paused() || !sdl.backgrounded || transitions != std::vector<int>{1, 0, 1})
+  if (!shell.paused() || !sdl.lifecycle.backgrounded || transitions != std::vector<int>{1, 0, 1})
     throw std::runtime_error("hidden mobile window must stay suspended after foreground");
   mobile(SDL_WINDOWEVENT_SHOWN);
   mobile(SDL_WINDOWEVENT_SHOWN);
@@ -243,7 +243,7 @@ static void testWindowFocus() {
   send(SDL_KEYDOWN, SDLK_SPACE);
   send(SDL_KEYDOWN, SDLK_LEFT);
   blur();
-  check(!shell.paused() && sdl.focusMuted && sdl.keys.empty() &&
+  check(!shell.paused() && sdl.lifecycle.focusMuted && sdl.keys.empty() &&
         shell.input().axis(vm.interner().intern(":move-x")) == 0, "opt-in clears held controls");
   send(SDL_KEYDOWN, SDLK_ESCAPE);
   sdl.controllerId = 42;
@@ -291,7 +291,7 @@ static void testWindowFocus() {
   send(SDL_MOUSEBUTTONUP, 0, 650);
   tick();
   check(!shell.input().activationClick() && !shell.input().pointerReleased(), "no second activation on release");
-  check(!sdl.focusMuted && !sdl.presentationFps && field(":actions") == 0, "activation click consumed");
+  check(!sdl.lifecycle.focusMuted && !sdl.lifecycle.presentationFps && field(":actions") == 0, "activation click consumed");
   send(SDL_MOUSEBUTTONDOWN, 0, 700);
   send(SDL_MOUSEBUTTONUP, 0, 710);
   tick();
@@ -306,7 +306,7 @@ static void testWindowFocus() {
         "release-only activation is consumed");
   // AppKit reports the cause during native dispatch, before SDL polling.
   // Exercise several queued gains, including one with no corresponding SDL press.
-  sdl.nativeFocusClicks.emplace(std::initializer_list<bool>{false, true});
+  sdl.lifecycle.nativeFocusClicks.emplace(std::initializer_list<bool>{false, true});
   blur();
   tick();
   focus();
@@ -337,7 +337,7 @@ static void testWindowFocus() {
   check(field(":actions") == 3, "the next press after held activation is playable");
   send(SDL_MOUSEBUTTONUP, 0, 1002);
   tick();
-  sdl.nativeFocusClicks.reset();
+  sdl.lifecycle.nativeFocusClicks.reset();
 
   press(SDLK_ESCAPE);
   blur();
@@ -349,16 +349,16 @@ static void testWindowFocus() {
     blur();
     send(SDL_WINDOWEVENT, off);
     focus();
-    check(sdl.backgrounded && shell.paused(), "focus cannot clear an invisible window");
+    check(sdl.lifecycle.backgrounded && shell.paused(), "focus cannot clear an invisible window");
     send(SDL_WINDOWEVENT, on);
-    check(!sdl.backgrounded && shell.paused(), "restore still needs deliberate resume");
+    check(!sdl.lifecycle.backgrounded && shell.paused(), "restore still needs deliberate resume");
     press(SDLK_RETURN);
   }
   blur();
   send(SDL_APP_WILLENTERBACKGROUND);
   focus();
   send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_RESTORED);
-  check(sdl.backgrounded, "OS suspension wins over window events");
+  check(sdl.lifecycle.backgrounded, "OS suspension wins over window events");
   send(SDL_APP_DIDENTERFOREGROUND);
   press(SDLK_RETURN);
   blur();
@@ -367,16 +367,16 @@ static void testWindowFocus() {
   check(shell.paused(), "controller disconnect overrides continuation");
   press(SDLK_RETURN);
   platform::mobileWindowEvent(sdl, shell, SDL_WINDOWEVENT_FOCUS_LOST);
-  check(shell.paused() && sdl.backgrounded, "mobile ignores desktop opt-in");
+  check(shell.paused() && sdl.lifecycle.backgrounded, "mobile ignores desktop opt-in");
   platform::mobileWindowEvent(sdl, shell, SDL_WINDOWEVENT_FOCUS_GAINED);
   press(SDLK_RETURN);
   platform::setLifecyclePaused(sdl, shell, true);
-  check(shell.paused() && sdl.backgrounded, "browser visibility overrides desktop opt-in");
+  check(shell.paused() && sdl.lifecycle.backgrounded, "browser visibility overrides desktop opt-in");
   platform::setLifecyclePaused(sdl, shell, false);
   press(SDLK_RETURN);
   press(SDLK_x);
   blur();
-  check(sdl.backgrounded && !sdl.focusMuted, "late blur uses updated suspend policy");
+  check(sdl.lifecycle.backgrounded && !sdl.lifecycle.focusMuted, "late blur uses updated suspend policy");
   focus();
   press(SDLK_RETURN);
   shell.host().loadSource(R"(
@@ -390,7 +390,7 @@ static void testWindowFocus() {
   for (int cycle = 1; cycle <= 2; ++cycle) {
     tick();
     blur();
-    check(!shell.paused() && sdl.presentationFps == 30, "game pause allows visible blur");
+    check(!shell.paused() && sdl.lifecycle.presentationFps == 30, "game pause allows visible blur");
     send(SDL_APP_WILLENTERBACKGROUND);
     send(SDL_APP_DIDENTERBACKGROUND);
     check(shell.paused(), "OS stops game-owned updates");
@@ -479,7 +479,7 @@ static void testSceneLighting(platform::SDLState& sdl) {
 // SDL_RenderSetLogicalSize adjusts normalized SDL_TouchFingerEvent coordinates
 // before they reach the app. A non-square viewport must preserve that mapping.
 static void testLetterboxedFinger(platform::SDLState& sdl, runtime::RuntimeShell& shell) {
-  sdl.userPaused = false;
+  sdl.lifecycle.userPaused = false;
   platform::updatePause(sdl, shell);
   SDL_SetWindowSize(sdl.window, 844, 390);
   SDL_RenderSetLogicalSize(sdl.renderer, 320, 180);
@@ -515,7 +515,7 @@ static void testQueuedSwipes(platform::SDLState& sdl, runtime::RuntimeShell& she
     (defn update [dt count] (if (swipe? :left) (+ count 1) count))
     (defn view [count] empty))");
   platform::clearControls(sdl, shell);
-  sdl.userPaused = false;
+  sdl.lifecycle.userPaused = false;
   shell.resume();
   SDL_RenderSetLogicalSize(sdl.renderer, 640, 360);
   bool running = true;
@@ -861,7 +861,7 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
   check(shell.statusError().empty() && state() == 11, "file watcher recovers in preserve mode");
   send(SDLK_F5);
   shell.tick(game::GameHost::fixedDt);
-  check(shell.paused() && sdl.userPaused && state() == 0, "F5 resets without unpausing");
+  check(shell.paused() && sdl.lifecycle.userPaused && state() == 0, "F5 resets without unpausing");
   platform::clearLoadedAssets(sdl);
   fs::remove_all(root);
 }
@@ -957,7 +957,7 @@ int main(int argc, char** argv){try {
  testFractionalLetterbox(844,390);
  testFractionalLetterbox(390,844);
  runtime::RuntimeShell ski(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/ski-slalom/game.glyph");
- platform::clearControls(sdl,ski);sdl.userPaused=false;sdl.backgrounded=false;
+ platform::clearControls(sdl,ski);sdl.lifecycle.userPaused=false;sdl.lifecycle.backgrounded=false;
  const auto touch=[&](Uint32 type,SDL_FingerID finger,float x,float y){SDL_Event e{};e.type=type;e.tfinger.fingerId=finger;e.tfinger.x=x/480;e.tfinger.y=y/360;platform::consumeEvent(sdl,ski,e,running);};
  touch(SDL_FINGERDOWN,1,240,290);ski.tick(game::GameHost::fixedDt);
  auto phaseId=ski.host().vm().interner().intern(":phase");
