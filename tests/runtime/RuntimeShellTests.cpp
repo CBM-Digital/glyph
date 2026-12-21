@@ -376,6 +376,51 @@ void testRuntimeShellPauseResume() {
   require(shell.host().state().map()->at(ticks).number == 2.0, "resume restores ticking");
 }
 
+void testScenePauseMatrix() {
+  using namespace glyph;
+  const auto root = runtimeTestRoot();
+  writeRuntimeFixture(root);
+  for (bool pausedOnPush : {false, true}) {
+    for (bool pausedOnPop : {false, true}) {
+      runtime::RuntimeShell shell(root / "next.glyph");
+      const auto step = [&] {
+        shell.beginFrame();
+        shell.tick(game::GameHost::fixedDt);
+        shell.endFrame();
+      };
+      const auto ticks = [](game::GameHost& host) {
+        return host.state().map()->at(host.vm().interner().intern(":ticks")).number;
+      };
+      const auto checkPause = [&](bool paused) {
+        require(shell.paused() == paused && shell.host().audio().paused() == paused,
+                "active scene and audio follow shell pause");
+      };
+      auto& parent = shell.host();
+      step();
+      shell.setPaused(pausedOnPush);
+      shell.setPaused(pausedOnPush);
+      parent.navigation().push("next.glyph");
+      require(shell.processNavigation() && shell.sceneDepth() == 2, "push child at either pause state");
+      checkPause(pausedOnPush);
+      step();
+      require(ticks(shell.host()) == (pausedOnPush ? 0 : 1), "child honors pause on activation");
+      shell.setPaused(pausedOnPop);
+      shell.setPaused(pausedOnPop);
+      step();
+      require(ticks(parent) == 1, "covered parent stays frozen");
+      shell.host().navigation().pop();
+      require(shell.processNavigation() && &shell.host() == &parent, "restore parent at either pause state");
+      checkPause(pausedOnPop);
+      step();
+      require(ticks(parent) == (pausedOnPop ? 1 : 2), "restored parent honors current pause");
+      shell.resume();
+      shell.resume();
+      step();
+      require(ticks(parent) == (pausedOnPop ? 2 : 3), "repeated resume advances once");
+    }
+  }
+}
+
 void testRuntimeShellKeepsScenePausedAcrossNavigation() {
   const auto root = runtimeTestRoot();
   writeRuntimeFixture(root);
@@ -417,6 +462,7 @@ int main() {
     testRuntimeShellLoadsFramesInputAndNavigation();
     testRuntimeShellLoadsFromAbstractAssetSource();
     testRuntimeShellPauseResume();
+    testScenePauseMatrix();
     testRuntimeShellKeepsScenePausedAcrossNavigation();
   } catch (const glyph::script::ScriptError& error) {
     std::cerr << "ScriptError: " << error.what() << '\n';

@@ -211,10 +211,7 @@ bool RuntimeShell::processNavigation() {
 
       current.host.input().clear();
       scenes_.push_back(loadSceneFile(*target));
-      if (paused_) {
-        scenes_.back()->host.setPaused(true);
-        scenes_.back()->host.audio().pauseAll();
-      }
+      host().setPaused(paused_);
       return true;
     }
 
@@ -222,10 +219,7 @@ bool RuntimeShell::processNavigation() {
       if (scenes_.size() > 1) {
         scenes_.pop_back();
         scenes_.back()->host.input().clear();
-        if (paused_) {
-          scenes_.back()->host.setPaused(true);
-          scenes_.back()->host.audio().pauseAll();
-        }
+        host().setPaused(paused_);
         return true;
       }
       return false;
