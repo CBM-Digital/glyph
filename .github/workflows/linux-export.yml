@@ -13,5 +13,14 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev \
-            libglib2.0-dev libwayland-dev wayland-protocols dbus python3-dbus python3-gi python3-pil xdotool xvfb xauth
+            libglib2.0-dev libwayland-dev wayland-protocols dbus python3-dbus python3-gi python3-pil xdotool xvfb xauth sway
       - run: /usr/bin/python3 tests/platform/linux_build.py ${{ matrix.variant }} build
+      - name: X11 portal lifecycle
+        if: matrix.variant == 'full'
+        run: xvfb-run -a /usr/bin/python3 tests/platform/linux_png.py build/glyph
+      - name: Wayland with xdg-foreign
+        if: matrix.variant == 'full'
+        run: xvfb-run -a /usr/bin/python3 tests/platform/linux_wayland.py build/glyph
+      - name: Wayland without parent support
+        if: matrix.variant == 'no-parent'
+        run: xvfb-run -a /usr/bin/python3 tests/platform/linux_wayland.py build/glyph --no-parent

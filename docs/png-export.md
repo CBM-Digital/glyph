@@ -4,7 +4,7 @@ Run `python3 tools/desktop.py run examples/png-export/game.glyph`. Press the sce
 
 ## Game API
 
-Check `pngExport` in the build capabilities. This means the preparation and input APIs are present. Check each route at runtime before showing its control.
+Check `pngExport` in the build capabilities. This means the preparation and input APIs are present. Check each route at runtime before showing its control. On Linux the flag requires a linked SDL2 and GIO portal bridge. Discovery is asynchronous and the available routes can change while the image remains prepared.
 
 - Call `(png-prepare h 3)` once from update. Keep its token in transient state. Both a capture and a loaded private image work. The SDL host copies the pixels immediately. The source handle can be released independently. Keep it if the preview remains on screen.
 - Poll `(png-status p)`. During `:preparing`, the host encodes up to four stored DEFLATE blocks per active frame. A 320×180 image at 3× takes six steps and produces a 960×540 opaque RGB PNG of 1,555,923 bytes. Each source pixel becomes an exact 3×3 block. Only IHDR, IDAT and IEND are emitted. The output excludes UI, paths, IDs and ancillary metadata. Scales must be integers from 1 through 16 with at most 8,388,608 output pixels.
