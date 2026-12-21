@@ -54,6 +54,12 @@ jobs:
       run: |
         echo "build-output-dir=${{ github.workspace }}/build" >> "$GITHUB_OUTPUT"
 
+    - name: Install release media libraries
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev
+
     - name: Configure CMake
       # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
       # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
@@ -61,6 +67,7 @@ jobs:
         cmake -B ${{ steps.strings.outputs.build-output-dir }}
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
+        -DGLYPH_REQUIRE_MEDIA=${{ runner.os == 'Linux' && 'ON' || 'OFF' }}
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
         -S ${{ github.workspace }}
 
@@ -72,13 +79,26 @@ jobs:
       working-directory: ${{ steps.strings.outputs.build-output-dir }}
       # Execute tests defined by the CMake configuration. Note that --build-config is needed because the default Windows generator is a multi-config generator (Visual Studio generator).
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
-      run: ctest --build-config ${{ matrix.build_type }}
+      run: ctest --build-config ${{ matrix.build_type }} --output-on-failure
 
-    - name: Compile desktop PNG bridge with the Windows SDK
+    - name: Build the full Windows player and PNG bridge
       if: runner.os == 'Windows'
       shell: pwsh
       run: |
-        vcpkg install sdl2:x64-windows
-        cmake -S . -B build-win-png -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+        vcpkg install sdl2:x64-windows sdl2-image:x64-windows sdl2-ttf:x64-windows sdl2-mixer:x64-windows
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cmake -S . -B build-win-png -DGLYPH_REQUIRE_MEDIA=ON -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
         cmake --build build-win-png --config Release --target glyph glyph_platform_tests glyph_export_tests glyph_windows_export_tests
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
         ctest --test-dir build-win-png -C Release -R glyph_export_tests --output-on-failure
+    - name: Exercise Windows Save As cancellation on interactive runners
+      if: runner.os == 'Windows'
+      timeout-minutes: 2
+      shell: pwsh
+      run: |
+        if ([Environment]::UserInteractive) {
+          & ./build-win-png/Release/glyph_windows_export_tests.exe
+          exit $LASTEXITCODE
+        }
+        Write-Host "Skipping native dialog check on a non-interactive runner"

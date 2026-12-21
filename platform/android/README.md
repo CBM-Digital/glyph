@@ -15,7 +15,7 @@ This command downloads and verifies Gradle 8.10.2 and four SDL source archives. 
 
 ## Verified local APKs
 
-For a staged game, use a separate notices directory and output file. The exporter checks every packaged asset and notice against the staged bytes and verifies the ELF architecture of the player and its libraries and runs apksigner before replacing the output. Run `python3 tools/build_android.py --check` to diagnose the JDK and SDK without downloading or building. Use `--sdk-packages` to list the exact sdkmanager inputs.
+For a staged game, use a separate notices directory and output file. The exporter checks every packaged asset and notice against the staged bytes and runs apksigner before replacing the output. It verifies architecture and 16 KiB ELF load alignment on every native library, plus 16 KiB ZIP alignment for uncompressed libraries. Run `python3 tools/build_android.py --check` to diagnose the JDK and SDK without downloading or building. Use `--sdk-packages` to list the exact sdkmanager inputs.
 
 ```sh
 python3 tools/package_android.py examples/moving-rect build/rect.apk \
