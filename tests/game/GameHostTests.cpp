@@ -162,6 +162,9 @@ void testProfileSchema() {
   require(!host.reloadSourcePreservingState(other).success, "changing a protected game id requires restart");
   require(store.get(":balance", glyph::script::Value::nil(), host.vm().interner()).kind ==
               glyph::script::ValueKind::Nil, "rejected code cannot write the active profile");
+  require(!host.reloadSource(other, glyph::game::ReloadMode::Reset).success &&
+          !host.reloadSource(game("2"), glyph::game::ReloadMode::Reset).success,
+          "reset cannot bypass protected identity checks");
   require(!host.reloadSourcePreservingState(game("2")).success, "changing a schema requires restart");
   require(!host.reloadSourcePreservingState(movingRectGame()).success, "removing a schema requires restart");
   require(host.reloadSourcePreservingState("(def extra :keyword)\n" + game("1")).success &&
@@ -509,6 +512,77 @@ void testReloadMigration() {
   requireNumber(host.vm().evalSource("(profile/get :count 0)"), 1, "migration committed exactly once");
 }
 
+void testReloadRollback() {
+  using glyph::game::GameHost;
+  using glyph::game::ReloadMode;
+  const auto path = std::filesystem::temp_directory_path() /
+      ("glyph-migration-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  int writes = 0;
+  glyph::profile::ProfileStore store(path, [&] { ++writes; });
+  GameHost host, control;
+  host.setProfile(&store);
+  std::string source = reloadableGame("#fff");
+  source.insert(source.find(":title"), ":profile-schema 1 ");
+  for (auto* game : {&host, &control}) {
+    game->loadSource(source);
+    game->vm().seedRandom(32);
+    game->vm().evalSource(R"((navigation/push "old.glyph") (music/stop) (haptic/play :light))");
+  }
+  host.vm().evalSource("(profile/set :score 7)");
+  const auto bytes = readFile(path);
+  const auto candidate = [&](const std::string& last) {
+    auto changed = migratingGame(R"(
+      (defn migrate [old initial]
+        (do (profile/set :score 9) (random/seed 10) (navigation/pop) (music/stop)
+            (haptic/play :heavy) )" + last + "))");
+    changed.insert(changed.find(":title"), ":profile-schema 1 ");
+    return changed;
+  };
+  auto reject = [&](const std::string& code, const std::string& diagnostic) {
+    for (auto* game : {&host, &control}) {
+      game->input().setActionDown(game->vm().interner().intern(":tap"), true);
+      game->input().setActionDown(game->vm().interner().intern(":tap"), false);
+      game->input().setPointerDown(true, {1, 2});
+      game->input().setPointerDown(false, {3, 4});
+    }
+    const auto result = host.reloadSource(code, ReloadMode::Preserve, "game.glyph",
+        [](const std::string&) { return std::optional<std::string>{}; });
+    require(!result.success && result.error.find(diagnostic) != std::string::npos, "reload failed at intended stage");
+    require(writes == 1 && readFile(path) == bytes && readFile(path.string() + ".bak") == bytes,
+            "rejection leaves both saves and notifications unchanged");
+    requireNumber(host.vm().evalSource("(profile/get :score 0)"), 7, "migration failure leaves memory unchanged");
+    require(host.vm().randomUnit() == control.vm().randomUnit(), "rejection preserves next random draw");
+    require(host.navigation().commands().size() == 1 &&
+            host.navigation().commands().front().target == control.navigation().commands().front().target &&
+            host.audio().commands().size() == control.audio().commands().size() &&
+            host.vm().pendingHaptic && host.vm().pendingHaptic->strength == control.vm().pendingHaptic->strength,
+            "pending effects survive rejection");
+    for (bool press : {true, false}) {
+      host.tick(GameHost::fixedDt);
+      control.tick(GameHost::fixedDt);
+      require(glyph::script::valueEquals(host.state(), control.state()), "old update still runs after rejection");
+      for (auto* game : {&host, &control}) {
+        const auto tap = game->vm().interner().intern(":tap");
+        require(press ? game->input().pressed(tap) && game->input().pointerPressed()
+                      : game->input().released(tap) && game->input().pointerReleased(),
+                "rejecting a candidate leaves queued input intact");
+      }
+    }
+  };
+  reject("(include \"missing.glyph\")" + source, "missing.glyph");
+  auto invalid = source;
+  invalid.insert(invalid.find(":title"), ":assets 3 ");
+  reject(invalid, "asset manifest");
+  reject(candidate("(missing)"), "undefined symbol");
+  std::filesystem::create_directory(path.string() + ".tmp");
+  reject(candidate("initial"), "could not be saved");
+  std::filesystem::remove(path.string() + ".tmp");
+  require(host.reloadSource(candidate("initial")).success && writes == 2, "successful hook publishes once");
+  requireNumber(host.vm().evalSource("(profile/get :score 0)"), 9, "hook sees staged profile after identity check");
+  std::filesystem::remove(path);
+  std::filesystem::remove(path.string() + ".bak");
+}
+
 void testReloadEffects() {
   const auto path = std::filesystem::temp_directory_path() /
       ("glyph-reload-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -547,7 +621,9 @@ void testReloadInput() {
   auto& input = host.input();
   input.setAxis(action(":move-x"), 1);
   input.setActionDown(action(":held"), true);
+  input.setPointerDown(true, {10, 15});
   input.beginTick();
+  input.setPointerPosition({22, 27});
   input.setActionDown(action(":tap"), true);
   input.setActionDown(action(":tap"), false);
   require(host.reloadSourcePreservingState(R"((def extra [:new :other :third]) (def axis-at-load (axis :move-x)))" + movingRectGame()).success,
@@ -556,9 +632,13 @@ void testReloadInput() {
   require(input.axis(action(":move-x")) == 1 && input.held(action(":held")), "reload preserves axes and held buttons");
   input.setActionDown(action(":held"), true);
   input.beginTick();
+  require(input.pointerHeld() && !input.pointerPressed() && input.pointerStartPosition().x == 10 &&
+          input.pointerPosition().y == 27, "preserve in-flight pointer contact and motion");
+  input.setPointerDown(false, {28, 30});
   require(!input.pressed(action(":held")) && input.pressed(action(":tap")), "preserve physical state and queued press");
   input.beginTick();
-  require(input.released(action(":tap")), "preserve queued release");
+  require(input.released(action(":tap")) && input.pointerReleased() && input.pointerStartPosition().x == 10,
+          "preserve queued release and physical pointer state");
 }
 
 void testHotReloadFailureKeepsOldCodeRunning() {
@@ -673,6 +753,7 @@ int main() {
     testHotReloadPreservesStateAndSwapsCode();
     testForcedReload();
     testReloadMigration();
+    testReloadRollback();
     testReloadEffects();
     testReloadInput();
     testHotReloadFailureKeepsOldCodeRunning();
