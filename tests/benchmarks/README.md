@@ -2,6 +2,20 @@
 
 Dots filters 180 values through a predicate passed to a function, maps 120 survivors and calls an indirect drawing function for each. The harness checks the draw count and the first moving rectangle every frame. It drives one fixed 1/60 s update and one view per iteration without sleeping. Timings include view compilation and exclude loading, display, input polling, audio and draw list destruction. Compare the sum to a 16.67 ms frame budget with room left for those costs.
 
+## Native profiling and allocation checks
+
+With a static Release desktop build in `build`, run
+
+```sh
+build/glyph --profile tests/benchmarks/dots/game.glyph --frames 600 > dots.csv
+build/glyph_allocation_tests tests/benchmarks/dots/game.glyph
+build/glyph_platform_tests --benchmark-text
+```
+
+See [Profiling frames](../../USAGE.md#profiling-frames) for the CSV fields and live panel. The separate allocation executable counts ordinary C++ `operator new` requests and bytes on the simulation thread across 120 frames after 120 warm-ups. It also checks the command count. The totals exclude SDL, direct C allocation and over-aligned allocation. Live heap size is measured separately. The Release test uses generous ceilings to catch structural regressions across standard libraries. It has no wall-time threshold.
+
+The text benchmark requires SDL_ttf. It draws the same label 4,000 times on an SDL software renderer in each condition. The cold loop clears the texture cache before every draw and includes eviction cost. Both loops reuse the open font. The normal platform test also checks pixel equality, movement, cache keys, eviction and reset.
+
 ## Web
 
 Activate Emscripten 4.0.23 and the Python environment used by [the browser tests](../web/smoke.py). Use CMake 3.20+ and Ninja. From the repository root run
@@ -14,7 +28,7 @@ python3 tests/web/smoke.py build/interpreter/wasm-exceptions/player chromium fir
 
 The build script sets `GLYPH_WEB_WASM_EXCEPTIONS` off and on in separate build directories and builds Release players and separate timing modules linked to the same interpreter libraries. It leaves the stock player and build/web alone. Each browser runs the pair in forward and reverse order with a fresh page per run. Each run discards 120 warm-up frames and records five 120-frame batch means. Reported medians for update, view and their sum are computed independently. Browser timer resolution, power settings and concurrent jobs can affect results. Use the same host and browser version for paired comparisons.
 
-The runner also starts each full player with malformed source and two nested execution failures. It checks the start result and the diagnostic received by the JavaScript error callback. A browser without support for the emitted Wasm exception instructions may reject the module before this callback exists. Check target devices before shipping.
+The runner also toggles the profiler in a running player and checks malformed source, excessive range size, recursion and undefined symbols in update and view. It checks the start result and the diagnostic received by the JavaScript error callback. A browser without support for the emitted Wasm exception instructions may reject the module before this callback exists. Check target devices before shipping.
 
 ## Android
 
