@@ -97,10 +97,51 @@ static void testHaptics() {
   if (motors.first || motors.second) throw std::runtime_error("rumble on blur");
   play();
   if (motors.first || motors.second) throw std::runtime_error("rumble while blurred");
-  platform::closeController(sdl);
-  if (sdl.controller || sdl.controllerId != -1) throw std::runtime_error("stale controller selection");
-  SDL_JoystickDetachVirtual(otherIndex);
-  SDL_JoystickDetachVirtual(index);
+  sdl.blurred = false;
+  platform::syncWindow(sdl, shell);
+  sdl.userPaused = false;
+  platform::updatePause(sdl, shell);
+  // Only test automatic selection in an isolated virtual device list. Never
+  // send test rumble to a physical controller attached to the test machine.
+  if (index == 0 && otherIndex == 1 && SDL_NumJoysticks() == 2) {
+    bool running = true;
+    const auto deviceEvent = [&](Uint32 type, Sint32 which) {
+      SDL_Event event{};
+      event.type = type;
+      event.cdevice.which = which;
+      platform::consumeEvent(sdl, shell, event, running);
+    };
+    const auto first = sdl.controllerId;
+    const auto second = SDL_JoystickGetDeviceInstanceID(otherIndex);
+    testControllerRouting(sdl, shell, first, second);
+    play();
+    if (SDL_JoystickDetachVirtual(index) < 0) throw std::runtime_error(SDL_GetError());
+    deviceEvent(SDL_CONTROLLERDEVICEREMOVED, first);
+    if (!shell.paused() || sdl.controllerId != second || sdl.controllerX ||
+        shell.input().axis(vm.interner().intern(":move-x")) ||
+        sdl.hapticTarget != platform::HapticTarget::None)
+      throw std::runtime_error("disconnect should clear input, pause and select the remaining controller");
+    sdl.userPaused = false;
+    platform::updatePause(sdl, shell);
+    play();
+    if (otherMotors.first != 32768 || otherMotors.second != 32768)
+      throw std::runtime_error("replacement controller did not rumble");
+    // Removing index zero shifted the second controller to index zero.
+    if (SDL_JoystickDetachVirtual(0) < 0) throw std::runtime_error(SDL_GetError());
+    deviceEvent(SDL_CONTROLLERDEVICEREMOVED, second);
+    if (sdl.controller || sdl.controllerId != -1) throw std::runtime_error("stale controller selection");
+    int reconnected = SDL_JoystickAttachVirtualEx(&desc);
+    if (reconnected < 0) throw std::runtime_error(SDL_GetError());
+    deviceEvent(SDL_CONTROLLERDEVICEADDED, reconnected);
+    if (!sdl.controller || sdl.controllerId != SDL_JoystickGetDeviceInstanceID(reconnected) || !shell.paused())
+      throw std::runtime_error("reconnect must select the new instance without resuming");
+    platform::closeController(sdl);
+    SDL_JoystickDetachVirtual(reconnected);
+  } else {
+    platform::closeController(sdl);
+    SDL_JoystickDetachVirtual(otherIndex);
+    SDL_JoystickDetachVirtual(index);
+  }
   SDL_Quit();
 #endif
 }

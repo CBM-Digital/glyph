@@ -1962,6 +1962,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
       stopHaptics(sdl);
       closeController(sdl);
       requestPause(sdl,shell,true);
+      selectController(sdl);
     }
     break;
   case SDL_CONTROLLERAXISMOTION: {
