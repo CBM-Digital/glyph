@@ -101,7 +101,7 @@ private:
   std::unordered_map<std::string, std::string> files_;
 };
 
-void testFixedStepTrace() {
+glyph::testing::SimulationTrace runFrames(const std::vector<double>& frames, bool input) {
   using namespace glyph;
   testing::SimulationTrace trace;
   runtime::RuntimeShell shell;
@@ -109,15 +109,39 @@ void testFixedStepTrace() {
   using Files = std::unordered_map<std::string, std::string>;
   shell.loadGameBundle(std::make_shared<MemoryAssetSource>(Files{{"trace.glyph", testing::traceGame}}),
                        "trace.glyph");
-  shell.beginFrame();
-  shell.setActionDown(":move", true);
-  shell.setActionDown(":tap", true);
-  shell.setActionDown(":tap", false);
-  shell.tick(game::GameHost::fixedDt);
-  shell.endFrame();
-  require(trace.size() == 1 && trace.front().scene == "trace.glyph" && trace.front().state == 1 &&
-          trace.front().edge == ":press" && trace.front().held && trace.front().saved == 1 &&
-          trace.front().sound == ":ping", "fixed-step trace records input, state and effects");
+  for (std::size_t i = 0; i < frames.size(); ++i) {
+    shell.beginFrame();
+    // Queue the complete contact before the first update in every schedule.
+    // Tick 1 takes the press, tick 2 the release. Movement stays held.
+    if (i == 0 && input) {
+      shell.setActionDown(":move", true);
+      shell.setActionDown(":tap", true);
+      shell.setActionDown(":tap", false);
+    }
+    shell.tick(frames[i]);
+    shell.endFrame();
+    require(shell.host().state().number == trace.size(), "state matches completed updates");
+  }
+  return trace;
+}
+
+void testFixedStepTrace() {
+  constexpr double dt = glyph::game::GameHost::fixedDt;
+  for (bool input : {false, true}) {
+    const auto split = runFrames({dt, dt, dt}, input);
+    require(split.size() == 3, "three fixed updates");
+    for (std::size_t i = 0; i < split.size(); ++i) {
+      const auto& tick = split[i];
+      const auto edge = !input || i == 2 ? ":none" : i == 0 ? ":press" : ":release";
+      require(tick.scene == "trace.glyph" && tick.state == i + 1 && tick.saved == i + 1 &&
+              tick.edge == edge && tick.held == input && tick.sound == ":ping",
+              "expected state, effects and controls on tick " + std::to_string(i + 1));
+    }
+    require(runFrames({0.05}, input) == split, "50 ms equals three fixed updates");
+    require(runFrames({0, dt / 2}, input).empty(), "partial frame waits for the next update");
+    require(runFrames({0, dt / 2, 0, dt / 2, 2 * dt}, input) == split,
+            "zero-tick frames preserve time and queued input");
+  }
 }
 
 void testIncludes() {
