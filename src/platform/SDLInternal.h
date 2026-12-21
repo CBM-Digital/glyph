@@ -14,9 +14,6 @@
 #if GLYPH_HAS_SDL_TTF
 #include <SDL_ttf.h>
 #endif
-#if GLYPH_HAS_SDL_MIXER
-#include <SDL_mixer.h>
-#endif
 
 #include <array>
 #include <filesystem>
@@ -62,10 +59,6 @@ struct FontAsset {
   std::map<int, TTF_Font*> fonts;
 #endif
   std::map<std::pair<int, char>, GlyphTexture> glyphs;
-};
-
-struct AudioAsset {
-  std::vector<float> samples;
 };
 
 struct Light {
@@ -132,17 +125,9 @@ struct SDLState {
   SDLAudio output;
   SDLInput input;
   SDLLifecycle lifecycle;
-  float musicVolume = 0.2f;
   HapticTarget hapticTarget = HapticTarget::None;
   std::unordered_map<StringId, TextureAsset> textures;
   std::unordered_map<StringId, FontAsset> fonts;
-  std::unordered_map<StringId, AudioAsset> audio;
-#if GLYPH_HAS_SDL_MIXER
-  std::vector<Mix_Chunk*> finishingSounds;
-  std::unordered_map<StringId, Mix_Chunk*> chunks;
-  std::unordered_map<StringId, Mix_Music*> music;
-  std::map<std::pair<StringId,int>, Mix_Chunk*> pitched;
-#endif
 };
 
 int fitWindowScale(int width, int height, int requested, SDL_Rect usable);

@@ -63,7 +63,7 @@ static void testSimulationParity(const std::filesystem::path& root) {
     if (Mix_Playing(-1) != 1) throw std::runtime_error("lost transition sound");
     Mix_HaltChannel(-1);
     frame(0);
-    if (!sdl.finishingSounds.empty()) throw std::runtime_error("finished sound retained");
+    if (!sdl.output.finishingSounds.empty()) throw std::runtime_error("finished sound retained");
 #else
     if (!SDL_GetQueuedAudioSize(sdl.output.audioDevice)) throw std::runtime_error("lost queued sound");
     SDL_ClearQueuedAudio(sdl.output.audioDevice);

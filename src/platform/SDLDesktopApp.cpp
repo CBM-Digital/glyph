@@ -2,7 +2,6 @@
 #include "platform/SDLInternal.h"
 #include "platform/DeviceHaptics.h"
 
-#include "audio/AudioSystem.h"
 #include "render/DrawCommand.h"
 #include "runtime/RuntimeShell.h"
 #include "script/Error.h"
@@ -421,98 +420,6 @@ static FontAsset loadFont(const std::filesystem::path& path, SDLState& sdl) {
   return font;
 }
 
-static AudioAsset makeTone(float frequency, float seconds, float volume, int sampleRate) {
-  const int frames = std::max(1, static_cast<int>(seconds * sampleRate));
-  AudioAsset asset;
-  asset.samples.resize(static_cast<std::size_t>(frames * 2));
-  for (int i = 0; i < frames; ++i) {
-    const float t = static_cast<float>(i) / static_cast<float>(sampleRate);
-    const float envelope = std::min(1.0f, static_cast<float>(frames - i) / static_cast<float>(sampleRate) * 8.0f);
-    const float sample = std::sin(t * frequency * 2.0f * pi) * volume * envelope;
-    asset.samples[static_cast<std::size_t>(i * 2)] = sample;
-    asset.samples[static_cast<std::size_t>(i * 2 + 1)] = sample;
-  }
-  return asset;
-}
-
-static AudioAsset loadTone(const std::filesystem::path& path, int sampleRate, bool music) {
-  std::ifstream input(path);
-  float frequency = music ? 220.0f : 660.0f;
-  float seconds = music ? 1.5f : 0.18f;
-  float volume = music ? 0.18f : 0.35f;
-  if (input) {
-    input >> frequency >> seconds >> volume;
-  }
-  return makeTone(frequency, seconds, volume, sampleRate);
-}
-
-static AudioAsset loadWav(const std::filesystem::path& path, const SDL_AudioSpec& targetSpec) {
-  SDL_AudioSpec sourceSpec {};
-  Uint8* sourceData = nullptr;
-  Uint32 sourceBytes = 0;
-  if (!SDL_LoadWAV(path.string().c_str(), &sourceSpec, &sourceData, &sourceBytes)) {
-    return {};
-  }
-
-  SDL_AudioCVT cvt {};
-  if (SDL_BuildAudioCVT(&cvt, sourceSpec.format, sourceSpec.channels, sourceSpec.freq, targetSpec.format,
-                        targetSpec.channels, targetSpec.freq) < 0) {
-    SDL_FreeWAV(sourceData);
-    return {};
-  }
-
-  cvt.len = static_cast<int>(sourceBytes);
-  cvt.buf = static_cast<Uint8*>(SDL_malloc(static_cast<std::size_t>(cvt.len * cvt.len_mult)));
-  std::memcpy(cvt.buf, sourceData, sourceBytes);
-  SDL_FreeWAV(sourceData);
-  if (SDL_ConvertAudio(&cvt) < 0) {
-    SDL_free(cvt.buf);
-    return {};
-  }
-
-  AudioAsset asset;
-  const auto sampleCount = static_cast<std::size_t>(cvt.len_cvt / sizeof(float));
-  asset.samples.assign(reinterpret_cast<float*>(cvt.buf), reinterpret_cast<float*>(cvt.buf) + sampleCount);
-  SDL_free(cvt.buf);
-  return asset;
-}
-
-static void queueAudio(SDL_AudioDeviceID device, const AudioAsset& asset, float volume, float pitch = 1.0f) {
-  if (device == 0 || asset.samples.empty()) {
-    return;
-  }
-  pitch = std::clamp(pitch, 0.25f, 4.0f);
-  const std::size_t frames = asset.samples.size()/2;
-  std::vector<float> scaled(static_cast<std::size_t>(frames / pitch)*2);
-  for (std::size_t i=0;i<scaled.size()/2;++i) {
-    const double position=i*pitch;
-    const auto a=std::min(static_cast<std::size_t>(position),frames-1);
-    const auto b=std::min(a+1,frames-1);
-    const float frac=static_cast<float>(position-a);
-    for(int c=0;c<2;++c) scaled[i*2+c]=asset.samples[a*2+c]*(1-frac)+asset.samples[b*2+c]*frac;
-  }
-  for (float& sample : scaled) {
-    sample = std::clamp(sample * volume, -1.0f, 1.0f);
-  }
-  SDL_QueueAudio(device, scaled.data(), static_cast<Uint32>(scaled.size() * sizeof(float)));
-}
-
-#if GLYPH_HAS_SDL_MIXER
-// The mixer uses signed 16-bit stereo at the synthesis rate.
-static Mix_Chunk* mixerSamples(const AudioAsset& asset) {
-  const auto bytes = asset.samples.size() * sizeof(Sint16);
-  auto* pcm = static_cast<Sint16*>(SDL_malloc(bytes));
-  if (!pcm) throw std::bad_alloc();
-  std::transform(asset.samples.begin(), asset.samples.end(), pcm, [](float sample) {
-    return static_cast<Sint16>(std::clamp(sample, -1.0f, 1.0f) * 32767);
-  });
-  auto* chunk = Mix_QuickLoad_RAW(reinterpret_cast<Uint8*>(pcm), static_cast<Uint32>(bytes));
-  if (chunk) chunk->allocated = 1;
-  else SDL_free(pcm);
-  return chunk;
-}
-#endif
-
 static void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
   for (const auto& asset : shell.host().assets().assets()) {
     const auto path = shell.assetPath(asset.path);
@@ -524,73 +431,17 @@ static void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
       sdl.fonts[asset.name] = loadFont(path, sdl);
       break;
     case assets::AssetType::Sound:
-#if GLYPH_HAS_SDL_MIXER
-      if (sdl.output.mixerOpen && path.extension() != ".tone") {
-        sdl.chunks[asset.name] = Mix_LoadWAV(path.string().c_str());
-        if (sdl.chunks[asset.name]) {
-          break;
-        }
-      }
-#endif
-      if (path.extension() == ".tone") {
-        sdl.audio[asset.name] = loadTone(path, sdl.output.audioSpec.freq, false);
-      } else {
-        sdl.audio[asset.name] = loadWav(path, sdl.output.audioSpec);
-      }
-      if (sdl.audio[asset.name].samples.empty()) {
-        sdl.audio[asset.name] = makeTone(660.0f, 0.18f, 0.35f, sdl.output.audioSpec.freq);
-      }
-      break;
     case assets::AssetType::Music:
-#if GLYPH_HAS_SDL_MIXER
-      if (sdl.output.mixerOpen && path.extension() != ".tone" && path.extension() != ".music") {
-        sdl.music[asset.name] = Mix_LoadMUS(path.string().c_str());
-        if (sdl.music[asset.name]) {
-          break;
-        }
-      }
-#endif
-      if (path.extension() == ".tone" || path.extension() == ".music") {
-        sdl.audio[asset.name] = loadTone(path, sdl.output.audioSpec.freq, true);
-      } else {
-        sdl.audio[asset.name] = loadWav(path, sdl.output.audioSpec);
-      }
-      if (sdl.audio[asset.name].samples.empty()) {
-        sdl.audio[asset.name] = makeTone(220.0f, 1.5f, 0.18f, sdl.output.audioSpec.freq);
-      }
+      sdl.output.load(asset, path);
       break;
     case assets::AssetType::Script:
     case assets::AssetType::Unknown:
       break;
     }
-#if GLYPH_HAS_SDL_MIXER
-    if (sdl.output.mixerOpen) {
-      auto samples = sdl.audio.find(asset.name);
-      if (samples != sdl.audio.end()) {
-        sdl.chunks[asset.name] = mixerSamples(samples->second);
-        sdl.audio.erase(samples);
-      }
-    }
-#endif
   }
 }
 
-#if GLYPH_HAS_SDL_MIXER
-// Channel zero belongs to scene music. Keep one-shot samples alive until
-// their last playback finishes, even when a pop destroys the owning host.
-static void releaseFinishedSounds(SDLState& sdl) {
-  if (sdl.finishingSounds.empty()) return;
-  const int channels = Mix_AllocateChannels(-1);
-  std::erase_if(sdl.finishingSounds, [channels](Mix_Chunk* chunk) {
-    for (int i = 1; i < channels; ++i)
-      if (Mix_Playing(i) && Mix_GetChunk(i) == chunk) return false;
-    Mix_FreeChunk(chunk);
-    return true;
-  });
-}
-#endif
-
-void clearLoadedAssets(SDLState& sdl, [[maybe_unused]] bool keepPlayingSounds) {
+void clearLoadedAssets(SDLState& sdl, bool keepPlayingSounds) {
   for (auto& [_, texture] : sdl.textures) {
     SDL_DestroyTexture(texture.filtered);
     if (texture.texture) {
@@ -613,53 +464,8 @@ void clearLoadedAssets(SDLState& sdl, [[maybe_unused]] bool keepPlayingSounds) {
 #endif
   }
   sdl.fonts.clear();
-#if GLYPH_HAS_SDL_MIXER
-  Mix_HaltChannel(keepPlayingSounds ? 0 : -1);
-  Mix_HaltMusic();
-  for (auto& [_, chunk] : sdl.pitched) sdl.finishingSounds.push_back(chunk);
-  sdl.pitched.clear();
-  for (auto& [_, chunk] : sdl.chunks)
-    if (chunk) sdl.finishingSounds.push_back(chunk);
-  releaseFinishedSounds(sdl);
-  sdl.chunks.clear();
-  for (auto& [_, music] : sdl.music) {
-    if (music) {
-      Mix_FreeMusic(music);
-    }
-  }
-  sdl.music.clear();
-#endif
-  sdl.audio.clear();
+  sdl.output.clearAssets(keepPlayingSounds);
 }
-
-#if GLYPH_HAS_SDL_MIXER
-static Mix_Chunk* pitchedChunk(SDLState& sdl, StringId asset, Mix_Chunk* source, float pitch) {
-  const int key=static_cast<int>(std::round(std::clamp(pitch,0.25f,4.0f)*100));
-  if(key==100) return source;
-  const auto cacheKey=std::make_pair(asset,key);
-  if(auto found=sdl.pitched.find(cacheKey);found!=sdl.pitched.end()) return found->second;
-  int frequency=0, channels=0; Uint16 format=0;
-  if(!Mix_QuerySpec(&frequency,&format,&channels) || format!=AUDIO_S16SYS || channels!=2) return source;
-  const auto* samples=reinterpret_cast<const Sint16*>(source->abuf);
-  const std::size_t frames=source->alen/(sizeof(Sint16)*2);
-  if(frames==0) return source;
-  const double rate=key/100.0;
-  const std::size_t count=static_cast<std::size_t>(frames/rate);
-  auto* output=static_cast<Sint16*>(SDL_malloc(count*2*sizeof(Sint16)));
-  if(!output) return source;
-  for(std::size_t i=0;i<count;++i) {
-    const double position=i*rate;
-    const auto a=std::min(static_cast<std::size_t>(position),frames-1), b=std::min(a+1,frames-1);
-    const double fraction=position-a;
-    for(int c=0;c<2;++c) output[i*2+c]=static_cast<Sint16>(samples[a*2+c]*(1-fraction)+samples[b*2+c]*fraction);
-  }
-  auto* chunk=Mix_QuickLoad_RAW(reinterpret_cast<Uint8*>(output),static_cast<Uint32>(count*2*sizeof(Sint16)));
-  if(!chunk) { SDL_free(output); return source; }
-  chunk->allocated=1;
-  sdl.pitched[cacheKey]=chunk;
-  return chunk;
-}
-#endif
 
 void stopHaptics(SDLState& sdl) {
 #if SDL_VERSION_ATLEAST(2, 0, 9)
@@ -693,82 +499,11 @@ void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell) {
   sdl.hapticTarget = HapticTarget::Device;
 }
 
-static void processAudio(SDLState& sdl, game::GameHost& host) {
-  // A paused scene can queue music on activation. Starting a new mixer
-  // channel now would bypass the earlier device pause.
-  if (host.audio().paused()) return;
-  const auto mute=host.vm().profile()?host.vm().profile()->get(":muted",script::Value::booleanValue(false),host.vm().interner()):script::Value::booleanValue(false);
-  const bool muted=mute.kind==script::ValueKind::Bool && mute.boolean;
-#if GLYPH_HAS_SDL_MIXER
-  releaseFinishedSounds(sdl);
-  if(muted) Mix_Volume(-1,0);
-  Mix_Volume(0, muted ? 0 : static_cast<int>(sdl.musicVolume * MIX_MAX_VOLUME));
-  Mix_VolumeMusic(muted?0:static_cast<int>(sdl.musicVolume*MIX_MAX_VOLUME));
-#endif
-  for (const auto& command : host.audio().commands()) {
-    switch (command.type) {
-    case audio::AudioCommandType::PlaySound:
-#if GLYPH_HAS_SDL_MIXER
-      if (auto chunk = sdl.chunks.find(command.asset); chunk != sdl.chunks.end() && chunk->second) {
-        const int channel=Mix_PlayChannel(-1, pitchedChunk(sdl,command.asset,chunk->second,command.pitch),0);
-        if(channel>=0) Mix_Volume(channel,static_cast<int>(std::clamp((muted?0.0f:command.volume),0.0f,1.0f)*MIX_MAX_VOLUME));
-        break;
-      }
-#endif
-      [[fallthrough]];
-    case audio::AudioCommandType::PlayMusic: {
-#if GLYPH_HAS_SDL_MIXER
-      if (command.type == audio::AudioCommandType::PlayMusic) {
-        Mix_HaltChannel(0);
-        sdl.musicVolume = std::clamp(command.volume, 0.0f, 1.0f);
-        if (auto chunk = sdl.chunks.find(command.asset); chunk != sdl.chunks.end() && chunk->second) {
-          Mix_HaltMusic();
-          Mix_Volume(0, muted ? 0 : static_cast<int>(sdl.musicVolume * MIX_MAX_VOLUME));
-          Mix_PlayChannel(0, chunk->second, -1);
-          break;
-        }
-        if (auto music = sdl.music.find(command.asset); music != sdl.music.end() && music->second) {
-          Mix_VolumeMusic(static_cast<int>(std::clamp((muted?0.0f:command.volume), 0.0f, 1.0f) * MIX_MAX_VOLUME));
-          Mix_PlayMusic(music->second, -1);
-          break;
-        }
-      }
-#endif
-      auto found = sdl.audio.find(command.asset);
-      if (found != sdl.audio.end() && !sdl.output.focusMuted) {
-        queueAudio(sdl.output.audioDevice, found->second, muted?0.0f:command.volume, command.pitch);
-      }
-      break;
-    }
-    case audio::AudioCommandType::StopMusic:
-#if GLYPH_HAS_SDL_MIXER
-      Mix_HaltMusic();
-      Mix_HaltChannel(0);
-#endif
-      if (sdl.output.audioDevice) sdl.output.clearQueue(sdl.output.audioDevice);
-      break;
-    case audio::AudioCommandType::SetMusicVolume:
-      sdl.musicVolume = std::clamp(command.volume, 0.0f, 1.0f);
-#if GLYPH_HAS_SDL_MIXER
-      Mix_VolumeMusic(static_cast<int>(std::clamp((muted?0.0f:command.volume), 0.0f, 1.0f) * MIX_MAX_VOLUME));
-#endif
-      break;
-    }
-  }
-  host.audio().flush();
-}
-
 static void activateScene(SDLState& sdl, runtime::RuntimeShell& shell) {
   clearLoadedAssets(sdl, true);
   loadSDLAssets(sdl, shell);
   applySceneWindow(sdl, shell.host());
-  for(const auto& asset:shell.host().assets().assets()) {
-    if(asset.type==assets::AssetType::Music) {
-      audio::AudioCommand command{}; command.type=audio::AudioCommandType::PlayMusic; command.asset=asset.name;
-      command.handle=shell.host().assets().music(asset.name); command.volume=0.2f;
-      shell.host().audio().enqueue(command); break;
-    }
-  }
+  enqueueSceneMusic(shell.host());
 }
 
 static std::string overlayText(std::string value) {
@@ -1750,7 +1485,7 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
 
   const auto drain = [&] {
     processHaptics(sdl, shell);
-    processAudio(sdl, shell.host());
+    sdl.output.process(shell.host());
   };
   const auto activate = [&] {
     clearControls(sdl, shell);
