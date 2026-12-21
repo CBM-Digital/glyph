@@ -65,6 +65,8 @@ def compare(browser, url):
         for source, started, expected in [
             ("(", 0, "unterminated list"),
             (scene.replace("(< (mod i 3) 2)", "missingPredicate"), 1, "missingPredicate"),
+            (scene.replace("(range 180)", "(range 1000000000)"), 0, "range size limit"),
+            (scene.replace("(< (mod i 3) 2)", "(visible i)"), 1, "depth limit"),
             (scene.replace(":x i", ":x missingDot"), 1, "missingDot"),
         ]:
             page = browser.new_page()
