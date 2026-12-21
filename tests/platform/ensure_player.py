@@ -41,7 +41,15 @@ with tempfile.TemporaryDirectory() as work:
     doctor = [sys.executable, engine / "tools/doctor.py", "desktop", "--requirements", needs]
     ensure = [*doctor, "--ensure"]
     binary = engine / "build/glyph"
-    assert json.loads(run(*ensure))["revision"] == base
+    assert json.loads(run(*ensure, "--release"))["revision"] == base
+    receipt = binary.parent / "build-record.json"
+    initial = json.loads(receipt.read_text())
+    assert initial["schema"] == 1 and initial["dirty"] is False
+    # A replaced executable must be rejected before attempting to execute it.
+    binary.write_text("#!/bin/sh\ntouch unexpected-launch\n")
+    assert "Stale" in run(*doctor, "--built", fail=True)
+    run(*ensure)
+    assert not (consumer / "unexpected-launch").exists()
     objects = list((engine / "build/CMakeFiles/glyph.dir").rglob("*.o"))
     assert objects
     times = {p: p.stat().st_mtime_ns for p in [binary, *objects]}
@@ -51,22 +59,33 @@ with tempfile.TemporaryDirectory() as work:
     header = main.with_name("Fixture.h")
     header.write_text('#define PREFIX "First "\n')
     main.write_text('#include "Fixture.h"\n' + main.read_text().replace('"Glyph "', "PREFIX"))
+    assert "clean" in run(*ensure, "--release", fail=True)
     run(*ensure)
+    local = json.loads(receipt.read_text())
+    assert local["dirty"] and local["sourceFingerprint"] != initial["sourceFingerprint"]
     assert run(binary, "--version").startswith("First ")
     header.write_text('#define PREFIX "Second "\n')
     run(*ensure)
     assert run(binary, "--version").startswith("Second ")
     git("add", "src")
     git("commit", "-qm", "next")
+    run("cmake", "--build", binary.parent, "--target", "glyph", "--parallel", "4")
+    assert json.loads(run(binary, "--capabilities"))["revision"] == git("rev-parse", "HEAD")
     assert json.loads(run(*ensure))["revision"] == git("rev-parse", "HEAD")
     assert "Expected Glyph" in run(*ensure, "--pin", pin, fail=True)
     git("switch", "--detach", base)
     assert json.loads(run(*ensure, "--pin", pin))["revision"] == base
     assert run(binary, "--version").startswith("Glyph ")
+    run(*ensure, "--config", "Debug")
+    debug = json.loads(receipt.read_text())
+    assert debug["configuration"]["type"] == "Debug"
+    assert debug["buildFingerprint"] != initial["buildFingerprint"]
+    run(*doctor, "--built", "--config", "Release", fail=True)
     needs.write_text('{"desktop":["missingFeature"]}')
     assert "missingFeature" in run(*ensure, fail=True)
     main.write_text('#error expected_build_failure\n')
-    error = run(sys.executable, engine / "tools/desktop.py", "run",
+    error = run(sys.executable, engine / "tools/desktop.py", "--config", "Debug", "run",
                 engine / "examples/moving-rect/game.glyph", "--frames", "1", fail=True)
     assert "expected_build_failure" in error, error
+    assert not receipt.exists()
     print("Incremental desktop, source/header edits, historical pin and failure gates passed")

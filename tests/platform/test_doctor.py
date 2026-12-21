@@ -2,10 +2,12 @@
 
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from doctor import INFO, require
+from build_record import ROOT, player_record, verify_player, write
 
 
 class PlayerContract(unittest.TestCase):
@@ -30,6 +32,39 @@ class PlayerContract(unittest.TestCase):
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 require("web", report | {key: wrong}, needs, "a" * 40)
+
+    def test_web_receipt(self):
+        with tempfile.TemporaryDirectory() as work:
+            build = Path(work)
+            player = build / "player"
+            player.mkdir()
+            (build / "CMakeCache.txt").write_text(
+                f"CMAKE_HOME_DIRECTORY:INTERNAL={ROOT}\nCMAKE_BUILD_TYPE:STRING=Release\n"
+                "CMAKE_GENERATOR:INTERNAL=Ninja\nGLYPH_PLAYER_COMPILER:INTERNAL=test\n"
+                "GLYPH_WEB_WASM_EXCEPTIONS:BOOL=ON\n")
+            selection = dict(revision="a" * 40, dirty=False, sourceFingerprint="b" * 64)
+            report = dict(target="web", revision=selection["revision"], version=INFO["version"],
+                          api=INFO["api"], bundleLoader=True)
+            write(build / "glyph-features.json", report)
+            write(player / "capabilities.json", report)
+            for name in ("glyph.js", "glyph.wasm", "index.html"):
+                (player / name).write_text(name)
+            receipt = player_record("web", build, "Release", player / "glyph.js", selection)
+            path = player / "build-record.json"
+            write(path, receipt)
+            self.assertEqual(verify_player("web", build, "Release", selection), receipt)
+            for name in receipt["artifacts"]:
+                artifact = player / name
+                original = artifact.read_bytes()
+                artifact.write_bytes(b"other build")
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    verify_player("web", build, "Release", selection)
+                artifact.write_bytes(original)
+            for key, value in (("schema", 99), ("target", "desktop"), ("dirty", True),
+                               ("buildFingerprint", "0" * 64)):
+                write(path, receipt | {key: value})
+                with self.subTest(field=key), self.assertRaises(ValueError):
+                    verify_player("web", build, "Release", selection)
 
 
 if __name__ == "__main__":

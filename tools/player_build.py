@@ -1,16 +1,10 @@
 """Incremental player build guard shared by the desktop and web entry points."""
 
-import hashlib
 import json
-from pathlib import Path
 import subprocess
-import sys
+from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+from build_record import ROOT, digest, player, source, verify_player, write
 
 
 def inputs():
@@ -18,8 +12,22 @@ def inputs():
 
 
 def build(directory, target, config, jobs=None):
+    kind = "web" if target == "glyph_web" else "desktop"
+    selected = source()
+    binary = player(directory, kind, config)
+    receipt = binary.parent / "build-record.json"
+    try:
+        verify_player(kind, directory, config, selected)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        # Never bless pre-existing bytes with a new receipt. A missing target
+        # forces a real link even when a replacement has a newer timestamp.
+        receipt.unlink(missing_ok=True)
+        binary.unlink(missing_ok=True)
     state = directory / "player-inputs.json"
     files = inputs()
+    if kind == "desktop":
+        header = directory / "generated/BuildInfo.h"
+        files[str(header)] = selected["revision"]
     command = ["cmake", "--build", directory, "--config", config]
     if jobs:
         command += ["--parallel", jobs]
@@ -38,10 +46,17 @@ def build(directory, target, config, jobs=None):
         elif any(not Path(p).exists() or Path(p).stat().st_mtime_ns <= state.stat().st_mtime_ns
                  for p in changed):
             command.append("--clean-first")
-    subprocess.run(command, check=True)
-    if inputs() != files:
-        raise ValueError("Player sources changed during build. Retry.")
-    state.write_text(json.dumps(files, sort_keys=True))
+    # Track attempted inputs too. A failed build can leave partial objects.
+    write(state, files)
+    try:
+        subprocess.run(command, check=True)
+        if source() != selected:
+            raise ValueError("Player sources changed during build. Retry.")
+        verify_player(kind, directory, config, selected)
+        return binary
+    except Exception:
+        receipt.unlink(missing_ok=True)
+        raise
 
 
 if __name__ == "__main__":

@@ -101,15 +101,32 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/engine.json" GLYPH_INFO)
 string(JSON GLYPH_VERSION GET "${GLYPH_INFO}" version)
 string(JSON GLYPH_API GET "${GLYPH_INFO}" api)
-set(GLYPH_REVISION "unknown")
 find_package(Git QUIET)
-if(Git_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
-  execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    OUTPUT_VARIABLE GLYPH_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE)
-endif()
+function(glyph_identity player kind)
+  set(GLYPH_PLAYER_COMPILER "${CMAKE_CXX_COMPILER} ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+      CACHE INTERNAL "Compiler identity for the linked player")
+  configure_file(platform/web/capabilities.json.in configured-features.json @ONLY)
+  set(outputs "${CMAKE_CURRENT_BINARY_DIR}/glyph-features.json")
+  if(kind STREQUAL "desktop")
+    list(APPEND outputs "${CMAKE_CURRENT_BINARY_DIR}/generated/BuildInfo.h")
+  endif()
+  add_custom_target(glyph_identity
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${CMAKE_CURRENT_SOURCE_DIR}"
+      "-DBINARY=${CMAKE_CURRENT_BINARY_DIR}" "-DGIT=${GIT_EXECUTABLE}" "-DKIND=${kind}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/BuildIdentity.cmake"
+    BYPRODUCTS ${outputs} VERBATIM)
+  add_dependencies(${player} glyph_identity)
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_custom_command(TARGET ${player} POST_BUILD
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_record.py"
+        "${kind}" "${CMAKE_CURRENT_BINARY_DIR}" "$<CONFIG>" "$<TARGET_FILE:${player}>"
+      VERBATIM)
+  endif()
+endfunction()
+
 function(glyph_features target)
-  set(info "{\"version\":\"${GLYPH_VERSION}\",\"api\":${GLYPH_API},\"revision\":\"${GLYPH_REVISION}\",\"target\":\"${target}\"}")
+  set(info "{\"version\":\"${GLYPH_VERSION}\",\"api\":${GLYPH_API},\"target\":\"${target}\"}")
   foreach(group common ${target})
     string(JSON count LENGTH "${GLYPH_INFO}" ${group})
     math(EXPR last "${count} - 1")
@@ -162,7 +179,6 @@ if(EMSCRIPTEN)
       RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/player")
   configure_file(platform/web/index.html player/index.html COPYONLY)
   glyph_features(web)
-  configure_file(platform/web/capabilities.json.in web-capabilities.json @ONLY)
   # Publish capabilities only after a successful player link.
   set_property(TARGET glyph_web APPEND PROPERTY LINK_DEPENDS
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/lifecycle.js"
@@ -170,11 +186,12 @@ if(EMSCRIPTEN)
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/png.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/profile.js"
       "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/bundle.js"
-      "${CMAKE_CURRENT_BINARY_DIR}/web-capabilities.json")
+      "${CMAKE_CURRENT_BINARY_DIR}/glyph-features.json")
   add_custom_command(TARGET glyph_web POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_BINARY_DIR}/web-capabilities.json"
+        "${CMAKE_CURRENT_BINARY_DIR}/glyph-features.json"
         "$<TARGET_FILE_DIR:glyph_web>/capabilities.json")
+  glyph_identity(glyph_web web)
 endif()
 
 if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
@@ -213,7 +230,7 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   if(NOT SDL2_FOUND OR NOT (APPLE OR WIN32 OR glyph_linux_export))
     string(JSON GLYPH_FEATURES REMOVE "${GLYPH_FEATURES}" pngExport)
   endif()
-  configure_file(src/app/BuildInfo.h.in generated/BuildInfo.h @ONLY)
+  glyph_identity(glyph desktop)
   target_include_directories(glyph PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   target_link_libraries(glyph PRIVATE glyph_script Threads::Threads)
 

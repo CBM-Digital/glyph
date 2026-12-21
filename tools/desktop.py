@@ -51,14 +51,10 @@ def main():
     if reference:
         settings.append(f"-DGLYPH_SNAPSHOT_SDL_DIR={snapshot_renderer()}")
     run("cmake", "-S", ROOT, "-B", BUILD, *settings)
-    build(BUILD, None if testing else "glyph", args.config, JOBS)
+    binary = build(BUILD, None if testing else "glyph", args.config, JOBS)
     if testing:
         run("ctest", "--test-dir", BUILD, "-C", args.config, "--output-on-failure")
     elif args.action == "run":
-        name = "glyph.exe" if os.name == "nt" else "glyph"
-        binary = BUILD / name
-        if not binary.exists():
-            binary = BUILD / args.config / name
         run(binary, "--desktop", args.scene.resolve(),
             *([] if args.frames is None else ["--frames", str(args.frames)]))
 
@@ -66,5 +62,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except (OSError, ValueError) as error:
+        sys.exit(f"Desktop build failed: {error}")
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)
