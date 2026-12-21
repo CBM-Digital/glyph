@@ -60,6 +60,9 @@ const Token& Parser::consume(TokenType type, const std::string& message) {
 }
 
 AstPtr Parser::parseExpression() {
+  if (depth_ >= 128) throw ParseError("expression nesting limit exceeded in " + *file_);
+  ++depth_;
+  struct Exit { unsigned& depth; ~Exit() { --depth; } } exit{depth_};
   const Token& token = advance();
   switch (token.type) {
   case TokenType::Number: {
@@ -159,6 +162,7 @@ AstPtr Parser::parseList(const Token& start) {
       throw ParseError("unterminated list at " + *file_ + ":" + std::to_string(start.line) +
                        ":" + std::to_string(start.column));
     }
+    if (out->children.size() >= 65536) throw ParseError("form size limit exceeded");
     out->children.push_back(parseExpression());
   }
   consume(TokenType::RightParen, "expected ')'");
@@ -192,6 +196,7 @@ AstPtr Parser::parseVector(const Token& start) {
       throw ParseError("unterminated vector at " + *file_ + ":" + std::to_string(start.line) +
                        ":" + std::to_string(start.column));
     }
+    if (out->children.size() >= 65536) throw ParseError("form size limit exceeded");
     out->children.push_back(parseExpression());
   }
   consume(TokenType::RightBracket, "expected ']'");
@@ -205,6 +210,7 @@ AstPtr Parser::parseMap(const Token& start) {
       throw ParseError("unterminated map at " + *file_ + ":" + std::to_string(start.line) +
                        ":" + std::to_string(start.column));
     }
+    if (out->entries.size() >= 65536) throw ParseError("map size limit exceeded");
     auto key = parseExpression();
     if (check(TokenType::RightBrace)) {
       throw ParseError("map literal has an odd number of forms at " + *file_ + ":" + std::to_string(start.line) +

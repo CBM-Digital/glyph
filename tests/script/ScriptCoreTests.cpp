@@ -136,6 +136,31 @@ void testClosuresForAndKeywordAccess() {
   require((*value.vector())[2].number == 8.0, "closure last result");
 }
 
+void testResourceLimits() {
+  using namespace glyph::script;
+  VM vm;
+  auto reject = [&](const std::string& source, std::string_view reason) {
+    try {
+      vm.evalSource(source);
+      require(false, "expected resource limit for " + source);
+    } catch (const ScriptError& error) {
+      require(std::string_view(error.what()).find(reason) != std::string_view::npos, error.what());
+    }
+    requireNumber(vm.evalSource("(+ 1 2)"), 3, "new evaluation gets a fresh budget");
+  };
+  reject("(range 999999999)", "range size");
+  reject("(range 9007199254740992 9007199254740994)", "advance by one");
+  reject("(defn loop [] (loop)) (loop)", "depth limit");
+  reject(std::string(200, '[') + std::string(200, ']'), "nesting limit");
+  requireNumber(vm.evalSource("(count (range 0.5 3))"), 3, "fractional range");
+  vm.limits.collection = 4;
+  reject("(conj (range 4) 5)", "collection size");
+  vm.limits.slots = 10;
+  reject("(map (range 3) (fn [x] (range 3)))", "allocation budget");
+  vm.limits.steps = 8;
+  reject("(map (range 4) (fn [x] (+ x 1)))", "step limit");
+}
+
 void testLocalFunctionLifetime() {
   std::weak_ptr<glyph::script::Env> root;
   {
@@ -518,6 +543,7 @@ int main() {
     testStrictDispatch();
     testSpecialForms();
     testClosuresForAndKeywordAccess();
+    testResourceLimits();
     testLocalFunctionLifetime();
     testRepeatedClosureLifetime();
     testDescendantCaptureLifetime();

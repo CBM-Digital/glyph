@@ -36,6 +36,7 @@ VM::~VM() { unload(); }
 VM& VM::operator=(VM&& other) noexcept {
   if (this == &other) return *this;
   unload();
+  limits = other.limits;
   candidates_ = std::move(other.candidates_);
   programCache_ = other.programCache_;
   capture = std::move(other.capture);
@@ -173,7 +174,26 @@ Value VM::resolveSymbol(StringId id, const Env& env) const {
   throw RuntimeError("undefined symbol: " + std::string(interner_.resolve(id)));
 }
 
+// Nested callbacks must share the caller's budget, including calls from natives.
+VM::Evaluation::Evaluation(VM& owner) : vm(owner) {
+  if (!vm.depth_) {
+    vm.stepsLeft_ = vm.limits.steps;
+    vm.slotsLeft_ = vm.limits.slots;
+  }
+  if (vm.depth_ >= vm.limits.depth) throw RuntimeError("evaluation depth limit exceeded");
+  if (!vm.stepsLeft_) throw RuntimeError("evaluation step limit exceeded");
+  --vm.stepsLeft_;
+  ++vm.depth_;
+}
+
+void VM::chargeCollection(std::size_t count) {
+  if (count > limits.collection) throw RuntimeError("collection size limit exceeded");
+  if (count > slotsLeft_) throw RuntimeError("collection allocation budget exceeded");
+  slotsLeft_ -= count;
+}
+
 Value VM::eval(const AstPtr& node, const std::shared_ptr<Env>& env) {
+  Evaluation evaluation(*this);
   switch (node->kind) {
   case AstKind::Constant:
     return *node->constant;
@@ -190,6 +210,7 @@ Value VM::eval(const AstPtr& node, const std::shared_ptr<Env>& env) {
   case AstKind::Symbol:
     return resolveSymbol(node->id, *env);
   case AstKind::Vector: {
+    chargeCollection(node->children.size());
     std::vector<Value> values;
     values.reserve(node->children.size());
     for (const auto& child : node->children) {
@@ -198,6 +219,7 @@ Value VM::eval(const AstPtr& node, const std::shared_ptr<Env>& env) {
     return Value::vectorValue(std::move(values));
   }
   case AstKind::Map: {
+    chargeCollection(node->entries.size());
     std::map<StringId, Value> values;
     for (const auto& [keyNode, valueNode] : node->entries) {
       const Value key = eval(keyNode, env);
@@ -477,6 +499,7 @@ Value VM::evalFor(const AstPtr& node, const std::shared_ptr<Env>& env) {
   }
 
   std::vector<Value> results;
+  chargeCollection(collection.vector()->size());
   results.reserve(collection.vector()->size());
   for (const auto& item : *collection.vector()) {
     auto local = acquireScope(env);
@@ -545,6 +568,8 @@ Value VM::evalGame(const AstPtr& node, const std::shared_ptr<Env>& env) {
 }
 
 Value VM::call(Value callee, const std::vector<Value>& args) {
+  Evaluation evaluation(*this);
+  if (depth_ > 1) return invoke(callee, args);
   try {
     auto result = invoke(callee, args);
     collectCycles();
@@ -582,6 +607,9 @@ Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
       throw RuntimeError("function received the wrong number of arguments");
     }
 
+    if (calls_ >= limits.calls) throw RuntimeError("script call depth limit exceeded");
+    ++calls_;
+    struct Return { unsigned& calls; ~Return() { --calls; } } onReturn{calls_};
     auto local = acquireScope(function.closure);
     for (std::size_t i = 0; i < args.size(); ++i) {
       local->define(function.code->params[i], args[i]);

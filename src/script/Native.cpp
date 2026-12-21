@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <functional>
+#include <limits>
 #include <random>
 #include "profile/ProfileStore.h"
 #include <sstream>
@@ -52,7 +53,7 @@ const std::map<StringId, Value>& mapArg(const Value& value) {
 
 std::size_t indexArg(const Value& value) {
   const double raw = numberArg(value);
-  if (raw < 0.0 || std::floor(raw) != raw) {
+  if (raw < 0.0 || raw >= static_cast<double>(std::numeric_limits<std::size_t>::max()) || std::floor(raw) != raw) {
     throw RuntimeError("expected non-negative integer index");
   }
   return static_cast<std::size_t>(raw);
@@ -67,6 +68,7 @@ std::string displayString(const Value& value, const StringInterner& interner) {
 
 std::vector<StringId> pathArg(const Value& value) {
   const auto& pathValues = vectorArg(value);
+  if (pathValues.size() > 128) throw RuntimeError("map path depth limit exceeded");
   std::vector<StringId> path;
   path.reserve(pathValues.size());
   for (const auto& item : pathValues) {
@@ -98,12 +100,13 @@ Value getIn(const Value& root, const std::vector<StringId>& path, Value fallback
   return current;
 }
 
-Value assocIn(const Value& root, const std::vector<StringId>& path, std::size_t index,
+Value assocIn(VM& vm, const Value& root, const std::vector<StringId>& path, std::size_t index,
               const Value& replacement) {
   if (index >= path.size()) {
     return replacement;
   }
 
+  vm.chargeCollection(root.map() ? root.map()->size() + !root.map()->contains(path[index]) : 1);
   std::map<StringId, Value> entries;
   if (root.kind == ValueKind::Map) {
     entries = *root.map();
@@ -117,7 +120,7 @@ Value assocIn(const Value& root, const std::vector<StringId>& path, std::size_t 
   if (found != entries.end()) {
     child = found->second;
   }
-  entries[key] = assocIn(child, path, index + 1, replacement);
+  entries[key] = assocIn(vm, child, path, index + 1, replacement);
   return Value::mapValue(std::move(entries));
 }
 
@@ -235,23 +238,29 @@ Value nativeGetIn(VM&, const std::vector<Value>& args) {
   return getIn(args[0], pathArg(args[1]), args.size() == 3 ? args[2] : Value::nil());
 }
 
-Value nativeAssoc(VM&, const std::vector<Value>& args) {
+Value nativeAssoc(VM& vm, const std::vector<Value>& args) {
+  vm.chargeCollection(mapArg(args[0]).size());
   std::map<StringId, Value> entries = mapArg(args[0]);
   if ((args.size() - 1) % 2 != 0) {
     throw RuntimeError("assoc expects key/value pairs");
   }
   for (std::size_t i = 1; i < args.size(); i += 2) {
-    entries.insert_or_assign(keywordArg(args[i]), args[i + 1]);
+    const auto key = keywordArg(args[i]);
+    if (!entries.contains(key)) {
+      if (entries.size() >= vm.limits.collection) throw RuntimeError("collection size limit exceeded");
+      vm.chargeCollection(1);
+    }
+    entries.insert_or_assign(key, args[i + 1]);
   }
   return Value::mapValue(std::move(entries));
 }
 
-Value nativeAssocIn(VM&, const std::vector<Value>& args) {
+Value nativeAssocIn(VM& vm, const std::vector<Value>& args) {
   const auto path = pathArg(args[1]);
   if (path.empty()) {
     return args[2];
   }
-  return assocIn(args[0], path, 0, args[2]);
+  return assocIn(vm, args[0], path, 0, args[2]);
 }
 
 Value nativeUpdate(VM& vm, const std::vector<Value>& args) {
@@ -273,7 +282,7 @@ Value nativeUpdateIn(VM& vm, const std::vector<Value>& args) {
     callArgs.push_back(args[i]);
   }
   const Value replacement = callFunction(vm, args[2], std::move(callArgs));
-  return path.empty() ? replacement : assocIn(args[0], path, 0, replacement);
+  return path.empty() ? replacement : assocIn(vm, args[0], path, 0, replacement);
 }
 
 Value nativeKeys(VM&, const std::vector<Value>& args) {
@@ -347,13 +356,15 @@ Value nativeNth(VM&, const std::vector<Value>& args) {
   return values[index];
 }
 
-Value nativeConj(VM&, const std::vector<Value>& args) {
+Value nativeConj(VM& vm, const std::vector<Value>& args) {
+  vm.chargeCollection(vectorArg(args[0]).size() + args.size() - 1);
   std::vector<Value> values = vectorArg(args[0]);
   values.insert(values.end(), args.begin() + 1, args.end());
   return Value::vectorValue(std::move(values));
 }
 
-Value nativePop(VM&, const std::vector<Value>& args) {
+Value nativePop(VM& vm, const std::vector<Value>& args) {
+  vm.chargeCollection(vectorArg(args[0]).size());
   std::vector<Value> values = vectorArg(args[0]);
   if (!values.empty()) {
     values.pop_back();
@@ -361,7 +372,7 @@ Value nativePop(VM&, const std::vector<Value>& args) {
   return Value::vectorValue(std::move(values));
 }
 
-Value nativeSlice(VM&, const std::vector<Value>& args) {
+Value nativeSlice(VM& vm, const std::vector<Value>& args) {
   const auto& values = vectorArg(args[0]);
   std::size_t start = indexArg(args[1]);
   std::size_t end = indexArg(args[2]);
@@ -370,12 +381,14 @@ Value nativeSlice(VM&, const std::vector<Value>& args) {
   if (end < start) {
     end = start;
   }
+  vm.chargeCollection(end - start);
   return Value::vectorValue(std::vector<Value>(values.begin() + static_cast<std::ptrdiff_t>(start),
                                                values.begin() + static_cast<std::ptrdiff_t>(end)));
 }
 
 Value nativeMap(VM& vm, const std::vector<Value>& args) {
   const auto& values = vectorArg(args[0]);
+  vm.chargeCollection(values.size());
   std::vector<Value> results;
   results.reserve(values.size());
   for (const auto& value : values) {
@@ -386,6 +399,7 @@ Value nativeMap(VM& vm, const std::vector<Value>& args) {
 
 Value nativeFilter(VM& vm, const std::vector<Value>& args) {
   const auto& values = vectorArg(args[0]);
+  vm.chargeCollection(values.size());
   std::vector<Value> results;
   for (const auto& value : values) {
     if (isTruthy(callFunction(vm, args[1], {value}))) {
@@ -397,6 +411,7 @@ Value nativeFilter(VM& vm, const std::vector<Value>& args) {
 
 Value nativeRemove(VM& vm, const std::vector<Value>& args) {
   const auto& values = vectorArg(args[0]);
+  vm.chargeCollection(values.size());
   std::vector<Value> results;
   for (const auto& value : values) {
     if (!isTruthy(callFunction(vm, args[1], {value}))) {
@@ -433,7 +448,7 @@ Value nativeFind(VM& vm, const std::vector<Value>& args) {
   return Value::nil();
 }
 
-Value nativeRange(VM&, const std::vector<Value>& args) {
+Value nativeRange(VM& vm, const std::vector<Value>& args) {
   double start = 0.0;
   double end = numberArg(args[0]);
   if (args.size() == 2) {
@@ -441,8 +456,18 @@ Value nativeRange(VM&, const std::vector<Value>& args) {
     end = numberArg(args[1]);
   }
 
+  if (!std::isfinite(start) || !std::isfinite(end))
+    throw RuntimeError("range requires finite bounds");
+  if (start >= end) return Value::vectorValue({});
+  if (start < -0x1p53 || end > 0x1p53)
+    throw RuntimeError("range cannot advance by one beyond exact integers");
+  const auto count = std::ceil(end - start);
+  if (count > vm.limits.collection) throw RuntimeError("range size limit exceeded");
+  vm.chargeCollection(static_cast<std::size_t>(count));
   std::vector<Value> values;
+  values.reserve(static_cast<std::size_t>(count));
   for (double i = start; i < end; i += 1.0) {
+    if (values.size() >= vm.limits.collection) throw RuntimeError("range size limit exceeded");
     values.push_back(Value::numberValue(i));
   }
   return Value::vectorValue(std::move(values));

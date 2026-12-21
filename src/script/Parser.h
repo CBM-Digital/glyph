@@ -33,6 +33,7 @@ private:
   std::vector<Token> tokens_;
   StringInterner& interner_;
   std::shared_ptr<const std::string> file_;
+  unsigned depth_ = 0;
   std::size_t current_ = 0;
 };
 

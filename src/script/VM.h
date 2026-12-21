@@ -68,6 +68,15 @@ public:
   UnfocusedPolicy unfocusedPolicy;
   // A single output channel. The last request before presentation wins.
   std::optional<HapticPulse> pendingHaptic;
+  struct Limits {
+    std::size_t steps = 1'000'000;
+    std::size_t collection = 65'536;
+    std::size_t slots = 262'144;
+    unsigned depth = 512;
+    unsigned calls = 128;
+  };
+  Limits limits;
+  void chargeCollection(std::size_t count);
   VM();
   ~VM();
   VM(VM&&) noexcept = default;
@@ -115,6 +124,13 @@ public:
   glyph::game::NavigationSystem* navigation() const;
 
 private:
+  struct Evaluation {
+    VM& vm;
+    explicit Evaluation(VM& owner);
+    ~Evaluation() { --vm.depth_; }
+  };
+  unsigned depth_ = 0, calls_ = 0;
+  std::size_t stepsLeft_ = 0, slotsLeft_ = 0;
   void bind(const std::shared_ptr<Env>& env, StringId name, Value value);
   void collectCycles();
   void unload();
