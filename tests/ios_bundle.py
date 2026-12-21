@@ -1,6 +1,7 @@
 """Build a scene that must read its previous counter on the second offline launch."""
 
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,7 @@ with tempfile.TemporaryDirectory() as tmp:
     bundle = work / "bundle"
     bundle.mkdir()
     (bundle / "game.glyph").write_text("""
-(game visits :title "Visits" :size [320 180] :initial initial :update update :view view)
+(game visits :title "Visits" :size [180 320] :initial initial :update update :view view)
 (def initial false)
 (defn update [dt saved]
   (if saved true (do (profile/set :visits (+ 1 (profile/get :visits 0))) true)))
@@ -28,11 +29,14 @@ with tempfile.TemporaryDirectory() as tmp:
             "org.example.visits",
             "--title",
             "Visits",
+            "--orientation", "portrait",
             "--archive",
             archive,
         ],
         check=True,
     )
+    info = plistlib.loads((work / "Visits.app/Info.plist").read_bytes())
+    assert info["UISupportedInterfaceOrientations"] == ["UIInterfaceOrientationPortrait"]
     subprocess.run(
         [sys.executable, ROOT / "tools/check_ios.py", archive, work / "results"], check=True
     )

@@ -48,3 +48,8 @@ Run `python3 tools/mobile_deps.py` to prepare all SDL inputs ahead of time. Add 
 Run `python3 tests/ios_bundle.py` to build a two-visit counter and verify that the second launch reads the first save. To exercise a game that writes progress on each startup, run `python3 tools/check_ios.py build/game.zip build/new-results`. Use a new output directory. Optional `--seed PATH` copies a test profile into the fresh app container before launch.
 
 This requires an installed runtime supporting iPhone 16. The check creates and deletes its own simulator. It extracts the signed ZIP, verifies the signature, installs twice, checks the save before relaunch and compares primary and backup after each run. The results directory contains screenshots and profile copies. Compare game-specific progress in those files. Two test libraries loaded by simctl deny and probe IPv4 and IPv6 TCP and UDP sockets in the game process only. Neither library is packaged. System services and physical-device airplane mode are outside this check.
+
+For staged games, `tools/package_ios.py --orientation auto` allows portrait
+and both landscape directions. SDL chooses the initial orientation from the
+game window aspect ratio. Use `--orientation portrait` or `--orientation landscape`
+to restrict the app. The bundled arcade CMake sample remains landscape.

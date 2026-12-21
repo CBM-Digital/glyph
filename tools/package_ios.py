@@ -10,7 +10,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def export(bundle, output, *, identifier, title, version, build, icon, sources, archive=None):
+def supported_orientations(mode):
+    landscape = ["UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]
+    portrait = ["UIInterfaceOrientationPortrait"]
+    return {"auto": portrait + landscape, "landscape": landscape, "portrait": portrait}[mode]
+
+
+def export(bundle, output, *, identifier, title, version, build, icon, sources, archive=None,
+           orientation="auto"):
     bundle, output = bundle.resolve(), output.absolute()
     if not (bundle / "game.glyph").is_file() or output.suffix != ".app":
         raise ValueError("Expected a bundle containing game.glyph and an .app destination")
@@ -68,8 +75,7 @@ def export(bundle, output, *, identifier, title, version, build, icon, sources, 
             "CFBundleSupportedPlatforms": ["iPhoneSimulator"], "MinimumOSVersion": "15.0",
             "LSRequiresIPhoneOS": True, "UIDeviceFamily": [1, 2],
             "UILaunchScreen": {}, "UIRequiresFullScreen": True,
-            "UISupportedInterfaceOrientations": ["UIInterfaceOrientationLandscapeLeft",
-                                                  "UIInterfaceOrientationLandscapeRight"],
+            "UISupportedInterfaceOrientations": supported_orientations(orientation),
         }
         if icon:
             shutil.copyfile(icon, app / "GlyphIcon.png")
@@ -103,6 +109,7 @@ if __name__ == "__main__":
     parser.add_argument("--version", default="1.0")
     parser.add_argument("--build", default="1")
     parser.add_argument("--icon", type=Path)
+    parser.add_argument("--orientation", choices=("auto", "portrait", "landscape"), default="auto")
     parser.add_argument("--archive", type=Path)
     from mobile_deps import add_source_options, export_sources
     add_source_options(parser)

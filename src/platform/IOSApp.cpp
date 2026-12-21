@@ -30,7 +30,8 @@ std::filesystem::path bundledEntry() {
 }
 
 int runGlyphIOS() {
-  SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+  // SDL UIKit selects orientations from the initial window aspect and the
+  // bundle's allowed orientations. A global hint would override portrait games.
   SDL_SetMainReady();
 
   glyph::platform::SDLAppOptions options;
