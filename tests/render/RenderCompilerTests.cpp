@@ -234,6 +234,18 @@ void testGroupReuse() {
     require(present(group) && frames.current().data() == block, "direct command replay");
   auto equal = vm.evalSource(R"((group (clear "#fff")))");
   require(!present(equal) && present(equal) && !present(group), "identity and single-entry eviction");
+  // An unused field makes destruction of the group observable without
+  // introducing any image command into the block.
+  std::weak_ptr<script::ImageHandle> witness;
+  {
+    auto handle = std::make_shared<script::ImageHandle>();
+    witness = handle;
+    auto fields = *group.map();
+    fields[vm.interner().intern(":unused")] = script::Value::imageValue(handle);
+    auto temporary = script::Value::mapValue(std::move(fields));
+    require(!present(temporary) && present(temporary), "temporary group admitted");
+  }
+  require(witness.expired(), "cache releases dead trees");
   for (int i = 0; i < 256; ++i) {
     auto fresh = vm.evalSource(R"((group (clear "#fff")))");
     require(!present(fresh), "recycled addresses never hit");

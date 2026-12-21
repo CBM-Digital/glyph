@@ -506,7 +506,11 @@ static void testSceneLighting(platform::SDLState& sdl) {
   // Exercise the same target pass on the dummy driver, including cache reuse.
   sdl.resources.lighting.fallback = false;
   verify();
+  const auto* transforms = sdl.transforms.data();
+  const auto* points = sdl.lightPoints.data();
   verify();
+  if (!transforms || !points || transforms != sdl.transforms.data() || points != sdl.lightPoints.data())
+    throw std::runtime_error("renderer scratch changed after warmup");
   if (!sdl.resources.lighting.map || sdl.resources.lighting.fallback || sdl.resources.lighting.lights.size() != 1)
     throw std::runtime_error("lightmap was not populated");
   const auto off = compiler.compile(vm.evalSource(R"(
@@ -699,6 +703,49 @@ static void testTouchCancellation(platform::SDLState& sdl, runtime::RuntimeShell
   if (!input.pointerPressed() || !input.pressed(tap)) throw std::runtime_error("prior tap lost");
   input.beginTick();
   if (!input.pointerReleased() || !input.released(tap)) throw std::runtime_error("prior release lost");
+}
+
+// Independent RGB reference for cold, warm and final benchmark views.
+static void testGroupPixels() {
+  const auto root = std::filesystem::path(GLYPH_SOURCE_DIR) / "tests/benchmarks";
+  for (std::string name : {"dots", "dense", "changing", "retained"}) {
+    const bool dots = name == "dots";
+    const int w = dots ? 360 : 320, h = dots ? 640 : 180;
+    runtime::RuntimeShell shell(root / (dots ? "dots/game.glyph" : "scenarios/" + name + ".glyph"));
+    render::FrameCommands frames;
+    platform::SDLState sdl;
+    auto* surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) throw std::runtime_error(SDL_GetError());
+    sdl.renderer = SDL_CreateSoftwareRenderer(surface);
+    if (!sdl.renderer) throw std::runtime_error(SDL_GetError());
+    std::vector<Uint32> pixels(w * h);
+    int tick = 0;
+    for (int frame : {1, 2, 120, 1320}) {
+      while (tick < frame + int(dots)) {
+        shell.beginFrame();
+        shell.tick(game::GameHost::fixedDt);
+        shell.endFrame();
+        ++tick;
+      }
+      shell.host().renderFrame(frames);
+      platform::renderCommands(sdl, shell.host().vm().interner(), frames.current());
+      if (SDL_RenderReadPixels(sdl.renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, pixels.data(), w * 4))
+        throw std::runtime_error(SDL_GetError());
+      std::vector<Uint32> expected(w * h, 0xff101018);
+      for (int i = 0; i < (dots ? 180 : 512); ++i) {
+        if (dots && i % 3 == 2) continue;
+        int x = dots ? (i + tick) % 360 : (i * 13 + (name == "changing" ? tick % 120 : 0)) % 316;
+        int y = dots ? x * 13 % 630 : i * 7 % 176;
+        int size = dots ? 8 : 4;
+        for (int row = y; row < y + size; ++row)
+          for (int col = x; col < x + size && col < w; ++col)
+            expected[row * w + col] = 0xff57e8ba;
+      }
+      if (pixels != expected) throw std::runtime_error(name + " wrong pixels at frame " + std::to_string(frame));
+    }
+    SDL_DestroyRenderer(sdl.renderer);
+    SDL_FreeSurface(surface);
+  }
 }
 
 static void testFractionalLetterbox(int width, int height) {
@@ -1056,6 +1103,7 @@ int main(int argc, char** argv){try {
  testReloadShortcut(sdl.window, sdl.renderer);
  SDL_RenderSetLogicalSize(sdl.renderer,480,360);
  testSceneLighting(sdl);
+ testGroupPixels();
  testLetterboxedFinger(sdl,shell);
  testQueuedSwipes(sdl,shell,false);
  testQueuedSwipes(sdl,shell,true);
