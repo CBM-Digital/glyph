@@ -208,6 +208,14 @@ Run `build/glyph --desktop game.glyph` or `build/glyph --run game.glyph --frames
 
 Glyph loads each normalized path once, in order at its first include. Nested includes work, cycles are errors, and all files share globals. Ship the included files with the entry, preserving their paths.
 
+## Simulation and scene changes
+
+The player and `glyph test` both run 60 updates per simulated second. SDL accepts up to 250 ms of elapsed time per frame and carries fractional ticks forward. Suspended frames skip simulation. A slow frame can run several updates, then draw only the final scene.
+
+Each update can request one `navigation/push` or `navigation/pop`. The change takes effect immediately after that update. For example, if the first of three ticks pushes a child, the child receives the remaining two ticks. The player clears held controls, lets outgoing sound effects finish and prepares the incoming scene before its first update. Menu navigation can also take effect while paused or before a full tick has elapsed.
+
+If a tick requests multiple changes, only the first is considered. If a target cannot load, the current scene stays active. Both cases produce a diagnostic in the player and fail the test case at the offending tick. If SDL cannot upload a texture after a scene change, it pauses updates and retries activation on subsequent frames.
+
 ## Live Reload
 
 Each simulation tick consumes at most one queued pointer edge. On a release, `(pointer-pos)` gives the release location and `(swipe? :left)`, `:right`, `:up` or `:down` reports the direction for that contact only. A swipe requires more than 32 logical units of travel on either axis. The larger displacement determines direction, with ties going to the vertical axis.
