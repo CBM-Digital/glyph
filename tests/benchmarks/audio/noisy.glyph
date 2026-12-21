@@ -1,3 +1,6 @@
 (game audio :title "Audio" :size [64 64] :initial 0 :update update :view view)
 (defn update [dt n] (do (music/stop) (+ n 1)))
-(defn view [n] (clear "#101018"))
+(defn view [n]
+  (if (= n 500000)
+    [(clear "#101018") (clear "#101018")]
+    (clear "#101018")))
