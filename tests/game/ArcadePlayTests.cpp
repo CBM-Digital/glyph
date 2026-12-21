@@ -82,18 +82,45 @@ void testGeneratedProfileValues() {
   }
 }
 
+std::string profileBytes(const std::filesystem::path& file) {
+  std::ifstream input(file, std::ios::binary);
+  require(input.good(), "expected profile file");
+  return std::string(std::istreambuf_iterator<char>(input), {});
+}
+
+void testProfileSizeLimits(const std::filesystem::path& root) {
+  constexpr std::size_t limit = 1024 * 1024;
+  const auto path = root / "limits";
+  StringInterner names;
+  // A backslash expands to two bytes. Include both enclosing quotes in the budget.
+  const std::string escaped((limit - 2) / 2, '\\');
+  std::string finalField;
+  {
+    profile::ProfileStore store(path, {}, profile::History::KeepPrevious);
+    require(store.set(":a", Value::stringValue(escaped), names), "exactly 1 MiB encoded value accepted");
+    require(!store.set(":a", Value::stringValue(escaped + "x"), names), "one encoded byte too many");
+    for (auto key : {":b", ":c"})
+      require(store.set(key, Value::stringValue(escaped), names), "fill profile near limit");
+    require(store.set(":d", Value::stringValue(""), names), "measure envelope overhead");
+    finalField.assign(4 * limit - std::filesystem::file_size(path), 'd');
+    require(store.set(":d", Value::stringValue(finalField), names) &&
+            std::filesystem::file_size(path) == 4 * limit, "exactly 4 MiB profile accepted");
+    require(!store.set(":d", Value::stringValue(finalField + "x"), names), "reject profile over 4 MiB");
+  }
+  for (const auto& file : {path, std::filesystem::path(path.string() + ".bak")}) {
+    profile::ProfileStore store(file);
+    require(store.status() == profile::Status::Ready &&
+            store.get(":a", Value::nil(), names).text == escaped &&
+            store.get(":d", Value::nil(), names).text == finalField,
+            "both exact-limit copies reopen without recovery after rejected writes");
+  }
+}
+
 void testProfileTransactions(const std::filesystem::path& root) {
   const auto path = root / "purchases.glyphdata";
   const auto temp = path.string() + ".tmp";
   const auto backupTemp = path.string() + ".bak.tmp";
   const auto previous = path.string() + ".previous";
-  auto bytes = [](const std::filesystem::path& file) {
-    std::ifstream input(file, std::ios::binary);
-    require(input.good(), "expected profile file");
-    std::ostringstream data;
-    data << input.rdbuf();
-    return data.str();
-  };
   // Deliberately noncanonical formatting distinguishes a byte copy from re-encoding.
   const std::string original = "{:version 1  :data {:balance 9}}\n";
   { std::ofstream(path, std::ios::binary) << original; }
@@ -106,18 +133,18 @@ void testProfileTransactions(const std::filesystem::path& root) {
     profile::ProfileStore store(path, [&] { ++writes; }, profile::History::KeepPrevious);
     std::filesystem::create_directory(temp);
     require(!store.set(":balance", Value::numberValue(6), names), "blocked primary write fails");
-    require(balance(store) == 9 && bytes(path) == original && writes == 0,
+    require(balance(store) == 9 && profileBytes(path) == original && writes == 0,
             "failed purchase leaves memory and disk unchanged without notification");
     std::filesystem::remove(temp);
     require(store.set(":balance", Value::numberValue(6), names), "identical purchase can retry");
-    require(balance(store) == 6 && writes == 1 && bytes(previous) == original,
+    require(balance(store) == 6 && writes == 1 && profileBytes(previous) == original,
             "retry commits once and preserves the exact prior file");
-    const auto committed = bytes(path);
+    const auto committed = profileBytes(path);
     require(committed != original, "retry changes the primary file");
 
     std::filesystem::create_directory(backupTemp);
     require(store.set(":balance", Value::numberValue(4), names), "backup failure allows primary commit");
-    require(balance(store) == 4 && writes == 2 && bytes(previous) == committed,
+    require(balance(store) == 4 && writes == 2 && profileBytes(previous) == committed,
             "primary commit notifies once and advances history despite backup failure");
     std::filesystem::remove(backupTemp);
   }
@@ -132,21 +159,33 @@ void testProfileWriteValidation(const std::filesystem::path& root) {
   script::VM vm;
   auto& names = vm.interner();
   const auto path = root / "write-validation";
-  std::filesystem::remove(path);
-  std::filesystem::remove(path.string() + ".bak");
+  const auto corpus = profileCorpus(names);
   auto nested = Value::numberValue(42);
   for (int i = 0; i < 62; ++i) nested = Value::vectorValue({nested});
   {
     profile::ProfileStore store(path, ":farm", 2);
+    require(store.set(":corpus", corpus, names), "save generated plain data");
     require(store.set(":farm", vm.evalSource("{:schema 2 :score 7}"), names), "valid protected record");
-    for (auto source : {"42", "{:schema 0}", "{:schema 1.5}", "{:schema 3}", "{:schema :bad}"})
+    const auto copies = [&] {
+      return std::vector<std::string>{profileBytes(path), profileBytes(path.string() + ".bak"),
+                                      profileBytes(path.string() + ".previous")};
+    };
+    const auto before = copies();
+    for (auto source : {"42", "{:schema 0}", "{:schema 1.5}", "{:schema 3}", "{:schema :bad}"}) {
       require(!store.set(":farm", vm.evalSource(source), names), "reject incompatible protected write");
+      require(copies() == before, "invalid schema leaves primary, backup and history intact");
+    }
     require(store.set(":nested", nested, names), "deepest readable value accepted");
     require(!store.set(":nested", Value::vectorValue({nested}), names), "account for both enclosing profile maps");
     require(number(store.get(":farm", Value::nil(), names), vm, ":score") == 7, "failed writes preserve memory");
   }
   for (const auto& file : {path, std::filesystem::path(path.string() + ".bak")}) {
     profile::ProfileStore reopened(file, ":farm", 2);
+    StringInterner fresh;
+    fresh.intern(":unrelated");
+    const auto restored = reopened.get(":corpus", Value::nil(), fresh);
+    require(profile::encode(script::remapValue(restored, fresh, names), names) == profile::encode(corpus, names),
+            "generated data survives restart with a fresh interner");
     require(reopened.status() == profile::Status::Ready &&
             script::valueEquals(reopened.get(":nested", Value::nil(), names), nested) &&
             number(reopened.get(":farm", Value::nil(), names), vm, ":score") == 7,
@@ -157,10 +196,6 @@ void testProfileWriteValidation(const std::filesystem::path& root) {
 void testSchemaRecovery(const std::filesystem::path& root) {
   const auto path = root / "versioned";
   const auto backup = path.string() + ".bak";
-  auto read = [](const std::filesystem::path& file) {
-    std::ifstream input(file, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(input), {});
-  };
   const std::string good = "{:version 1 :data {:farm {:schema 1 :balance 8}}}";
   const std::string future = "{:version 1 :data {:farm {:schema 3}}}";
   StringInterner names;
@@ -170,7 +205,7 @@ void testSchemaRecovery(const std::filesystem::path& root) {
     profile::ProfileStore store(path, ":farm", 2);
     require(store.status() == profile::Status::Future && !store.set(":farm", Value::nil(), names),
             "a future backup blocks an older writer even with a valid primary");
-    require(read(path) == good && read(backup) == future && read(backup + ".recovery") == future,
+    require(profileBytes(path) == good && profileBytes(backup) == future && profileBytes(backup + ".recovery") == future,
             "future bytes stay intact");
   }
   require(!std::filesystem::exists(backup + ".recovery.1"), "repeat recovery reuses preserved bytes");
@@ -178,10 +213,10 @@ void testSchemaRecovery(const std::filesystem::path& root) {
   std::ofstream(backup) << good;
   {
     profile::ProfileStore restored(path, ":farm", 2);
-    require(restored.status() == profile::Status::Recovered && read(path) == good,
+    require(restored.status() == profile::Status::Recovered && profileBytes(path) == good,
             "invalid nested schema restores from the validated backup");
-    require(read(path.string() + ".recovery") == good &&
-            read(path.string() + ".recovery.1").find(":schema 0") != std::string::npos,
+    require(profileBytes(path.string() + ".recovery") == good &&
+            profileBytes(path.string() + ".recovery.1").find(":schema 0") != std::string::npos,
             "different damage preserves both originals");
     bool busy = false;
     try {
@@ -189,7 +224,7 @@ void testSchemaRecovery(const std::filesystem::path& root) {
     } catch (const std::runtime_error& error) {
       busy = std::string(error.what()) == "Profile already open for writing";
     }
-    require(busy && read(path) == good, "another writer cannot open the restored profile");
+    require(busy && profileBytes(path) == good, "another writer cannot open the restored profile");
   }
   const auto denied = root / "denied";
   std::filesystem::create_directory(denied.string() + ".lock");
@@ -221,6 +256,7 @@ void testProfile(){
  records.complete(vm.evalSource("{:game :comet :score 100 :medals 1}"),vm.interner());
  require(number(records.get(":comet-record",Value::nil(),vm.interner()),vm,":score")==500,"lower scores do not replace best");
  testGeneratedProfileValues();
+ testProfileSizeLimits(root);
  testProfileTransactions(root);
  testProfileWriteValidation(root);
  testSchemaRecovery(root);
