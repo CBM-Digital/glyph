@@ -14,6 +14,8 @@ build/glyph_platform_tests --benchmark-text
 
 See [Profiling frames](../../USAGE.md#profiling-frames) for the CSV fields and live panel. The separate allocation executable counts ordinary C++ `operator new` requests and bytes on the simulation thread across 120 frames after 120 warm-ups. It also checks the command count. The totals exclude SDL, direct C allocation and over-aligned allocation. Live heap size is measured separately. The Release test uses generous ceilings to catch structural regressions across standard libraries. It has no wall-time threshold.
 
+For an independent check, run `build/glyph_profiler_tests tests/benchmarks/dots/game.glyph` and compare the Dots line with `glyph_allocation_tests`. Add `--soak` to the profiler test to exercise 108,000 paced frames with counters and function tracing. It checks live bytes, the interval ring and function table once per minute for 30 minutes. Use the [scenario guide](../../docs/BENCHMARKS.md#find-cpu-and-memory-costs) for desktop reports and the [S21 handoff](../../docs/S21_HANDOFF.md) for allocator coverage and instrumentation overhead.
+
 The text benchmark requires SDL_ttf. It draws the same label 4,000 times on an SDL software renderer in each condition. The cold loop clears the texture cache before every draw and includes eviction cost. Both loops reuse the open font. The normal platform test also checks pixel equality, movement, cache keys, eviction and reset.
 
 ## Web

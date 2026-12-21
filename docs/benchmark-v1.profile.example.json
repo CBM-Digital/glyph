@@ -1,0 +1,348 @@
+{
+  "schema": 1,
+  "scenario": "resources",
+  "backend": "sdl/software",
+  "build": {
+    "api": 1,
+    "atomicProfileSet": true,
+    "exclusiveProfile": true,
+    "gamePause": true,
+    "gameplayCapture": true,
+    "haptics": true,
+    "imagePreviews": true,
+    "liveResize": true,
+    "pixelAlignedLighting": true,
+    "pngExport": true,
+    "pointerEdgePositions": true,
+    "privateImages": true,
+    "profileStatus": true,
+    "revision": "3a1b538d7c93eac3ad700e6536a592aa8c47663c",
+    "target": "desktop",
+    "version": "1.0.0-dev",
+    "visibleUnfocused": true,
+    "windowFocusSignals": true,
+    "windowScale": true
+  },
+  "configuration": "Release",
+  "compiler": "AppleClang-21.0.0.21000101",
+  "viewport": [
+    320,
+    180
+  ],
+  "epoch": 0,
+  "seed": 42,
+  "setup_ticks": 0,
+  "end_tick": 4,
+  "ticks": 4,
+  "frames": 3,
+  "samples": 2,
+  "state": "4",
+  "commands": 9,
+  "audio": 4,
+  "peaks": {
+    "commands": 3,
+    "audio": 3,
+    "steps": 22,
+    "slots": 12
+  },
+  "percentile": "nearest-rank",
+  "median_ms": 0.069834,
+  "p95_ms": 0.082375,
+  "p99_ms": 0.082375,
+  "worst_ms": 0.082375,
+  "misses": 0,
+  "exceeded": false,
+  "presentations": 3,
+  "text_cache": {
+    "hits": 0,
+    "misses": 0,
+    "evictions": 0,
+    "bytes": 0
+  },
+  "memory": {
+    "rss_bytes": 21315584,
+    "physical_footprint_bytes": 6555200,
+    "wasm_heap_capacity_bytes": null
+  },
+  "vm_resources": [],
+  "resources": [
+    {
+      "kind": "sprite",
+      "id": "146",
+      "width": 2,
+      "height": 3,
+      "decoded_bytes": 24,
+      "estimated_texture_bytes": 24,
+      "pcm_bytes": null,
+      "usage": {
+        "hits": 3,
+        "misses": 0,
+        "evictions": 0,
+        "last_use_frame": 3,
+        "decode_ms": 0.621499,
+        "upload_ms": 0.022959
+      }
+    },
+    {
+      "kind": "filter",
+      "id": "146",
+      "width": 2,
+      "height": 3,
+      "decoded_bytes": null,
+      "estimated_texture_bytes": 24,
+      "pcm_bytes": null,
+      "usage": {
+        "hits": 1,
+        "misses": 2,
+        "evictions": 1,
+        "last_use_frame": 3,
+        "decode_ms": 0.000375,
+        "upload_ms": 0.018708
+      }
+    },
+    {
+      "kind": "capture",
+      "id": "0",
+      "width": 320,
+      "height": 180,
+      "decoded_bytes": null,
+      "estimated_texture_bytes": 230400,
+      "pcm_bytes": null,
+      "usage": {
+        "hits": 2,
+        "misses": 1,
+        "evictions": 0,
+        "last_use_frame": 3,
+        "decode_ms": null,
+        "upload_ms": null
+      }
+    },
+    {
+      "kind": "pcm",
+      "id": "147",
+      "width": null,
+      "height": null,
+      "decoded_bytes": null,
+      "estimated_texture_bytes": null,
+      "pcm_bytes": 48000,
+      "usage": {
+        "hits": 4,
+        "misses": 0,
+        "evictions": 0,
+        "last_use_frame": 3,
+        "decode_ms": 0.244458,
+        "upload_ms": null
+      }
+    }
+  ],
+  "allocations": {
+    "total": {
+      "requests": 4510,
+      "requested_bytes": 557870,
+      "live_bytes": 256698,
+      "peak_bytes": 260458
+    },
+    "temporary": {
+      "requests": 993,
+      "requested_bytes": 184888,
+      "live_bytes": 131672,
+      "peak_bytes": 135128
+    },
+    "values": {
+      "requests": 2158,
+      "requested_bytes": 233994,
+      "live_bytes": 57434,
+      "peak_bytes": 94366
+    },
+    "environments": {
+      "requests": 739,
+      "requested_bytes": 59660,
+      "live_bytes": 20392,
+      "peak_bytes": 29984
+    },
+    "program": {
+      "requests": 600,
+      "requested_bytes": 71408,
+      "live_bytes": 46672,
+      "peak_bytes": 46696
+    },
+    "commands": {
+      "requests": 20,
+      "requested_bytes": 7920,
+      "live_bytes": 528,
+      "peak_bytes": 2640
+    }
+  },
+  "functions": [
+    {
+      "name": "+",
+      "file": "<native>",
+      "line": 0,
+      "column": 0,
+      "calls": 4,
+      "inclusive": {
+        "ns": 541,
+        "requests": 0,
+        "requested_bytes": 0
+      },
+      "self": {
+        "ns": 541,
+        "requests": 0,
+        "requested_bytes": 0
+      }
+    },
+    {
+      "name": "<",
+      "file": "<native>",
+      "line": 0,
+      "column": 0,
+      "calls": 3,
+      "inclusive": {
+        "ns": 625,
+        "requests": 0,
+        "requested_bytes": 0
+      },
+      "self": {
+        "ns": 625,
+        "requests": 0,
+        "requested_bytes": 0
+      }
+    },
+    {
+      "name": "advance",
+      "file": "resources.glyph",
+      "line": 4,
+      "column": 1,
+      "calls": 4,
+      "inclusive": {
+        "ns": 18000,
+        "requests": 10,
+        "requested_bytes": 592
+      },
+      "self": {
+        "ns": 12208,
+        "requests": 8,
+        "requested_bytes": 524
+      }
+    },
+    {
+      "name": "capture-boundary",
+      "file": "<native>",
+      "line": 0,
+      "column": 0,
+      "calls": 3,
+      "inclusive": {
+        "ns": 2834,
+        "requests": 7,
+        "requested_bytes": 480
+      },
+      "self": {
+        "ns": 2834,
+        "requests": 7,
+        "requested_bytes": 480
+      }
+    },
+    {
+      "name": "clear",
+      "file": "<native>",
+      "line": 0,
+      "column": 0,
+      "calls": 3,
+      "inclusive": {
+        "ns": 5541,
+        "requests": 11,
+        "requested_bytes": 816
+      },
+      "self": {
+        "ns": 5541,
+        "requests": 11,
+        "requested_bytes": 816
+      }
+    },
+    {
+      "name": "color-filter",
+      "file": "<native>",
+      "line": 0,
+      "column": 0,
+      "calls": 3,
+      "inclusive": {
+        "ns": 7083,
+        "requests": 20,
+        "requested_bytes": 1416
+      },
+      "self": {
+        "ns": 7083,
+        "requests": 20,
+        "requested_bytes": 1416
+      }
+    },
+    {
+      "name": "draw",
+      "file": "resources.glyph",
+      "line": 5,
+      "column": 1,
+      "calls": 3,
+      "inclusive": {
+        "ns": 39874,
+        "requests": 67,
+        "requested_bytes": 6000
+      },
+      "self": {
+        "ns": 15417,
+        "requests": 6,
+        "requested_bytes": 816
+      }
+    },
+    {
+      "name": "group",
+      "file": "<native>",
+      "line": 0,
+      "column": 0,
+      "calls": 3,
+      "inclusive": {
+        "ns": 3791,
+        "requests": 16,
+        "requested_bytes": 1416
+      },
+      "self": {
+        "ns": 3791,
+        "requests": 16,
+        "requested_bytes": 1416
+      }
+    },
+    {
+      "name": "sound/play",
+      "file": "<native>",
+      "line": 0,
+      "column": 0,
+      "calls": 4,
+      "inclusive": {
+        "ns": 5251,
+        "requests": 2,
+        "requested_bytes": 68
+      },
+      "self": {
+        "ns": 5251,
+        "requests": 2,
+        "requested_bytes": 68
+      }
+    },
+    {
+      "name": "sprite",
+      "file": "<native>",
+      "line": 0,
+      "column": 0,
+      "calls": 3,
+      "inclusive": {
+        "ns": 4583,
+        "requests": 7,
+        "requested_bytes": 1056
+      },
+      "self": {
+        "ns": 4583,
+        "requests": 7,
+        "requested_bytes": 1056
+      }
+    }
+  ]
+}

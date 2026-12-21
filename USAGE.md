@@ -380,11 +380,15 @@ For deterministic desktop scenarios with isolated saves, warm-up, sample windows
 
 Press **F3** in the SDL player to toggle the profiler, or launch with `GLYPH_PROFILER=1`. Embedded hosts can call `SDLSession::setProfilerEnabled(true)`. After starting a browser player, call `mod.ccall("glyph_profiler", null, ["number"], [1])` on its Emscripten module. Pass zero to disable it.
 
+For console-only profiling, set `GLYPH_PROFILER=console` in the desktop environment. Games declaring `:diagnostics :console` also route F3 and embedded profiler output to the console. Each completed frame produces one JSON object on stderr alongside any diagnostics. Filter lines beginning with `{` and keep captures local. In a browser embedder, supply the Emscripten module's `printErr` callback to collect those lines. The profiler leaves the game canvas and capture targets clear of debug graphics in console mode. The game pause menu follows its separate pause policy.
+
 The panel shows the previous completed frame. The graph tracks up to 120 intervals between presentations, newest on the right, with a 16.67 ms reference line. P95 is the 95th percentile of those intervals. Intervals include time spent waiting and drawing the panel. Stage timings are elapsed milliseconds on the CPU. Draw covers SDL submission and game overlays. Present can include vsync waits. Neither measures GPU execution directly.
 
 Update sums fixed ticks. View measures script construction of the render tree. Compile converts that tree into draw commands. Steps and slots show VM evaluation and collection budget consumption across update and view. Slots count logical work and cannot be converted directly to heap bytes.
 
-Text shows per-frame SDL_ttf cache hits and misses plus estimated resident KiB. Moving a label reuses its texture. A different string, font, pixel size or filtered color requires a matching entry. Each renderer keeps up to 128 labels within a 4 MiB budget for RGBA pixels and text keys. Actual driver memory may differ. Resource release and texture resets empty the cache.
+Frame counts actual SDL presentations since session start. The command buffer shows reserved draw-command storage in KiB. RSS, Apple physical footprint and Wasm heap capacity are separate measurements in MiB. Unavailable fields read `NA`. See [CPU and memory costs](docs/BENCHMARKS.md#find-cpu-and-memory-costs) for allocation counters, resource inventory and bounded function attribution.
+
+Text shows per-frame SDL_ttf cache hits, misses and evictions plus estimated resident KiB. Moving a label reuses its texture. A different string, font, pixel size or filtered color requires a matching entry. Each renderer keeps up to 128 labels within a 4 MiB budget for RGBA pixels and text keys. Actual driver memory may differ. Resource release and texture resets empty the cache.
 
 For CSV output without a window, run
 
