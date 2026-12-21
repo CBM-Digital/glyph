@@ -84,8 +84,9 @@ ReloadResult GameHost::reloadSource(std::string_view source, ReloadMode mode, st
                                     const script::VM::SourceReader& read) {
   try {
     std::optional<profile::ProfileTransaction> transaction;
-    if (profile_ && !instance_.definition.profileSchema) transaction.emplace(*profile_);
-    ReloadContext reload{transaction ? &transaction->staged() : nullptr, navigation_, input_, {}};
+    if (profile_) transaction.emplace(*profile_);
+    ReloadContext reload{transaction && !instance_.definition.profileSchema ? &transaction->staged() : nullptr,
+                         navigation_, input_, {}};
     if (mode == ReloadMode::Reset) {
       reload.input = {};
       reload.input.setWindowFocused(input_.windowFocused());
@@ -101,6 +102,12 @@ ReloadResult GameHost::reloadSource(std::string_view source, ReloadMode mode, st
     if (mode == ReloadMode::Preserve) {
       nextState = script::remapValue(instance_.state, vm_.interner(), loaded.vm.interner(), script::Transfer::Reload);
       loaded.vm.restoreRandom(vm_.randomState());
+      if (instance_.active && loaded.definition.migrateFn.function()) {
+        // Only now is the protected profile identity known. The hook sees the
+        // same staged store as compilation and never writes through to live data.
+        if (transaction) loaded.vm.setProfile(&transaction->staged());
+        nextState = loaded.vm.call(loaded.definition.migrateFn, {nextState, loaded.definition.initialState});
+      }
       if (transaction && !transaction->commit()) fail(profile_->error());
     } else {
       // Reset starts from the compiled seed and discards compilation effects,
@@ -110,6 +117,7 @@ ReloadResult GameHost::reloadSource(std::string_view source, ReloadMode mode, st
       loaded.vm.pendingHaptic.reset();
       instance_.accumulator = 0;
     }
+    loaded.vm.setProfile(profile_);
     input_ = std::move(reload.input);
     navigation_ = std::move(reload.navigation);
     vm_ = std::move(loaded.vm);
@@ -172,7 +180,7 @@ GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::str
 
   loaded.definition = extractDefinition(loaded.vm, *metadata);
   loaded.assets.loadManifest(loaded.definition.assetManifest, loaded.vm.interner());
-  loaded.vm.setProfile(profile_);
+  if (!reload) loaded.vm.setProfile(profile_);
   return loaded;
 }
 
@@ -349,6 +357,14 @@ GameDefinition GameHost::extractDefinition(script::VM& vm, const script::Value& 
   if (definition.viewFn.kind != script::ValueKind::Function &&
       definition.viewFn.kind != script::ValueKind::NativeFunction) {
     fail("game :view must resolve to a function");
+  }
+
+  const auto migration = metadata.map()->find(vm.interner().intern(":migrate"));
+  if (migration != metadata.map()->end()) {
+    definition.migrateFn = resolveMetadataValue(vm, migration->second, ":migrate");
+    const auto* hook = definition.migrateFn.function();
+    if (!hook || hook->code->params.size() != 2)
+      fail("game :migrate must resolve to a script function taking old state and initial state");
   }
 
   auto assets = metadata.map()->find(vm.interner().intern(":assets"));

@@ -19,6 +19,7 @@ struct GameDefinition {
   bool gameHandlesPause = false;
 
   script::Value initialState;
+  script::Value migrateFn;
   script::Value updateFn;
   script::Value viewFn;
   script::Value assetManifest;

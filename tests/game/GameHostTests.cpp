@@ -476,6 +476,39 @@ void testForcedReload() {
   std::filesystem::remove_all(root);
 }
 
+std::string migratingGame(const std::string& hook) {
+  return R"(
+    (game reloadable :title "Changed" :size [160 120]
+      :initial {:x 20 :new :default} :migrate migrate :update advance :view draw)
+    (defn advance [dt s] s)
+    (defn draw [s] empty)
+  )" + hook;
+}
+
+void testReloadMigration() {
+  using glyph::game::ReloadMode;
+  glyph::game::GameHost host;
+  glyph::profile::ProfileStore store;
+  host.setProfile(&store);
+  host.loadSource(reloadableGame("#fff"));
+  host.tick(glyph::game::GameHost::fixedDt);
+  const auto changed = migratingGame(R"(
+    (defn migrate [old initial]
+      (do (profile/set :count (+ 1 (profile/get :count 0)))
+          (assoc initial :x (:x old))))
+  )");
+  require(host.reloadSource(changed).success, "migrate remapped old state into new defaults");
+  const auto& fields = *host.state().map();
+  auto key = [&](const char* name) { return host.vm().interner().intern(name); };
+  require(fields.at(key(":x")).number == 1 && fields.at(key(":new")).id == key(":default") &&
+          !fields.contains(key(":tag")), "hook adds new defaults and removes obsolete fields");
+  const auto invalid = host.reloadSource(migratingGame("(defn migrate [only] only)"));
+  require(!invalid.success && invalid.error.find(":migrate") != std::string::npos, "reject wrong migration arity");
+  require(host.reloadSource(changed, ReloadMode::Reset).success &&
+          host.state().map()->at(key(":x")).number == 20, "reset bypasses migration");
+  requireNumber(host.vm().evalSource("(profile/get :count 0)"), 1, "migration committed exactly once");
+}
+
 void testReloadEffects() {
   const auto path = std::filesystem::temp_directory_path() /
       ("glyph-reload-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -639,6 +672,7 @@ int main() {
     testAssetsRenderingAndAudioQueue();
     testHotReloadPreservesStateAndSwapsCode();
     testForcedReload();
+    testReloadMigration();
     testReloadEffects();
     testReloadInput();
     testHotReloadFailureKeepsOldCodeRunning();
