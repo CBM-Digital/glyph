@@ -150,6 +150,7 @@ private:
   std::vector<std::vector<Value>> arguments_;
 
   Value resolveSymbol(StringId id, const Env& env) const;
+  Value dispatch(const Value& callee, const std::vector<Value>& args);
   Value invoke(const Value& callee, const std::vector<Value>& args);
   Value evalList(const AstPtr& node, const std::shared_ptr<Env>& env);
   Value evalDef(const AstPtr& node, const std::shared_ptr<Env>& env);

@@ -31,6 +31,8 @@ enum class ValueKind : unsigned char {
 };
 
 struct FunctionCode {
+  SourceSpan span;
+  StringId name;
   std::vector<StringId> params;
   std::vector<AstPtr> body;
 };
@@ -84,7 +86,7 @@ public:
   static Value vectorValue(std::vector<Value> values);
   static Value mapValue(std::map<StringId, Value> values);
   static Value functionValue(std::vector<StringId> params, std::vector<AstPtr> body,
-                             std::shared_ptr<Env> closure);
+                             std::shared_ptr<Env> closure, SourceSpan span = {}, StringId name = 0);
   static Value nativeValue(StringId name, NativeFn fn, int minArgs = 0, int maxArgs = -1);
 
 private:

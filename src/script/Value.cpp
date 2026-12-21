@@ -136,13 +136,13 @@ const Value* Value::field(StringId key) const {
 }
 
 Value Value::functionValue(std::vector<StringId> params, std::vector<AstPtr> body,
-                           std::shared_ptr<Env> closure) {
+                           std::shared_ptr<Env> closure, SourceSpan span, StringId name) {
   runtime::StorageScope storage(runtime::Storage::Values);
   Value out;
   out.kind = ValueKind::Function;
   out.hasFunction_ = true;
   out.hasUnbound_ = !closure;
-  auto code = std::make_shared<FunctionCode>(std::move(params), std::move(body));
+  auto code = std::make_shared<FunctionCode>(std::move(span), name, std::move(params), std::move(body));
   out.object_ = std::make_shared<FunctionObject>(std::move(code), std::move(closure));
   return out;
 }

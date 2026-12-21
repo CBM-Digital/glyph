@@ -1,4 +1,4 @@
-#include "runtime/AllocationProfile.h"
+#include "script/FunctionProfile.h"
 #include "script/VM.h"
 
 #include "script/Error.h"
@@ -398,7 +398,7 @@ Value VM::evalDefn(const AstPtr& node, const std::shared_ptr<Env>& env) {
 
   auto params = readParamList(node->children[2], "defn");
   std::vector<AstPtr> body(node->children.begin() + 3, node->children.end());
-  Value function = Value::functionValue(std::move(params), std::move(body), env);
+  Value function = Value::functionValue(std::move(params), std::move(body), env, node->span, node->children[1]->id);
   env->define(node->children[1]->id, function);
   return function;
 }
@@ -410,7 +410,7 @@ Value VM::evalFn(const AstPtr& node, const std::shared_ptr<Env>& env) {
 
   auto params = readParamList(node->children[1], "fn");
   std::vector<AstPtr> body(node->children.begin() + 2, node->children.end());
-  return Value::functionValue(std::move(params), std::move(body), env);
+  return Value::functionValue(std::move(params), std::move(body), env, node->span);
 }
 
 std::shared_ptr<Env> VM::acquireScope(const std::shared_ptr<Env>& parent) {
@@ -607,6 +607,14 @@ Value VM::call(Value callee, const std::vector<Value>& args) {
 }
 
 Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
+  if (FunctionProfile::active && (callee.function() || callee.native())) {
+    FunctionProfile::Call call(*FunctionProfile::active, callee, interner_);
+    return dispatch(callee, args);
+  }
+  return dispatch(callee, args);
+}
+
+Value VM::dispatch(const Value& callee, const std::vector<Value>& args) {
   if (callee.kind == ValueKind::Keyword) {
     if (args.empty() || args.size() > 2 || args[0].kind != ValueKind::Map) {
       throw RuntimeError("keyword call expects a map and optional fallback");
