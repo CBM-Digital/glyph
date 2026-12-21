@@ -1497,7 +1497,7 @@ void finishLetterbox(SDLState& sdl) {
 // SDL owns the texture until renderer teardown. Reuse it across window resizes.
 // A frame without a clear may depend on the previous backbuffer, so keep it direct.
 template<class Draw>
-bool drawFrame(SDLState& sdl, bool logical, bool blackBars,
+static bool drawFrameImpl(SDLState& sdl, bool logical, bool blackBars,
                const std::vector<render::DrawCommand>& commands, Draw draw) {
   auto* renderer = sdl.renderer;
   auto paint = [&] {
@@ -1552,6 +1552,13 @@ bool drawFrame(SDLState& sdl, bool logical, bool blackBars,
   ok = ok && !SDL_RenderCopy(renderer, frame, nullptr, &fit);
   if (SDL_RenderSetLogicalSize(renderer, w, h)) throw std::runtime_error(SDL_GetError());
   return ok || direct();
+}
+
+// Keep the in-frame lambda statically dispatched while allowing external
+// callers to supply a painter without instantiating the renderer in a header.
+bool drawFrame(SDLState& sdl, bool logical, bool blackBars,
+               const std::vector<render::DrawCommand>& commands, const std::function<void()>& draw) {
+  return drawFrameImpl(sdl, logical, blackBars, commands, std::ref(draw));
 }
 
 static Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y) {
@@ -2289,9 +2296,8 @@ void SDLSession::Impl::drawScene() {
 
 // Render the opted-in world once. Only publish its slot after presenting the
 // complete frame. A pinned slot is never reused, even during live resize.
-template<class Overlay>
 void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawCommand>& commands,
-                  bool logicalSoftware, bool blackBars, Overlay overlay) {
+                  bool logicalSoftware, bool blackBars, const std::function<void()>& overlay) {
   using Type = render::DrawCommandType;
   auto& targets = sdl.capture;
   auto& state = *vm.capture;
@@ -2310,7 +2316,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
   state.supported = SDL_RenderTargetSupported(renderer);
   state.unavailable = ":no-frame";
   if (boundary == commands.end() && !playback) {
-    drawFrame(sdl, logicalSoftware, blackBars, commands, [&] {
+    drawFrameImpl(sdl, logicalSoftware, blackBars, commands, [&] {
       renderCommands(sdl, vm.interner(), commands);
       overlay();
     });

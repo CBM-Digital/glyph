@@ -1,5 +1,15 @@
 // Exercise the real SDL event adapter with synthetic events, without a display.
-#include "platform/SDLDesktopApp.cpp"
+#include "platform/SDLInternal.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <iostream>
+#include <map>
+#include <random>
 #include <stdexcept>
 using namespace glyph;
 

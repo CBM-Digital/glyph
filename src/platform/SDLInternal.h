@@ -19,6 +19,7 @@
 #include <atomic>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -196,5 +197,9 @@ SDL_Rect fittedViewport(int width, int height, int logicalW, int logicalH, bool 
 void renderCommands(SDLState& sdl, const StringInterner& interner,
                     const std::vector<render::DrawCommand>& commands);
 void finishLetterbox(SDLState& sdl);
+bool drawFrame(SDLState& sdl, bool logical, bool blackBars,
+               const std::vector<render::DrawCommand>& commands, const std::function<void()>& draw);
+void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawCommand>& commands,
+                  bool logicalSoftware, bool blackBars, const std::function<void()>& overlay);
 
 } // namespace glyph::platform
