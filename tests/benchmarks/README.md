@@ -75,3 +75,17 @@ The engine at `1898f83` and harness at `17a57a5` produced these median milliseco
 Other work on the host affected absolute timings. Android batch means ranged from 24.23 to 77.52 ms in debug and 3.73 to 9.41 ms optimized. A separate Firefox run overlapping compilation and emulator activity reversed the order (56.25 vs 60.36 ms). Repeat on target hardware before estimating any frame rate gain.
 
 Both APKs launched and rendered Dots. The optimized APK was 1,780,674 bytes versus 2,443,979 debug. Both contained the same script and 12 notices, seven arm64 libraries and the same local debug certificate. Only debug had the debuggable flag. The native-EH player saved 103,418 bytes across JS and Wasm (11,885 bytes when gzipped separately at level 9). All three engines passed the native-EH arcade smoke test and reported identical parse, update and view errors in both modes. Older browsers and embedded WebViews were untested. The stock web build now uses native EH. Run `tools/build-web.sh --no-wasm-exceptions` for the compatibility build.
+
+## Phase 2 comparison on Apple M1
+
+The same host ran the Phase 1 baseline (`d1215c0`) and Phase 2 runtime (`cf2dd62`) in alternating order. Native Dots numbers are medians of 15 batch means per build. Chromium 145 used the Web procedure above with both revisions in the same forward and reverse sequence. These measurements cover update plus view and compilation.
+
+| Dots, ms/frame | Phase 1 | Phase 2 |
+| --- | ---: | ---: |
+| macOS Release | 0.2497 | 0.2066 |
+| Chromium compatibility exceptions | 1.7246 | 1.4066 |
+| Chromium native Wasm exceptions | 0.3171 | 0.2413 |
+
+The compatibility slowdown was concentrated in per-expression evaluation bookkeeping. In diagnostic builds of Phase 1, omitting the script call-depth guard alone gave 1.7192 ms. Bypassing the expression guard and its depth bookkeeping gave 1.4738 ms. Those experiments weakened limits and were discarded. Moving exceptional depth restoration to the public VM boundaries while retaining all limits (`2615766`) gave 1.6200 ms. Reusing callback arguments and compiling flat render fields accounted for further gains. Keep native Wasm exceptions as the default. Older WebViews still need testing on device.
+
+Ordinary allocation requests fell from 1,184 to 279 per Dots frame and requested bytes from 220,776 to 180,688. The SDL software label benchmark measured 27.81 µs cold and 2.95 µs warm. These results depend on the allocator, CPU load and renderer.
