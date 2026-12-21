@@ -1,0 +1,31 @@
+# Let the real CLI produce the reference trace without touching checked-in snapshots.
+string(RANDOM LENGTH 12 suffix)
+set(project "${CMAKE_CURRENT_BINARY_DIR}/parity-${suffix}")
+file(COPY "${CMAKE_CURRENT_LIST_DIR}/" DESTINATION "${project}" FILES_MATCHING PATTERN "*.glyph" PATTERN "*.tone")
+file(MAKE_DIRECTORY "${project}/tests")
+set(suite "${project}/tests/trace.test.glyph")
+file(WRITE "${suite}" [=[
+(test "trace" (fn []
+  (test/play [[:press :confirm] [:wait 3]])
+  (test/eq (test/scene) "game.glyph")
+  (test/snapshot "steps" (test/state))))
+]=])
+execute_process(COMMAND "${GLYPH}" test --update-snapshots WORKING_DIRECTORY "${project}"
+                RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT result EQUAL 0)
+  message(FATAL_ERROR "Reference trace failed\n${out}${err}")
+endif()
+foreach(action cancel secondary)
+  file(WRITE "${suite}" "(test \"error\" (fn [] (test/play [[:press :${action}]])))")
+  execute_process(COMMAND "${GLYPH}" test WORKING_DIRECTORY "${project}"
+                  RESULT_VARIABLE result ERROR_VARIABLE err)
+  if(NOT result EQUAL 1 OR NOT err MATCHES "tick 1")
+    message(FATAL_ERROR "Expected a tick-one diagnostic for ${action}\n${err}")
+  endif()
+  file(WRITE "${project}/${action}.log" "${err}")
+endforeach()
+execute_process(COMMAND "${ADAPTER}" --parity "${project}" RESULT_VARIABLE result)
+if(NOT result EQUAL 0)
+  message(FATAL_ERROR "SDL simulation diverged from the runner in ${project}")
+endif()
+file(REMOVE_RECURSE "${project}")

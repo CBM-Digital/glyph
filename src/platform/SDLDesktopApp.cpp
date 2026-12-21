@@ -578,7 +578,22 @@ static void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
   }
 }
 
-void clearLoadedAssets(SDLState& sdl) {
+#if GLYPH_HAS_SDL_MIXER
+// Channel zero belongs to scene music. Keep one-shot samples alive until
+// their last playback finishes, even when a pop destroys the owning host.
+static void releaseFinishedSounds(SDLState& sdl) {
+  if (sdl.finishingSounds.empty()) return;
+  const int channels = Mix_AllocateChannels(-1);
+  std::erase_if(sdl.finishingSounds, [channels](Mix_Chunk* chunk) {
+    for (int i = 1; i < channels; ++i)
+      if (Mix_Playing(i) && Mix_GetChunk(i) == chunk) return false;
+    Mix_FreeChunk(chunk);
+    return true;
+  });
+}
+#endif
+
+void clearLoadedAssets(SDLState& sdl, [[maybe_unused]] bool keepPlayingSounds) {
   for (auto& [_, texture] : sdl.textures) {
     SDL_DestroyTexture(texture.filtered);
     if (texture.texture) {
@@ -602,15 +617,13 @@ void clearLoadedAssets(SDLState& sdl) {
   }
   sdl.fonts.clear();
 #if GLYPH_HAS_SDL_MIXER
-  Mix_HaltChannel(-1);
+  Mix_HaltChannel(keepPlayingSounds ? 0 : -1);
   Mix_HaltMusic();
-  for (auto& [_, chunk] : sdl.pitched) Mix_FreeChunk(chunk);
+  for (auto& [_, chunk] : sdl.pitched) sdl.finishingSounds.push_back(chunk);
   sdl.pitched.clear();
-  for (auto& [_, chunk] : sdl.chunks) {
-    if (chunk) {
-      Mix_FreeChunk(chunk);
-    }
-  }
+  for (auto& [_, chunk] : sdl.chunks)
+    if (chunk) sdl.finishingSounds.push_back(chunk);
+  releaseFinishedSounds(sdl);
   sdl.chunks.clear();
   for (auto& [_, music] : sdl.music) {
     if (music) {
@@ -722,6 +735,7 @@ static void processAudio(SDLState& sdl, game::GameHost& host) {
   const auto mute=host.vm().profile()?host.vm().profile()->get(":muted",script::Value::booleanValue(false),host.vm().interner()):script::Value::booleanValue(false);
   const bool muted=mute.kind==script::ValueKind::Bool && mute.boolean;
 #if GLYPH_HAS_SDL_MIXER
+  releaseFinishedSounds(sdl);
   if(muted) Mix_Volume(-1,0);
   Mix_Volume(0, muted ? 0 : static_cast<int>(sdl.musicVolume * MIX_MAX_VOLUME));
   Mix_VolumeMusic(muted?0:static_cast<int>(sdl.musicVolume*MIX_MAX_VOLUME));
@@ -780,7 +794,7 @@ static void processAudio(SDLState& sdl, game::GameHost& host) {
 }
 
 static void activateScene(SDLState& sdl, runtime::RuntimeShell& shell) {
-  clearLoadedAssets(sdl);
+  clearLoadedAssets(sdl, true);
   loadSDLAssets(sdl, shell);
   applySceneWindow(sdl, shell.host());
   for(const auto& asset:shell.host().assets().assets()) {

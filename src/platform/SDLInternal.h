@@ -170,6 +170,7 @@ struct SDLState {
   std::unordered_map<StringId, AudioAsset> audio;
 #if GLYPH_HAS_SDL_MIXER
   bool mixerOpen = false;
+  std::vector<Mix_Chunk*> finishingSounds;
   std::unordered_map<StringId, Mix_Chunk*> chunks;
   std::unordered_map<StringId, Mix_Music*> music;
   std::map<std::pair<StringId,int>, Mix_Chunk*> pitched;
@@ -181,7 +182,7 @@ SDL_Window* createSceneWindow(const game::GameDefinition& scene, const SDLAppOpt
 
 TextureAsset textureFromPixels(SDL_Renderer* renderer, std::vector<Uint32> pixels, int width, int height);
 TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& path, StringId name);
-void clearLoadedAssets(SDLState& sdl);
+void clearLoadedAssets(SDLState& sdl, bool keepPlayingSounds = false);
 #if GLYPH_HAS_SDL_MIXER
 void SDLCALL filterOutput(void* data, Uint8* stream, int length);
 #endif

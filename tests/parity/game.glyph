@@ -1,0 +1,10 @@
+(game root :title "Root" :size [32 32] :initial [] :update step :view view)
+(defn step [dt state]
+  (let [trace (conj (profile/get :trace []) [:root (pressed? :confirm) (rand-int 10000)])]
+    (profile/set :trace trace)
+    (cond (pressed? :cancel) (navigation/push "missing.glyph")
+          (pressed? :secondary) (do (navigation/push "child.glyph") (navigation/pop))
+          (pressed? :confirm) (navigation/push "child.glyph")
+          :else nil)
+    trace))
+(defn view [state] empty)

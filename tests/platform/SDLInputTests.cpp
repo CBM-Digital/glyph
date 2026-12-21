@@ -848,7 +848,9 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
 #include "PrivateImages.h"
 #include "ImagePreviews.h"
 #include "SoftwareFrame.h"
+#include "SimulationParity.h"
 int main(int argc, char** argv){try {
+ if (argc == 3 && std::string(argv[1]) == "--parity") { testSimulationParity(argv[2]); return 0; }
  if (argc == 3 && std::string(argv[1]) == "--frames") { testFrames(argv[2]); return 0; }
  if (argc >= 2 && std::string(argv[1]) == "--benchmark-frames") {
    benchmarkFrames(argc == 3 && std::string(argv[2]) == "logical");

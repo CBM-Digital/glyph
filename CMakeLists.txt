@@ -366,6 +366,9 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
     add_test(NAME glyph_software_frame_tests COMMAND glyph_platform_tests --frames software)
     add_test(NAME glyph_pixel_lighting_tests COMMAND glyph_platform_tests --lighting software)
     add_test(NAME glyph_platform_tests COMMAND glyph_platform_tests)
+    add_test(NAME glyph_simulation_parity COMMAND "${CMAKE_COMMAND}"
+      "-DGLYPH=$<TARGET_FILE:glyph>" "-DADAPTER=$<TARGET_FILE:glyph_platform_tests>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/parity/compare.cmake")
   endif()
   enable_testing()
   add_test(NAME glyph_test_runner COMMAND glyph test
