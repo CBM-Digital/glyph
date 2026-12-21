@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -749,6 +750,76 @@ static void testPixelLighting(const std::string& driver) {
   SDL_Quit();
 }
 
+static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
+  namespace fs = std::filesystem;
+  const auto check = [](bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+  };
+  const auto root = fs::temp_directory_path() /
+      ("glyph-sdl-reload-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  check(fs::create_directory(root), "create reload fixture");
+  const auto file = root / "game.glyph";
+  const auto source = R"(
+    (game counter :title "Counter" :size [160 120] :assets {:dot "dot.ppm"}
+      :initial 0 :update advance :view draw :migrate migrate)
+    (defn advance [dt s] (+ s 1))
+    (defn draw [s] empty)
+    (defn migrate [old initial] (+ old 10))
+  )";
+  std::ofstream(file) << source;
+  std::ofstream(root / "dot.ppm") << "P3\n1 1\n255\n255 0 0\n";
+  runtime::RuntimeShell shell(file);
+  platform::SDLState sdl;
+  sdl.window = window;
+  sdl.renderer = renderer;
+  bool running = true;
+  auto send = [&](SDL_Keycode key, bool repeat = false, Uint32 type = SDL_KEYDOWN) {
+    SDL_Event event{};
+    event.type = type;
+    event.key.keysym.sym = key;
+    event.key.repeat = repeat;
+    platform::consumeEvent(sdl, shell, event, running);
+    platform::pollReload(sdl, shell, 0);
+  };
+  auto state = [&] { return shell.host().state().number; };
+
+  shell.tick(game::GameHost::fixedDt);
+  send(SDLK_F5);
+  check(state() == 1, "F5 disabled without live reload");
+  sdl.reload = platform::LiveReload{" [dev]"};
+  send(SDLK_F5, true);
+  send(SDLK_F5, false, SDL_KEYUP);
+  check(state() == 1, "ignore repeats and releases");
+  send(SDLK_a);
+  sdl.hapticTarget = platform::HapticTarget::Device;
+  send(SDLK_F5);
+  check(state() == 0 && shell.statusError().empty(), "F5 resets unchanged source without migration");
+  check(sdl.keys.empty() && sdl.hapticTarget == platform::HapticTarget::None, "clear stale input and feedback");
+  int w, h;
+  SDL_RenderGetLogicalSize(renderer, &w, &h);
+  check(w == 160 && h == 120 && std::string(SDL_GetWindowTitle(window)) == "Counter [dev]",
+        "reset updates logical size and window title");
+  check(sdl.textures.size() == 1 && sdl.textures.begin()->second.w == 1, "reset loads sprite");
+
+  shell.tick(game::GameHost::fixedDt);
+  send(SDLK_ESCAPE);
+  check(shell.paused() && state() == 1, "pause before reset");
+  std::ofstream(file) << "(game broken";
+  send(SDLK_F5);
+  check(!shell.statusError().empty() && state() == 1 && sdl.textures.size() == 1,
+        "rejected reset preserves state and assets");
+  const auto brokenTime = fs::last_write_time(file);
+  std::ofstream(file) << source;
+  fs::last_write_time(file, brokenTime + std::chrono::seconds(2));
+  platform::pollReload(sdl, shell, 0.25);
+  check(shell.statusError().empty() && state() == 11, "file watcher recovers in preserve mode");
+  send(SDLK_F5);
+  shell.tick(game::GameHost::fixedDt);
+  check(shell.paused() && sdl.userPaused && state() == 0, "F5 resets without unpausing");
+  platform::clearLoadedAssets(sdl);
+  fs::remove_all(root);
+}
+
 #include "PrivateImages.h"
 #include "ImagePreviews.h"
 #include "SoftwareFrame.h"
@@ -825,6 +896,7 @@ int main(int argc, char** argv){try {
  sdl.window=SDL_CreateWindow("input test",0,0,480,360,SDL_WINDOW_HIDDEN);
  sdl.renderer=SDL_CreateRenderer(sdl.window,-1,SDL_RENDERER_SOFTWARE);
  check(sdl.renderer!=nullptr,"logical renderer initializes");
+ testReloadShortcut(sdl.window, sdl.renderer);
  SDL_RenderSetLogicalSize(sdl.renderer,480,360);
  testSceneLighting(sdl);
  testLetterboxedFinger(sdl,shell);
