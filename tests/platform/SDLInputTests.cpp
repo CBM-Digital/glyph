@@ -948,6 +948,18 @@ int main(int argc, char** argv){try {
    testPixelLighting(argv[2]);
    return 0;
  }
+#if GLYPH_HAS_SDL_TTF
+ if (TTF_Init() != 0) throw std::runtime_error(TTF_GetError());
+ {
+   platform::FontAsset asset;
+   asset.path = GLYPH_SOURCE_DIR "/examples/arcade/assets/fonts/NotoSans-Regular.ttf";
+   for (int size = 8; size < 60; ++size)
+     if (!asset.atSize(size)) throw std::runtime_error(TTF_GetError());
+   if (asset.fonts.size() != asset.capacity || asset.fonts.contains(8) || !asset.atSize(8))
+     throw std::runtime_error("font cache must evict and reopen old sizes");
+ }
+ TTF_Quit();
+#endif
  testHaptics();
  testPauseReasons();
  testWindowFocus();

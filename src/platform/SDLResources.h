@@ -7,6 +7,7 @@
 #include <SDL_ttf.h>
 #endif
 #include <array>
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -39,6 +40,8 @@ struct FontAsset {
 #if GLYPH_HAS_SDL_TTF
   std::string path;
   std::map<int, std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)>> fonts;
+  static constexpr std::size_t capacity = 32;
+  std::deque<int> insertionOrder;
   TTF_Font* atSize(int size);
 #endif
 };

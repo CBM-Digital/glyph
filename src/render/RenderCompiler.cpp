@@ -304,6 +304,8 @@ DrawCommand RenderCompiler::compileText(const script::Value& node) const {
   command.x = numberField(node, ":x");
   command.y = numberField(node, ":y");
   command.scale = numberField(node, ":size", 16.0);
+  if (!std::isfinite(command.scale) || command.scale <= 0 || command.scale > 512)
+    fail("text size must be positive and at most 512");
   command.color = stringField(node, ":color", "#fff");
   return command;
 }

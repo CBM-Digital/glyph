@@ -25,6 +25,12 @@ void testRenderLimits() {
   using glyph::script::Value;
   glyph::script::VM vm;
   glyph::render::RenderCompiler compiler(vm.interner());
+  try {
+    compiler.compile(vm.evalSource(R"((text :value "huge" :x 0 :y 0 :size 100000))"));
+    require(false, "reject oversized font");
+  } catch (const glyph::script::RuntimeError& error) {
+    require(std::string(error.what()).find("text size") != std::string::npos, error.what());
+  }
   for (bool deep : {true, false}) {
     auto tree = Value::nil();
     for (int i = 0; i < (deep ? 130 : 15); ++i)

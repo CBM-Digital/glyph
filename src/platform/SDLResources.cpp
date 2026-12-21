@@ -168,6 +168,11 @@ TTF_Font* FontAsset::atSize(int size) {
   SDL_RWops* stream = SDL_RWFromFile(path.c_str(), "rb");
   TTF_Font* loaded = stream ? TTF_OpenFontRW(stream, 1, size) : nullptr;
   if (!loaded) std::cerr << "warning: could not load font " << path << ": " << TTF_GetError() << '\n';
+  if (fonts.size() >= capacity) {
+    fonts.erase(insertionOrder.front());
+    insertionOrder.pop_front();
+  }
+  insertionOrder.push_back(size);
   fonts.emplace(size, std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)>(loaded, TTF_CloseFont));
   return loaded;
 }
