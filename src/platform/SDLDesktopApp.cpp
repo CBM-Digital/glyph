@@ -110,18 +110,12 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
   case SDL_RENDER_TARGETS_RESET:
     cancelPNG(sdl, shell);
     sdl.capture.reset();
-    sdl.lighting.ambient.clear();
+    sdl.resources.resetTargets();
     break;
   case SDL_RENDER_DEVICE_RESET:
     sdl.resources.invalidateTextures();
     cancelPNG(sdl, shell);
     sdl.capture.reset();
-    SDL_DestroyTexture(sdl.softwareFrame);
-    sdl.softwareFrame = nullptr;
-    SDL_DestroyTexture(sdl.lighting.radial);
-    SDL_DestroyTexture(sdl.lighting.map);
-    for (auto mask : sdl.lighting.masks) SDL_DestroyTexture(mask.texture);
-    sdl.lighting = {};
     break;
   case SDL_QUIT:
     running = false;

@@ -160,7 +160,7 @@ void testCapture(platform::SDLState& sdl) {
                          (camera :x 0 :y 0 (sprite :image :icon :x 70 :y 20))))");
       require(frozen == present(), "another world or UI mutated pinned pixels");
       int tw, th;
-      require(!SDL_QueryTexture(sdl.capture.slots[vm.capture->pinned], nullptr, nullptr, &tw, &th)
+      require(!SDL_QueryTexture(sdl.capture.slots[vm.capture->pinned].get(), nullptr, nullptr, &tw, &th)
               && tw == 320 && th == 180, "wrong retained dimensions");
     }
     platform::setLifecyclePaused(sdl, shell, true);
@@ -217,8 +217,8 @@ void testFrames(const std::string& driver) {
         if (used != (logical && software && fit.w > 640) || SDL_GetRenderTarget(renderer))
           throw std::runtime_error("unexpected render path");
         if (used) {
-          if (cached && cached != sdl.softwareFrame) throw std::runtime_error("frame target not reused");
-          cached = sdl.softwareFrame;
+          if (cached && cached != sdl.resources.softwareFrame.get()) throw std::runtime_error("frame target not reused");
+          cached = sdl.resources.softwareFrame.get();
         }
         int lw, lh;
         SDL_RenderGetLogicalSize(renderer, &lw, &lh);
@@ -289,25 +289,23 @@ void testFrames(const std::string& driver) {
     SDL_RenderSetLogicalSize(renderer, 320, 180);
     if (!scene.draw(sdl, true)) throw std::runtime_error("logical resize failed");
     int tw, th;
-    if (SDL_QueryTexture(sdl.softwareFrame, nullptr, nullptr, &tw, &th) || tw != 320 || th != 180)
+    if (SDL_QueryTexture(sdl.resources.softwareFrame.get(), nullptr, nullptr, &tw, &th) || tw != 320 || th != 180)
       throw std::runtime_error("wrong target size");
-    SDL_DestroyTexture(sdl.softwareFrame);
     // Force a real SDL target bind failure with a non-target texture.
-    sdl.softwareFrame = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 320, 180);
+    sdl.resources.softwareFrame.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 320, 180));
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
-    if (!sdl.softwareFrame || scene.draw(sdl, true) || SDL_GetRenderTarget(renderer))
+    if (!sdl.resources.softwareFrame || scene.draw(sdl, true) || SDL_GetRenderTarget(renderer))
       throw std::runtime_error("unsafe target fallback");
     SDL_Rect control{25, 25, 1, 1};
     Uint32 pixel;
     if (SDL_RenderReadPixels(renderer, &control, SDL_PIXELFORMAT_ARGB8888, &pixel, 4) ||
         (pixel & 0xffffff) != 0xffffff)
       throw std::runtime_error("fallback did not draw");
-    SDL_DestroyTexture(sdl.softwareFrame);
-    sdl.softwareFrame = nullptr;
+    sdl.resources.softwareFrame = nullptr;
     scene.commands.erase(scene.commands.begin() + 1);
-    if (scene.draw(sdl, true) || sdl.softwareFrame) throw std::runtime_error("uncleared frame redirected");
-  } else if (sdl.softwareFrame)
+    if (scene.draw(sdl, true) || sdl.resources.softwareFrame) throw std::runtime_error("uncleared frame redirected");
+  } else if (sdl.resources.softwareFrame)
     throw std::runtime_error("accelerated renderer allocated software target");
   testCapture(sdl);
   testPrivateImages(sdl);

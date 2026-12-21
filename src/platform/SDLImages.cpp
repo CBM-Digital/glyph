@@ -9,8 +9,7 @@ namespace glyph::platform {
 void CaptureTargets::releaseTextures() {
   for (auto& entry : uploaded) SDL_DestroyTexture(entry.second);
   uploaded.clear();
-  for (auto& slot : slots)
-    if (slot) SDL_DestroyTexture(std::exchange(slot, nullptr));
+  for (auto& slot : slots) slot.reset();
 }
 
 void CaptureTargets::activate(const std::shared_ptr<script::CaptureState>& scene) {
@@ -20,8 +19,7 @@ void CaptureTargets::activate(const std::shared_ptr<script::CaptureState>& scene
     // target. Loaded images and previews can be uploaded again from CPU pixels.
     if (owner->live && owner->pinned >= 0) {
       const auto i = owner->pinned;
-      suspended.push_back({owner, {slots[i], SDL_DestroyTexture}, margins[i]});
-      slots[i] = nullptr;
+      suspended.push_back({owner, std::move(slots[i]), margins[i]});
     }
     owner->presented = -1;
     owner->read = {};
@@ -33,7 +31,7 @@ void CaptureTargets::activate(const std::shared_ptr<script::CaptureState>& scene
     auto previous = frame.scene.lock();
     if (!previous || !previous->live) return true;
     if (previous != scene) return false;
-    slots[scene->pinned] = frame.texture.release();
+    slots[scene->pinned] = std::move(frame.texture);
     margins[scene->pinned] = frame.margin;
     return true;
   });
@@ -64,7 +62,7 @@ void CaptureTargets::releaseUnusedImages() {
 SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::ImageHandle>& handle) {
   auto& targets = sdl.capture;
   auto& state = *targets.owner;
-  if (handle && handle == state.live) return targets.slots[state.pinned];
+  if (handle && handle == state.live) return targets.slots[state.pinned].get();
   auto preview = state.previews.find(handle);
   if (!handle || (handle != state.loaded && preview == state.previews.end())) {
     state.error = ":invalid-image";
@@ -95,7 +93,7 @@ void bindImages(SDLState& sdl, script::VM& vm, profile::ImageStore& store) {
     if (!handle) return {};
     if (handle == state.loaded) return state.pixels;
     if (handle != state.live || state.pinned < 0 || sdl.capture.owner.get() != &state) return {};
-    auto* texture = sdl.capture.slots[state.pinned];
+    auto* texture = sdl.capture.slots[state.pinned].get();
     profile::Pixels image;
     if (!texture || SDL_QueryTexture(texture, nullptr, nullptr, &image.width, &image.height))
       throw std::runtime_error(SDL_GetError());

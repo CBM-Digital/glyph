@@ -485,12 +485,12 @@ static void testSceneLighting(platform::SDLState& sdl) {
         pixel(150) != 0xffffff) throw std::runtime_error("lighting scope or falloff failed");
   };
   verify();
-  if (!sdl.lighting.fallback) throw std::runtime_error("software renderer should use halos");
+  if (!sdl.resources.lighting.fallback) throw std::runtime_error("software renderer should use halos");
   // Exercise the same target pass on the dummy driver, including cache reuse.
-  sdl.lighting.fallback = false;
+  sdl.resources.lighting.fallback = false;
   verify();
   verify();
-  if (!sdl.lighting.map || sdl.lighting.fallback || sdl.lighting.lights.size() != 1)
+  if (!sdl.resources.lighting.map || sdl.resources.lighting.fallback || sdl.resources.lighting.lights.size() != 1)
     throw std::runtime_error("lightmap was not populated");
   const auto off = compiler.compile(vm.evalSource(R"(
     (lighting :ambient "#333" (clear "#fff")
@@ -780,10 +780,11 @@ static void testPixelLighting(const std::string& driver) {
         if ((aligned && mixed) || (!aligned && scale > 1 && !mixed) ||
             (pixels[scale * w + scale] & 0xffffff) != 0xffffff ||
             pixels[80 * scale * w + (100 - pan) * scale] == pixels.back() ||
-            (sdl.lighting.fallback != (driver == "software")))
+            (sdl.resources.lighting.fallback != (driver == "software")))
           throw std::runtime_error("incorrect lighting pixels or backend");
       }
     }
+    sdl.resources.release();
     SDL_DestroyRenderer(sdl.renderer);
     SDL_DestroyWindow(sdl.window);
   }
@@ -1037,6 +1038,7 @@ int main(int argc, char** argv){try {
  check(ski.input().axis(ski.host().vm().interner().intern(":move-x"))==1,"releasing jump preserves steering");
  platform::setLifecyclePaused(sdl,ski,true);
  check(ski.input().axis(ski.host().vm().interner().intern(":move-x"))==0 && !sdl.input.steeringFinger,"background cancels touch contacts");
+ sdl.resources.release();
  SDL_DestroyRenderer(sdl.renderer);SDL_DestroyWindow(sdl.window);SDL_Quit();
  std::cout<<"SDL input adapter tests passed\n";
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

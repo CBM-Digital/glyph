@@ -33,38 +33,9 @@ struct Color {
   Uint8 a = 255;
 };
 
-struct Light {
-  float x, y, radius;
-  Uint8 red, green, blue, alpha;
-  bool operator==(const Light&) const = default;
-};
-
-struct LightingCache {
-  SDL_Texture* radial = nullptr;
-  SDL_Texture* map = nullptr;
-  int width = 0, height = 0;
-  bool fallback = false;
-  bool alignedMap = false;
-  // At most eight reusable white masks. Colour, intensity and position can
-  // animate without regenerating or uploading a texture.
-  struct Mask { int size = 0; SDL_Texture* texture = nullptr; };
-  std::array<Mask, 8> masks{};
-  size_t nextMask = 0;
-  std::string ambient;
-  std::vector<Light> lights;
-
-  bool prepare(SDL_Renderer* renderer, int w, int h, bool aligned = false);
-
-  SDL_Texture* pixelMask(SDL_Renderer* renderer, int size);
-
-  bool draw(SDL_Renderer* renderer, const Light& light, float sx, float sy, float gain, bool aligned = false);
-
-  bool composite(SDL_Renderer* renderer, const std::string& tint, const std::vector<Light>& points);
-};
-
 struct CaptureTargets {
   std::shared_ptr<script::CaptureState> owner;
-  SDL_Texture* slots[2]{};
+  Texture slots[2];
   std::map<std::shared_ptr<script::ImageHandle>, SDL_Texture*> uploaded;
   Color margins[2]{};
 
@@ -75,7 +46,7 @@ struct CaptureTargets {
 private:
   struct PinnedFrame {
     std::weak_ptr<script::CaptureState> scene;
-    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture;
+    Texture texture;
     Color margin;
   };
   std::vector<PinnedFrame> suspended;
@@ -92,8 +63,6 @@ struct SDLState {
   std::optional<LiveReload> reload;
   CaptureTargets capture;
   PNGSession png;
-  LightingCache lighting;
-  SDL_Texture* softwareFrame = nullptr;
   SDL_Window* window = nullptr;
   SDL_Renderer* renderer = nullptr;
 #ifdef __EMSCRIPTEN__

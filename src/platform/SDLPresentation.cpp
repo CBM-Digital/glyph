@@ -26,72 +26,11 @@ struct Transform {
 
 static Color parseColor(const std::string& value);
 
-bool LightingCache::prepare(SDL_Renderer* renderer, int w, int h, bool aligned) {
-  if (!radial) {
-    std::array<Uint32, 64 * 64> pixels{};
-    for (int y = 0; y < 64; ++y) {
-      for (int x = 0; x < 64; ++x) {
-        const double t = std::max(0., 1 - std::hypot(x - 31.5, y - 31.5) / 31.5);
-        pixels[y * 64 + x] = (Uint32(255 * t * t) << 24) | 0xffffff;
-      }
-    }
-    radial = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 64, 64);
-    if (!radial || SDL_UpdateTexture(radial, nullptr, pixels.data(), 64 * sizeof(Uint32)) < 0) {
-      SDL_DestroyTexture(radial);
-      radial = nullptr;
-      return false;
-    }
-    SDL_RendererInfo info{};
-    fallback = SDL_GetRendererInfo(renderer, &info) < 0 || !(info.flags & SDL_RENDERER_ACCELERATED)
-               || !SDL_RenderTargetSupported(renderer);
-    if (SDL_SetTextureBlendMode(radial, SDL_BLENDMODE_ADD) < 0) {
-      SDL_SetTextureBlendMode(radial, SDL_BLENDMODE_BLEND);
-      fallback = true;
-    }
-  }
-  if (fallback || w <= 0 || h <= 0) return false;
-  if (map && width == w && height == h && alignedMap == aligned) return true;
-  SDL_DestroyTexture(map);
-  alignedMap = aligned;
-  width = w;
-  height = h;
-  ambient.clear();
-  map = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
-                          aligned ? w : (w + 1) / 2, aligned ? h : (h + 1) / 2);
-  if (!map || SDL_SetTextureBlendMode(map, SDL_BLENDMODE_MOD) < 0 ||
-      SDL_SetTextureScaleMode(map, aligned ? SDL_ScaleModeNearest : SDL_ScaleModeLinear) < 0) fallback = true;
-  return !fallback;
-}
-
-SDL_Texture* LightingCache::pixelMask(SDL_Renderer* renderer, int size) {
-  for (const auto& mask : masks)
-    if (mask.size == size) return mask.texture;
-  std::vector<Uint32> pixels(size * size);
-  for (int y = 0; y < size; ++y) {
-    for (int x = 0; x < size; ++x) {
-      const double t = std::max(0., 1 - std::hypot(2.0 * x + 1 - size, 2.0 * y + 1 - size) / size);
-      pixels[y * size + x] = (Uint32(255 * t * t) << 24) | 0xffffff;
-    }
-  }
-  SDL_BlendMode blend;
-  auto* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, size, size);
-  if (!texture || SDL_UpdateTexture(texture, nullptr, pixels.data(), size * sizeof(Uint32)) < 0 ||
-      SDL_GetTextureBlendMode(radial, &blend) < 0 || SDL_SetTextureBlendMode(texture, blend) < 0 ||
-      SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest) < 0) {
-    SDL_DestroyTexture(texture);
-    return nullptr;
-  }
-  auto& slot = masks[nextMask++ % masks.size()];
-  SDL_DestroyTexture(slot.texture);
-  slot = {size, texture};
-  return texture;
-}
-
 bool LightingCache::draw(SDL_Renderer* renderer, const Light& light, float sx, float sy, float gain, bool aligned) {
   if (!radial) return false;
   SDL_FRect dst{(light.x - light.radius) * sx, (light.y - light.radius) * sy,
                 2 * light.radius * sx, 2 * light.radius * sy};
-  auto* texture = radial;
+  auto* texture = radial.get();
   if (aligned) {
     // Integral logical bounds and an integral number of logical pixels per
     // texel keep every nearest-neighbour sample on the presentation grid.
@@ -113,7 +52,7 @@ bool LightingCache::draw(SDL_Renderer* renderer, const Light& light, float sx, f
 bool LightingCache::composite(SDL_Renderer* renderer, const std::string& tint, const std::vector<Light>& points) {
   if (ambient != tint || lights != points) {
     auto* previous = SDL_GetRenderTarget(renderer);
-    if (SDL_SetRenderTarget(renderer, map) < 0) return false;
+    if (SDL_SetRenderTarget(renderer, map.get()) < 0) return false;
     const auto color = parseColor(tint);
     bool ok = SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255) == 0 &&
               SDL_RenderClear(renderer) == 0;
@@ -124,7 +63,7 @@ bool LightingCache::composite(SDL_Renderer* renderer, const std::string& tint, c
     ambient = tint;
     lights = points;
   }
-  return SDL_RenderCopy(renderer, map, nullptr, nullptr) == 0;
+  return SDL_RenderCopy(renderer, map.get(), nullptr, nullptr) == 0;
 }
 
 static int hexValue(char c) {
@@ -483,7 +422,7 @@ static void renderCommands(SDLState& sdl, const StringInterner& interner,
   std::vector<Transform> stack;
   stack.push_back(Transform{});
 
-  auto& cache = sdl.lighting;
+  auto& cache = sdl.resources.lighting;
   int width = 0, height = 0;
   const render::DrawCommand* lighting = nullptr;
   std::vector<Light> points;
@@ -707,7 +646,7 @@ void finishLetterbox(SDLState& sdl) {
   SDL_RenderSetLogicalSize(renderer, logicalW, logicalH);
 }
 
-// SDL owns the texture until renderer teardown. Reuse it across window resizes.
+// Reuse the logical target across physical window resizes.
 // A frame without a clear may depend on the previous backbuffer, so keep it direct.
 template<class Draw>
 static bool drawFrameImpl(SDLState& sdl, bool logical, bool blackBars,
@@ -735,22 +674,8 @@ static bool drawFrameImpl(SDLState& sdl, bool logical, bool blackBars,
         return cmd.type == render::DrawCommandType::Clear;
       })) return direct();
 
-  auto& frame = sdl.softwareFrame;
-  int tw, th;
-  if (frame && (SDL_QueryTexture(frame, nullptr, nullptr, &tw, &th) || tw != w || th != h)) {
-    SDL_DestroyTexture(frame);
-    frame = nullptr;
-  }
-  if (!frame) {
-    frame = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
-    if (!frame || SDL_SetTextureBlendMode(frame, SDL_BLENDMODE_NONE) ||
-        SDL_SetTextureScaleMode(frame, SDL_ScaleModeNearest)) {
-      SDL_DestroyTexture(frame);
-      frame = nullptr;
-      return direct();
-    }
-  }
-  if (SDL_SetRenderTarget(renderer, frame)) return direct();
+  auto* frame = ensureFrameTarget(sdl.resources.softwareFrame, renderer, w, h);
+  if (!frame || SDL_SetRenderTarget(renderer, frame)) return direct();
   paint();
   if (SDL_SetRenderTarget(renderer, nullptr))
     throw std::runtime_error(SDL_GetError());
@@ -850,15 +775,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
       if (SDL_RenderSetLogicalSize(renderer, w, h)) throw std::runtime_error(SDL_GetError());
     } else {
       const int candidate = state.pinned == 0 ? 1 : 0;
-      auto& texture = targets.slots[candidate];
-      if (!texture) {
-        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
-        if (texture && (SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE) ||
-                        SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest))) {
-          SDL_DestroyTexture(texture);
-          texture = nullptr;
-        }
-      }
+      auto* texture = ensureFrameTarget(targets.slots[candidate], renderer, w, h);
       if (texture && !SDL_SetRenderTarget(renderer, texture)) {
         renderCommands(sdl, vm.interner(), {commands.begin(), boundary}, SceneViewport(renderer));
         if (SDL_SetRenderTarget(renderer, nullptr)) throw std::runtime_error(SDL_GetError());
