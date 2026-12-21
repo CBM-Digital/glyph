@@ -156,6 +156,37 @@ void testFixedStepClocks() {
   require(shell.host().state().number == 0, "explicit reset clears shell time");
 }
 
+void testNavigationRequests() {
+  using namespace glyph;
+  auto root = runtimeTestRoot();
+  writeRuntimeFixture(root);
+  writeFile(root / "bad.glyph", "(broken");
+  runtime::RuntimeShell shell(root / "index.glyph");
+  for (auto second : {R"((navigation/push "missing.glyph"))", "(navigation/pop)"}) {
+    shell.host().vm().evalSource(std::string(R"((navigation/push "next.glyph"))") + second);
+    require(shell.processNavigation() && shell.currentScenePath() == "next.glyph" &&
+            shell.statusError().find("at most one") != std::string::npos, "first request wins with a diagnostic");
+    shell.host().navigation().pop();
+    require(shell.processNavigation() && shell.statusError().empty(), "subsequent pop clears conflict");
+  }
+  shell.host().navigation().push("missing.glyph");
+  shell.host().navigation().push("next.glyph");
+  require(!shell.processNavigation() && !shell.processNavigation() && shell.sceneDepth() == 1 &&
+          shell.statusError().find("missing.glyph") != std::string::npos &&
+          shell.statusError().find("at most one") != std::string::npos, "invalid first request consumes both");
+  shell.setActionDown(":held", true);
+  shell.host().navigation().push("bad.glyph");
+  require(!shell.processNavigation() && !shell.statusError().empty() &&
+          shell.input().held(shell.host().vm().interner().intern(":held")), "failed scene load keeps input intact");
+  shell.host().navigation().push("next.glyph");
+  require(shell.processNavigation() && shell.statusError().empty(), "successful push clears navigation error");
+  shell.host().navigation().pop();
+  require(shell.processNavigation() && shell.statusError().empty(), "return does not restore stale error");
+  shell.host().navigation().pop();
+  require(!shell.processNavigation() && shell.sceneDepth() == 1 && shell.host().navigation().commands().empty(),
+          "root pop consumes its request");
+}
+
 void testFixedStepTrace() {
   constexpr double dt = glyph::game::GameHost::fixedDt;
   for (bool input : {false, true}) {
@@ -487,6 +518,7 @@ void testRuntimeShellKeepsScenePausedAcrossNavigation() {
 int main() {
   try {
     testFixedStepClocks();
+    testNavigationRequests();
     testFixedStepTrace();
     testIncludes();
     testIncludeReload();

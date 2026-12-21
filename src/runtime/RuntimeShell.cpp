@@ -134,6 +134,7 @@ void RuntimeShell::loadGameBundle(std::shared_ptr<assets::IAssetSource> assetSou
 
   assetSource_ = std::move(assetSource);
   scenes_.clear();
+  navigationError_.clear();
   scenes_.push_back(loadSceneFile(*normalizedEntry));
   paused_ = false;
   accumulator_ = 0;
@@ -195,37 +196,42 @@ void RuntimeShell::setPointerPosition(Vec2 position) { host().input().setPointer
 void RuntimeShell::setSwipe(input::SwipeDirection direction) { host().input().setSwipe(direction); }
 
 bool RuntimeShell::processNavigation() {
-  auto& current = currentScene();
-  const auto commands = current.host.navigation().commands();
-  current.host.navigation().clear();
+  auto& navigation = host().navigation();
+  if (navigation.commands().empty()) return false;
+  const auto command = navigation.commands().front();
+  navigationError_.clear();
+  if (navigation.conflict()) {
+    navigationError_ = currentScenePath() +
+        " requested multiple transitions in one tick. Only the first was considered. "
+        "Issue at most one navigation/push or navigation/pop per tick.";
+  }
+  navigation.clear();
 
-  for (const auto& command : commands) {
-    if (command.type == game::NavigationCommandType::Push) {
-      std::string error;
-      const auto target = resolveScenePath(*assetSource_, current.path, command.target, error);
-      if (!target) {
-        current.statusError = error;
-        return false;
+  if (command.type == game::NavigationCommandType::Push) {
+    std::string error;
+    const auto target = resolveScenePath(*assetSource_, currentScenePath(), command.target, error);
+    std::unique_ptr<Scene> next;
+    if (target) {
+      try {
+        next = loadSceneFile(*target);
+      } catch (const script::ScriptError& failure) {
+        error = failure.what();
       }
-
-      current.host.input().clear();
-      scenes_.push_back(loadSceneFile(*target));
-      host().setPaused(paused_);
-      return true;
     }
-
-    if (command.type == game::NavigationCommandType::Pop) {
-      if (scenes_.size() > 1) {
-        scenes_.pop_back();
-        scenes_.back()->host.input().clear();
-        host().setPaused(paused_);
-        return true;
-      }
+    if (!next) {
+      if (!navigationError_.empty()) navigationError_ += " ";
+      navigationError_ += error;
       return false;
     }
+    input().clear();
+    scenes_.push_back(std::move(next));
+  } else {
+    if (scenes_.size() == 1) return false;
+    scenes_.pop_back();
+    input().clear();
   }
-
-  return false;
+  host().setPaused(paused_);
+  return true;
 }
 
 game::GameHost& RuntimeShell::host() { return currentScene().host; }
@@ -284,11 +290,16 @@ bool RuntimeShell::assetExists(const std::string& assetPath) const {
 
 std::size_t RuntimeShell::sceneDepth() const { return scenes_.size(); }
 
-const std::string& RuntimeShell::statusError() const { return currentScene().statusError; }
+const std::string& RuntimeShell::statusError() const {
+  return navigationError_.empty() ? currentScene().statusError : navigationError_;
+}
 
-void RuntimeShell::setStatusError(std::string error) { currentScene().statusError = std::move(error); }
+void RuntimeShell::setStatusError(std::string error) {
+  navigationError_.clear();
+  currentScene().statusError = std::move(error);
+}
 
-void RuntimeShell::clearStatusError() { currentScene().statusError.clear(); }
+void RuntimeShell::clearStatusError() { setStatusError({}); }
 
 RuntimeShell::Scene& RuntimeShell::currentScene() {
   if (scenes_.empty()) {

@@ -1,8 +1,9 @@
 #pragma once
 
+#include <optional>
+#include <span>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace glyph::game {
 
@@ -18,14 +19,27 @@ struct NavigationCommand {
 
 class NavigationSystem {
 public:
-  void push(std::string target) { commands_.push_back({NavigationCommandType::Push, std::move(target)}); }
-  void pop() { commands_.push_back({NavigationCommandType::Pop, ""}); }
-  void clear() { commands_.clear(); }
+  void push(std::string target) { request({NavigationCommandType::Push, std::move(target)}); }
+  void pop() { request({NavigationCommandType::Pop, ""}); }
+  void clear() {
+    pending_.reset();
+    conflict_ = false;
+  }
 
-  const std::vector<NavigationCommand>& commands() const { return commands_; }
+  bool conflict() const { return conflict_; }
+  std::span<const NavigationCommand> commands() const {
+    if (!pending_) return {};
+    return {&*pending_, 1};
+  }
 
 private:
-  std::vector<NavigationCommand> commands_;
+  void request(NavigationCommand command) {
+    if (pending_) conflict_ = true;
+    else pending_ = std::move(command);
+  }
+
+  std::optional<NavigationCommand> pending_;
+  bool conflict_ = false;
 };
 
 } // namespace glyph::game
