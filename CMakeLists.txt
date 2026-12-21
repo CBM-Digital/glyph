@@ -120,8 +120,14 @@ function(glyph_features target)
   set(GLYPH_FEATURES "${info}" PARENT_SCOPE)
 endfunction()
 
+# Shared adapter sources use the consuming target's SDL feature flags.
+# Keep platform entry points and native bridges on their individual targets.
+set(GLYPH_SDL_SOURCES
+  src/platform/SDLDesktopApp.cpp
+)
+
 if(EMSCRIPTEN)
-  add_executable(glyph_web src/platform/WebApp.cpp src/platform/SDLDesktopApp.cpp)
+  add_executable(glyph_web src/platform/WebApp.cpp ${GLYPH_SDL_SOURCES})
   target_link_libraries(glyph_web PRIVATE glyph_script)
   option(GLYPH_WEB_WASM_EXCEPTIONS "Use native WebAssembly exception handling" ON)
   if(GLYPH_WEB_WASM_EXCEPTIONS)
@@ -179,7 +185,7 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   target_link_libraries(glyph PRIVATE glyph_script Threads::Threads)
 
   if(SDL2_FOUND)
-    target_sources(glyph PRIVATE src/platform/SDLDesktopApp.cpp)
+    target_sources(glyph PRIVATE ${GLYPH_SDL_SOURCES})
     if(APPLE)
       enable_language(OBJCXX)
       target_sources(glyph PRIVATE src/platform/MacBundle.mm src/platform/MacFocus.mm src/platform/AppleExport.mm)
@@ -304,7 +310,7 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   target_link_libraries(glyph_arcade_tests PRIVATE glyph_script)
   target_compile_definitions(glyph_arcade_tests PRIVATE GLYPH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   if(SDL2_FOUND)
-    add_executable(glyph_platform_tests tests/platform/SDLInputTests.cpp src/platform/SDLDesktopApp.cpp)
+    add_executable(glyph_platform_tests tests/platform/SDLInputTests.cpp ${GLYPH_SDL_SOURCES})
     if(APPLE)
       target_sources(glyph_platform_tests PRIVATE src/platform/MacFocus.mm src/platform/AppleExport.mm)
       target_link_libraries(glyph_platform_tests PRIVATE "-framework AppKit")
@@ -551,7 +557,7 @@ if(GLYPH_TARGET_ANDROID)
     src/platform/AndroidApp.cpp
     src/platform/AndroidExport.cpp
     src/platform/AndroidHaptics.cpp
-    src/platform/SDLDesktopApp.cpp
+    ${GLYPH_SDL_SOURCES}
   )
   target_link_libraries(glyph PRIVATE
     glyph_script
@@ -770,7 +776,7 @@ if(GLYPH_TARGET_IOS)
     src/platform/AppleExport.mm
     src/platform/IOSApp.cpp
     src/platform/IOSHaptics.mm
-    src/platform/SDLDesktopApp.cpp
+    ${GLYPH_SDL_SOURCES}
     ${GLYPH_IOS_ARCADE_RESOURCES}
   )
   set_target_properties(glyph_ios PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
