@@ -25,10 +25,16 @@ void testRenderMapSemantics() {
   using namespace glyph::script;
   VM vm;
   glyph::render::RenderCompiler compiler(vm.interner());
+  auto handle = std::make_shared<ImageHandle>();
+  auto key = Value::keywordValue(vm.interner().intern(":image"));
+  auto node = Value::renderMap(vm.interner().intern(":node"), vm.interner().intern(":rect"),
+                               {key, Value::imageValue(handle), key, Value::nil()});
+  require(handle.use_count() == 1, "overridden fields release image handles");
+  require(vm.evalSource("(:x (rect :x 1 :x 9))").number == 9, "last duplicate option wins");
   auto rect = vm.evalSource(R"(
-    (def r (rect :x 1 :y 2 :x 9 :w 3 :h 4 :color "#fff"))
+    (def r (rect :y 2 :x 9 :w 3 :h 4 :color "#fff"))
   )");
-  require(compiler.compile(rect).front().x == 9, "last duplicate option wins");
+  require(compiler.compile(rect).front().x == 9, "flat render field lookup");
   require(vm.evalSource(R"(
     (and (= (:x r) 9) (= (count r) 6)
          (= r {:node :rect :x 9 :y 2 :w 3 :h 4 :color "#fff"})

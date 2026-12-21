@@ -85,6 +85,12 @@ Value Value::renderMap(StringId tag, StringId type, const Vector& options) {
     if (options[i].kind != ValueKind::Keyword) throw RuntimeError("expected keyword");
     // Closure rebinding and cycle accounting require a single owning graph.
     if (options[i + 1].hasFunction_) compact = false;
+    // Overwritten fields must release handles and large values immediately.
+    if (options[i].id == tag) compact = false;
+    if (compact) {
+      for (std::size_t j = 0; j < i; j += 2)
+        if (options[j].id == options[i].id) compact = false;
+    }
   }
   if (!compact) {
     Map entries;
@@ -116,7 +122,6 @@ const Value::Map* Value::materializeMap() const {
 const Value* Value::field(StringId key) const {
   if (compact_) {
     const auto& fields = static_cast<const RenderFields*>(object_.get())->fields;
-    // Last option wins, including an explicit :node override.
     for (auto it = fields.rbegin(); it != fields.rend(); ++it)
       if (it->first == key) return &it->second;
   } else if (const auto* entries = map()) {
