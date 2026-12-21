@@ -69,6 +69,7 @@ add_library(glyph_script
   src/script/Parser.cpp
   src/script/Value.cpp
   src/script/Env.cpp
+  src/script/ClosureCycles.cpp
   src/script/Native.cpp
   src/script/VM.cpp
   src/assets/AssetSource.cpp

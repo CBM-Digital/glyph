@@ -86,6 +86,7 @@ public:
 
 private:
   friend struct Env;
+  friend class VM;
   Value rebind(const Env* from, const std::shared_ptr<Env>& to) const;
   Value withClosure(std::shared_ptr<Env> closure) const;
   // Exactly one heap object can be active. Factories pair its type with

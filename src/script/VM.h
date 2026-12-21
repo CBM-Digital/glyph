@@ -115,6 +115,10 @@ public:
   glyph::game::NavigationSystem* navigation() const;
 
 private:
+  void bind(const std::shared_ptr<Env>& env, StringId name, Value value);
+  void collectCycles();
+  void unload();
+  std::vector<std::weak_ptr<Env>> candidates_;
   ProgramCache* programCache_ = nullptr;
   std::shared_ptr<Env> acquireScope(const std::shared_ptr<Env>& parent);
   void releaseScope(std::shared_ptr<Env>& scope);

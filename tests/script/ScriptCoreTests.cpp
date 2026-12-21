@@ -192,6 +192,36 @@ void testRepeatedClosureLifetime() {
   requireNumber(vm.call(reader, {depth}), 52, "live reader survives temporary closures");
 }
 
+void testDescendantCaptureLifetime() {
+  using namespace glyph::script;
+  std::weak_ptr<Env> root;
+  {
+    VM vm;
+    root = vm.globals();
+    const auto run = vm.evalSource("(fn [] (let [g (let [x 1] (fn [] x))] (g)))");
+    const auto owners = root.use_count();
+    for (int i = 0; i < 1000; ++i) requireNumber(vm.call(run, {}), 1, "child capture");
+    require(root.use_count() == owners, "discarded child captures release their ancestors");
+    {
+      auto readers = vm.evalSource(R"(
+        (let [base 40 table {:read [(let [x 2] (fn [n]
+                (if (= n 0) (+ base x) ((first (:read table)) (- n 1)))))]}]
+          (:read table))
+      )");
+      requireNumber(vm.call(readers.vector()->front(), {Value::numberValue(3)}), 42,
+                    "escaped recursive child reads both scopes");
+    }
+    try {
+      vm.evalSource("(let [g (let [x 1] (fn [] x))] (missing-child))");
+      require(false, "expected error after binding a child");
+    } catch (const RuntimeError& error) {
+      require(std::string(error.what()).find("missing-child") != std::string::npos, "child error");
+    }
+    require(root.use_count() == owners, "unwinding collects discarded and failed child captures");
+  }
+  require(root.expired(), "no descendant cycles after teardown");
+}
+
 void testClosureUnwindAndReuse() {
   using namespace glyph::script;
   VM vm;
@@ -490,6 +520,7 @@ int main() {
     testClosuresForAndKeywordAccess();
     testLocalFunctionLifetime();
     testRepeatedClosureLifetime();
+    testDescendantCaptureLifetime();
     testClosureUnwindAndReuse();
     testEscapedCollectionReader();
     testNestedCollectionClosures();

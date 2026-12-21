@@ -23,10 +23,20 @@ VM::VM() : globals_(std::make_shared<Env>()) {
 }
 // Top-level functions capture globals, whose bindings own those functions.
 // Break that ownership cycle when unloading a cabinet or replacing its VM.
-VM::~VM() { if (globals_) globals_->bindings.clear(); }
+void VM::unload() {
+  if (!globals_) return;
+  globals_->bindings.clear();
+  for (const auto& weak : candidates_)
+    if (auto env = weak.lock()) {
+      env->names.clear();
+      env->values.clear();
+    }
+}
+VM::~VM() { unload(); }
 VM& VM::operator=(VM&& other) noexcept {
   if (this == &other) return *this;
-  if (globals_) globals_->bindings.clear();
+  unload();
+  candidates_ = std::move(other.candidates_);
   programCache_ = other.programCache_;
   capture = std::move(other.capture);
   profile_=other.profile_;
@@ -149,7 +159,9 @@ Value VM::evalProgram(const std::vector<AstPtr>& program) {
   for (const auto& expr : program) {
     try {
       result = eval(expr, globals_);
+      collectCycles();
     } catch (const RuntimeError& error) {
+      collectCycles();
       throw RuntimeError(*expr->span.file + ":" + std::to_string(expr->span.line) + ": " + error.what());
     }
   }
@@ -313,13 +325,23 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
   return result;
 }
 
+// Only definitions and sequential let bindings can close a back edge.
+// Arguments and loop items are evaluated before their fresh frame exists.
+void VM::bind(const std::shared_ptr<Env>& env, StringId name, Value value) {
+  if (env->parent && value.hasFunction_ &&
+      (!value.function() || value.function()->closure != env)) {
+    candidates_.push_back(env);
+  }
+  env->define(name, std::move(value));
+}
+
 Value VM::evalDef(const AstPtr& node, const std::shared_ptr<Env>& env) {
   if (node->children.size() != 3 || node->children[1]->kind != AstKind::Symbol) {
     throw RuntimeError("def expects a symbol and a value");
   }
 
   Value value = eval(node->children[2], env);
-  env->define(node->children[1]->id, value);
+  bind(env, node->children[1]->id, value);
   return value;
 }
 
@@ -378,7 +400,7 @@ Value VM::evalLet(const AstPtr& node, const std::shared_ptr<Env>& env) {
     if (bindings[i]->kind != AstKind::Symbol) {
       throw RuntimeError("let binding names must be symbols");
     }
-    local->define(bindings[i]->id, eval(bindings[i + 1], local));
+    bind(local, bindings[i]->id, eval(bindings[i + 1], local));
   }
 
   Value result = Value::nil();
@@ -523,7 +545,14 @@ Value VM::evalGame(const AstPtr& node, const std::shared_ptr<Env>& env) {
 }
 
 Value VM::call(Value callee, const std::vector<Value>& args) {
-  return invoke(callee, args);
+  try {
+    auto result = invoke(callee, args);
+    collectCycles();
+    return result;
+  } catch (const RuntimeError&) {
+    collectCycles();
+    throw;
+  }
 }
 
 Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
