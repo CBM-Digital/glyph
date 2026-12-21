@@ -35,8 +35,12 @@ static void testHaptics() {
   desc.userdata = &motors;
   desc.Rumble = recordRumble;
   const int index = SDL_JoystickAttachVirtualEx(&desc);
-  if (index < 0 || !(sdl.controller = SDL_GameControllerOpen(index)))
+  if (platform::openController(sdl, -1) || sdl.controller || sdl.controllerId != -1)
+    throw std::runtime_error("invalid device must leave selection empty");
+  if (index < 0 || !platform::openController(sdl, index))
     throw std::runtime_error(SDL_GetError());
+  if (sdl.controllerId != SDL_JoystickGetDeviceInstanceID(index) || platform::openController(sdl, index))
+    throw std::runtime_error("controller selection must retain one instance");
   play();
   if (motors.first != 32768 || motors.second != 32768) throw std::runtime_error("controller strength");
   vm.evalSource("(haptic/stop)");
@@ -48,7 +52,8 @@ static void testHaptics() {
   if (motors.first || motors.second) throw std::runtime_error("rumble on blur");
   play();
   if (motors.first || motors.second) throw std::runtime_error("rumble while blurred");
-  SDL_GameControllerClose(sdl.controller);
+  platform::closeController(sdl);
+  if (sdl.controller || sdl.controllerId != -1) throw std::runtime_error("stale controller selection");
   SDL_JoystickDetachVirtual(index);
   SDL_Quit();
 #endif

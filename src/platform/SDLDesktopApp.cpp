@@ -285,6 +285,7 @@ struct SDLState {
   bool pendingSuspend = false;
   float musicVolume = 0.2f;
   SDL_GameController* controller = nullptr;
+  SDL_JoystickID controllerId = -1;
   HapticTarget hapticTarget = HapticTarget::None;
   std::set<SDL_Keycode> keys;
   std::set<Uint8> controllerButtons;
@@ -791,6 +792,32 @@ void SDLCALL filterOutput(void* data, Uint8* stream, int length) {
   if (static_cast<SDLState*>(data)->focusMuted) SDL_memset(stream, 0, length);
 }
 #endif
+
+// SDL additions use transient device indices. Input and removal use instance IDs.
+bool openController(SDLState& sdl, int deviceIndex) {
+  if (sdl.controller || !SDL_IsGameController(deviceIndex)) return false;
+  auto* controller = SDL_GameControllerOpen(deviceIndex);
+  if (!controller) return false;
+  const auto id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller));
+  if (id < 0 || !SDL_GameControllerGetAttached(controller)) {
+    SDL_GameControllerClose(controller);
+    return false;
+  }
+  sdl.controller = controller;
+  sdl.controllerId = id;
+  return true;
+}
+
+void selectController(SDLState& sdl) {
+  for (int i = 0, count = SDL_NumJoysticks(); i < count; ++i)
+    if (openController(sdl, i)) break;
+}
+
+void closeController(SDLState& sdl) {
+  if (sdl.controller) SDL_GameControllerClose(sdl.controller);
+  sdl.controller = nullptr;
+  sdl.controllerId = -1;
+}
 
 void stopHaptics(SDLState& sdl) {
 #if SDL_VERSION_ATLEAST(2, 0, 9)
@@ -1928,12 +1955,12 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     break;
   }
   case SDL_CONTROLLERDEVICEADDED:
-    if(!sdl.controller && SDL_IsGameController(event.cdevice.which)) sdl.controller=SDL_GameControllerOpen(event.cdevice.which);
+    openController(sdl, event.cdevice.which);
     break;
   case SDL_CONTROLLERDEVICEREMOVED:
-    if(sdl.controller && event.cdevice.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(sdl.controller))) {
+    if (sdl.controller && event.cdevice.which == sdl.controllerId) {
       stopHaptics(sdl);
-      SDL_GameControllerClose(sdl.controller); sdl.controller=nullptr;
+      closeController(sdl);
       requestPause(sdl,shell,true);
     }
     break;
@@ -2086,7 +2113,7 @@ void cleanup(SDLState& sdl) {
 #endif
   sdl.capture.reset();
   stopHaptics(sdl);
-  if(sdl.controller) SDL_GameControllerClose(sdl.controller);
+  closeController(sdl);
   clearLoadedAssets(sdl);
   if (sdl.audioDevice != 0) {
     SDL_CloseAudioDevice(sdl.audioDevice);
@@ -2184,7 +2211,7 @@ void SDLSession::Impl::initialize() {
     throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
   }
 
-  for(int i=0;i<SDL_NumJoysticks();++i) if(SDL_IsGameController(i)) { sdl.controller=SDL_GameControllerOpen(i); break; }
+  selectController(sdl);
 #if GLYPH_HAS_SDL_IMAGE
   const int imageFlags = IMG_INIT_PNG | IMG_INIT_JPG;
   if ((IMG_Init(imageFlags) & IMG_INIT_PNG) == 0) {
