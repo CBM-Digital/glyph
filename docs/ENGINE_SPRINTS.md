@@ -11,7 +11,8 @@ Each row is a safe parallel batch. Read the dependency column for the minimum pr
 | Batch | Chats that can run together | Required predecessors | Milestone |
 |---|---|---|---|
 | 1 | S01, S02, S03, S04 | None | Persistence, lifetime, dispatch compatibility and controller coverage |
-| 2 | S05, S06, S07, S09 | S05 after S01, S06 after S02 and S03, S07 after S04, S09 independent | Reload API, explicit dispatch and SDL test boundary |
+| 1b | S02b | S02 | Release local collection closures before Batch 2 |
+| 2 | S05, S06, S07, S09 | S05 after S01, S06 after S02b and S03, S07 after S04, S09 independent | Reload API, explicit dispatch and SDL test boundary |
 | 3 | S08 | S05, S07 and S09 | One pause policy and a standalone batching harness |
 | 4 | S10, S11 | S10 after S06, S08 and S09, S11 after S05 and S08 | Fixed-step transitions and reload controls |
 | 5 | S12 | S10 and S11 | SDL and runner parity |
@@ -59,6 +60,15 @@ Own `tests/script/ScriptCoreTests.cpp`. Focus on `glyph_script_tests`.
 2. Add scope reuse, shadowing and exception-unwind cases. Verify one reader survives later calls and is reclaimed when its last external reference is dropped.
 
 Done when temporary scopes do not accumulate and captured values stay correct. Avoid RSS thresholds in CI. If a distinct cycle through collections is found, record the minimal case and scope a separate fix before expanding into a general collector.
+
+### S02b · Collection closure ownership
+
+Own `src/script/Env.cpp`, the value representation and `tests/script/ScriptCoreTests.cpp`. Complete before Batch 2.
+
+1. Reproduce the retained frame in `(let [f (fn [] 1) v [f]] 0)`. Extend the local self-binding rule to functions nested in vectors and maps, preserving immutable sharing and unrelated captures.
+2. Exercise repeated calls, aliases, nested and escaped collections, recursion and exceptions. Verify a returned reader remains callable after scope exit and its last reference releases the frame. Avoid walking plain collection trees on every lookup.
+
+Done when the live VM returns to its baseline owner count and escaped readers still work. Run the script suite and full desktop suite.
 
 ### S03 · Explicit native names and compatibility inventory
 
@@ -208,7 +218,7 @@ Done when the SDL coordinator visibly sequences events, simulation, transitions,
 | C2 Successful reload | S05 | Existing controls retain their meaning |
 | C3 Profile round trip | S01 | Reopen both copies independently |
 | C4 Protected profile write | S01 | Invalid writes preserve valid bytes |
-| C5 Closure lifetime | S02 | Stable ownership while the VM runs |
+| C5 Closure lifetime | S02, S02b | Stable ownership while the VM runs |
 | C6 Frame batching | S09, S10 | 50 ms equals three ticks with remainder preserved |
 | C7 Navigation timing | S10, S12 | Runner and real SDL adapter agree |
 | C8 Scene stack pause | S08, S12 | Returning scene resumes or stays paused correctly |
