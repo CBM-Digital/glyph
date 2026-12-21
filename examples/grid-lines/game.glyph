@@ -1,0 +1,7 @@
+(game strokes :title "Strokes" :size [320 180] :initial 0 :update advance :view draw)
+(defn advance [dt n] (+ n 1))
+(defn draw [n]
+  (group (clear "#000")
+    (for [i (range 32)]
+      (let [x (* 80 (mod i 4)) y (* 22 (floor (/ i 4)))]
+        (line :grid 1 :x1 x :y1 y :x2 (+ x 63) :y2 (+ y 17) :color "#fff")))))

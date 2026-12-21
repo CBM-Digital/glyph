@@ -143,3 +143,20 @@ with tempfile.TemporaryDirectory() as directory:
             "--max-steps", str(steps), "--max-slots", str(slots)], cwd=root, env=env))
         assert report["scenario"] == name and report["state"] == "1320"
         assert report["commands"] == 1320 * draws and report["audio"] == 1320 * sounds
+
+# Compare deterministic costs only. Frame times depend on the host.
+with tempfile.TemporaryDirectory() as directory:
+    costs = []
+    for name in ('grid-rects', 'grid-lines'):
+        scenario = Path(__file__).parent / 'benchmarks/scenarios' / (name + '.bench.glyph')
+        path = Path(directory) / (name + '.csv')
+        result = json.loads(subprocess.check_output(
+            [glyph, 'benchmark', scenario, '--allocations', '--csv', path]))
+        assert result['state'] == '1320' and result['samples'] == 1200
+        with path.open() as stream:
+            costs.append([tuple(int(row[k]) for k in ('commands', 'requests', 'requested_bytes'))
+                          for row in csv.DictReader(stream) if row['window'] != 'warmup'])
+    assert len(costs[0]) == len(costs[1]) == 1200
+    for control, grid in zip(*costs):
+        assert control[0] == 2049 and grid[0] == 33
+        assert all(g * 10 <= c * 3 for g, c in zip(grid, control)), (control, grid)

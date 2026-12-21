@@ -67,6 +67,13 @@ void testGridLines() {
       require(false, "accepted invalid grid " + value);
     } catch (const glyph::script::RuntimeError&) {}
   }
+  for (std::string fields : {":x2 65536", ":x2 1e200", ":width -1", ":width 0"}) {
+    auto line = vm.evalSource("(line :grid 1 :x1 0 :y1 0 :x2 0 :y2 0 " + fields + ")");
+    try {
+      compiler.compile(line);
+      require(false, "accepted out-of-range stroke " + fields);
+    } catch (const glyph::script::RuntimeError&) {}
+  }
 }
 
 void testRenderLimits() {

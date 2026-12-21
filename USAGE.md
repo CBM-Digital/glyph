@@ -544,6 +544,24 @@ For durable images, use the [private image store and ordered manifest](docs/priv
 
 Prepare a metadata-free PNG and register visible share or save controls using the [PNG export API](docs/png-export.md). Run the [Light Crossing PNG example](examples/png-export/game.glyph) to try the routes available on this host.
 
+## Grid lines
+
+Run `build/glyph --desktop examples/grid-lines/game.glyph` for a [dense example](examples/grid-lines/game.glyph).
+Require `{"api":1,"common":["gridLines"]}` in the [player requirements](docs/BUILD_RECORDS.md).
+Check for literal `true` in desktop `--capabilities` or web `capabilities.json` before using this option.
+Older players may silently ignore unknown fields. Omitting `:grid` keeps the ordinary line renderer.
+
+```clojure
+(line :x1 10 :y1 8 :x2 37 :y2 24 :width 1 :grid 0.5 :color "#b0976d")
+(line :from [10 8] :angle 0 :length 27 :grid 1 :color "#fff")
+```
+
+- The lattice starts at local (0, 0). Resolve angle and length first. Snap both endpoints to the nearest multiple of the spacing on each axis. All half ties go toward positive infinity.
+- Step one cell along the longest axis, rounding the interpolated other coordinate to the nearest cell. Include both ends. Reversal visits the same cells in reverse order. A collapsed stroke stamps once. Separate strokes each stamp their shared vertex.
+- Transform each sample through the current camera and transforms, then round to a logical pixel. This pixel is the top left of an axis-aligned square. Rotation moves the anchors. Zoom and uniform scale multiply the local width (default 1), rounded to at least one pixel. Zero scale draws nothing. Clip each square to the viewport without changing sampling phase. Overlapping stamps draw in order. Set colors and offset highlights in the view.
+- Spacing and width must be positive finite numbers. Each endpoint coordinate divided by spacing must have magnitude at most 2³⁰. The snapped stroke may contain up to 65,536 samples including offscreen cells. Compilation rejects larger requests.
+- Keep scripted rectangles for half-open row strokes. From (0, 0) to (4, 2), that rule stamps (0, 0) and (2, 1). The inclusive rule adds (1, 1), (3, 2) and (4, 2). Shortening the endpoint alone cannot recover the row spacing.
+
 ## Local time and scene lighting
 
 `(time/now)` reads the device clock once and returns a map with local `:year`, `:month` (1–12), `:day` (1–31), `:day-of-year` (1–366), `:hour` (0–23), `:minute`, and `:second`. The same map contains `:epoch`, whole seconds since the Unix epoch. Use the update function's `dt` for elapsed game time.

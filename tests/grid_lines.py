@@ -1,4 +1,8 @@
 """Independent logical RGB oracle for the desktop and browser players."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 from fractions import Fraction
 from math import floor
 
@@ -37,6 +41,17 @@ def fixture():
                 stroke((110 + dx, 40 + dy), (110, 40))
     stroke((-10, -2), (60, 7))
     stroke((319, 179), (324, 183))
+    # Overlapping stamps force submission beyond the 256-span scratch array.
+    nodes.append('(line :grid 1 :width 2 :x1 0 :y1 170 :x2 319 :y2 170)')
+    for x in range(W):
+        stamp(x, 170, 2)
+    stroke((318, 0), (318, 179))
+    stroke((0, 0), (65535, 32767))
+    stroke((0, 0), (319, 179))
+    stroke((-1073741824, 17), (-1073741823, 18))
+    nodes.append('(transform :x 240 :y 30 (line :grid 1 :from [-2.5 0.5] :angle 0 :length 4))')
+    for x in range(238, 243):
+        stamp(x, 31)
     stroke((170, 20), (170, 20))
     nodes.append('(transform :x 200 :y 30 :rotation 90 (line :grid 1 :x1 0 :y1 0 :x2 20 :y2 4 :width 3))')
     for x, y in samples((0, 0), (20, 4)):
@@ -52,10 +67,31 @@ def fixture():
     return '(group ' + '\n'.join(nodes) + ')', bytes(pixels)
 
 
+def scenes():
+    body, expected = fixture()
+    yield f"""(game grid :title "Grid" :size [320 180] :initial 0 :update advance :view draw)
+(defn advance [dt n] n)
+(defn draw [n] (group {body} (capture-boundary)))""", expected
+    root = Path(__file__).resolve().parents[1]
+    dense = bytearray(W * H * 3)
+    for i in range(32):
+        for x, y in samples((0, 0), (63, 17)):
+            k = 3 * ((y + 22 * (i // 4)) * W + x + 80 * (i % 4))
+            dense[k:k+3] = bytes([255] * 3)
+    for path in ('tests/benchmarks/scenarios/grid-rects.glyph', 'examples/grid-lines/game.glyph'):
+        yield (root / path).read_text().rstrip()[:-2] + ' (capture-boundary)))', bytes(dense)
+
+
 if __name__ == '__main__':
     a, b = (0, 0), (4, 2)
     assert samples(a, b) == [(0, 0), (1, 1), (2, 1), (3, 2), (4, 2)]
     assert samples(b, a) == samples(a, b)[::-1]
     assert samples(a, b, rows=True) == [(0, 0), (2, 1)]
     assert samples(a, a) == [a] and not samples(a, a, rows=True)
-    fixture()
+    with tempfile.TemporaryDirectory() as work:
+        game = Path(work) / 'game.glyph'
+        reference = Path(work) / 'expected.rgb'
+        for scene, pixels in scenes():
+            game.write_text(scene)
+            reference.write_bytes(pixels)
+            subprocess.run([sys.argv[1], '--grid', sys.argv[2], game, reference], check=True)

@@ -1,0 +1,8 @@
+(test "strokes"
+  (fn []
+    (test/start "../../../examples/grid-lines/game.glyph" {:seed 42 :epoch 0})
+    (test/eq (test/state) 0)
+    (let [initial (test/view)]
+      (bench/run)
+      (test/eq (test/state) 1320)
+      (test/eq (test/view) initial))))

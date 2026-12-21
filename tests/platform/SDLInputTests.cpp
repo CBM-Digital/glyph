@@ -936,11 +936,13 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
 #include "Inventory.h"
 #include "PrivateImages.h"
 #include "ImagePreviews.h"
+#include "GridLines.h"
 #include "SoftwareFrame.h"
 #include "SimulationParity.h"
 #include "TextCache.h"
 
 int main(int argc, char** argv){try {
+ if (argc == 5 && std::string(argv[1]) == "--grid") { testGridPixels(argv[2], argv[3], argv[4]); return 0; }
  testInventory();
  testConsoleCapture();
  if (argc == 3 && std::string(argv[1]) == "--parity") { testSimulationParity(argv[2]); return 0; }

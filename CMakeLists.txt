@@ -230,6 +230,7 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   endif()
   glyph_features(desktop)
   if(NOT SDL2_FOUND)
+    string(JSON GLYPH_FEATURES REMOVE "${GLYPH_FEATURES}" gridLines)
     string(JSON GLYPH_FEATURES REMOVE "${GLYPH_FEATURES}" liveResize)
     string(JSON GLYPH_FEATURES REMOVE "${GLYPH_FEATURES}" gameplayCapture)
     string(JSON GLYPH_FEATURES REMOVE "${GLYPH_FEATURES}" imagePreviews)
@@ -424,6 +425,8 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
     add_test(NAME glyph_benchmark COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark.py" "$<TARGET_FILE:glyph>")
     if(SDL2_FOUND)
+      add_test(NAME glyph_grid_lines COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/grid_lines.py" "$<TARGET_FILE:glyph_platform_tests>" software)
       add_test(NAME glyph_benchmark_sdl COMMAND glyph benchmark
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmarks/scenarios/idle.bench.glyph" --sdl)
       set_tests_properties(glyph_benchmark_sdl PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy"
