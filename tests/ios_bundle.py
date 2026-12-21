@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import plistlib
+import struct
 import subprocess
 import sys
 import tempfile
@@ -41,5 +42,8 @@ with tempfile.TemporaryDirectory() as tmp:
         [sys.executable, ROOT / "tools/check_ios.py", archive, work / "results"], check=True
     )
     for count, visit in enumerate(("first", "restart"), 1):
+        screenshot = (work / "results" / (visit + ".png")).read_bytes()
+        width, height = struct.unpack_from(">II", screenshot, 16)
+        assert height > width, f"{visit} expected portrait, got {width}x{height}"
         text = (work / "results" / (visit + ".glyphdata")).read_text()
         assert f":visits {count}\n" in text, text
