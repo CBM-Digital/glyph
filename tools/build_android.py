@@ -44,7 +44,7 @@ def sdk_packages(sdk):
     return {
         "platforms;android-35": sdk / "platforms/android-35/android.jar",
         "build-tools;34.0.0": signer,
-        "ndk;27.0.12077973": sdk / "ndk/27.0.12077973/source.properties",
+        "ndk;28.2.13676358": sdk / "ndk/28.2.13676358/source.properties",
         "cmake;3.31.6": sdk / "cmake/3.31.6/bin" / ("cmake.exe" if os.name == "nt" else "cmake"),
     }
 

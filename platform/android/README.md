@@ -5,7 +5,7 @@ This Gradle project builds the SDL host as `libglyph.so` and packages
 
 ## Pinned build from the repository root
 
-Install Python 3.12+, curl, JDK 17+ and Android SDK platform 35, build-tools 34.0.0, NDK 27.0.12077973 and CMake 3.31.6. Set `ANDROID_HOME` and `JAVA_HOME` if the SDK and Android Studio JDK are outside their default macOS locations.
+Install Python 3.12+, curl, JDK 17+ and Android SDK platform 35, build-tools 34.0.0, NDK 28.2.13676358 and CMake 3.31.6. Set `ANDROID_HOME` and `JAVA_HOME` if the SDK and Android Studio JDK are outside their default macOS locations.
 
 ```sh
 python3 tools/build_android.py -- -Pglyph.abiFilters=arm64-v8a

@@ -36,7 +36,7 @@ for variant in debug optimized; do
     unzip -jo "build/dots/$variant.apk" 'lib/arm64-v8a/libglyph_script.so' \
         'lib/arm64-v8a/libc++_shared.so' assets/game/game.glyph -d "build/dots/$variant"
 done
-ndk="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64"
+ndk="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64"
 "$ndk/bin/aarch64-linux-android23-clang++" -std=c++20 -O3 -DNDEBUG -Isrc \
     tests/benchmarks/interpreter.cpp -Lbuild/dots/optimized -lglyph_script -o build/dots/bench
 adb push build/dots/bench build/dots/debug build/dots/optimized /data/local/tmp/
