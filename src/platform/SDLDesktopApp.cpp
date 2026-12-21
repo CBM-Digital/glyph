@@ -2225,6 +2225,53 @@ void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt) {
   }
 }
 
+void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::ImageStore& images,
+                       const SDLAppOptions& options, double dt) {
+  if (sdl.backgrounded) return;
+  pollReload(sdl, shell, dt);
+  const auto bindScene = [&] {
+    auto& vm = shell.host().vm();
+    vm.capture->supported = SDL_RenderTargetSupported(sdl.renderer);
+    bindImages(sdl, vm, images);
+  };
+  bindScene();
+  advancePNG(sdl, shell);
+  deliverPendingSuspend(sdl, shell);
+  if (sdl.userPaused) shell.input().clear();
+
+  const auto drain = [&] {
+    processHaptics(sdl, shell);
+    processAudio(sdl, shell.host());
+  };
+  // Manual navigation can replace the current host even on a zero-tick frame.
+  if (!shell.host().navigation().commands().empty()) drain();
+  shell.advance(std::min(dt, 0.25), {
+      .afterUpdate = [&] {
+        if (sdl.blurred) syncWindow(sdl, shell, options.runUnfocused);
+        if (!shell.host().navigation().commands().empty()) drain();
+      },
+      .onSceneActivated = [&] {
+        clearControls(sdl, shell);
+        bindScene();
+        try {
+          activateScene(sdl, shell);
+        } catch (const script::ScriptError& error) {
+          shell.setStatusError(error.what());
+          std::cerr << "scene activation failed: " << error.what() << '\n';
+        }
+        syncWindow(sdl, shell, options.runUnfocused);
+        if (!options.titleSuffix.empty())
+          SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + options.titleSuffix).c_str());
+        std::cerr << "activated scene " << shell.currentScenePath() << '\n';
+      },
+      .onNavigationDiagnostic = [](const std::string& message) {
+        std::cerr << "navigation: " << message << '\n';
+      }});
+  // Keep the normal per-frame coalescing of feedback and drain initial music
+  // even when a transition lands on the last fixed step.
+  drain();
+}
+
 bool SDLSession::Impl::frame() {
   presented = false;
 #ifdef __EMSCRIPTEN__
@@ -2248,33 +2295,7 @@ bool SDLSession::Impl::frame() {
     return running;
   }
 
-  pollReload(sdl, shell, dt);
-  shell.host().vm().capture->supported = SDL_RenderTargetSupported(sdl.renderer);
-  bindImages(sdl, shell.host().vm(), *images);
-  advancePNG(sdl, shell);
-
-  deliverPendingSuspend(sdl,shell);
-  if(sdl.userPaused) shell.input().clear();
-  shell.tick(std::min(dt, 0.25));
-  if (sdl.blurred) syncWindow(sdl, shell, options.runUnfocused);
-  processHaptics(sdl, shell);
-  processAudio(sdl, shell.host());
-  try {
-    const std::string previousStatusError = shell.statusError();
-    if (shell.processNavigation()) {
-      clearControls(sdl,shell);
-      activateScene(sdl, shell);
-      syncWindow(sdl, shell, options.runUnfocused);
-      if (!options.titleSuffix.empty())
-        SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + options.titleSuffix).c_str());
-      std::cerr << "activated scene " << shell.currentScenePath() << '\n';
-    } else if (!shell.statusError().empty() && shell.statusError() != previousStatusError) {
-      std::cerr << "navigation failed: " << shell.statusError() << '\n';
-    }
-  } catch (const script::ScriptError& error) {
-    shell.setStatusError(error.what());
-    std::cerr << "navigation failed: " << shell.statusError() << '\n';
-  }
+  advanceSimulation(sdl, shell, *images, options, dt);
   if (sdl.backgrounded || !presentationDue(sdl, now / static_cast<double>(frequency))) {
     shell.endFrame();
     // Skipping vsync must not turn the event loop into a busy spin.

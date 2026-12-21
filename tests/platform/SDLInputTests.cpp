@@ -750,6 +750,31 @@ static void testPixelLighting(const std::string& driver) {
   SDL_Quit();
 }
 
+static void testSimulationClock(SDL_Window* window, SDL_Renderer* renderer) {
+  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "examples/window-focus/game.glyph");
+  shell.host().loadSource(R"(
+    (game counter :title "Clock" :size [32 32] :initial 0 :update step :view view)
+    (defn step [dt n] (+ n 1))
+    (defn view [n] empty))");
+  platform::SDLState sdl;
+  sdl.window = window;
+  sdl.renderer = renderer;
+  profile::ImageStore images({}, ":counter");
+  const auto frame = [&](double elapsed) {
+    shell.beginFrame();
+    platform::advanceSimulation(sdl, shell, images, {}, elapsed);
+    shell.endFrame();
+  };
+  frame(0);
+  platform::setLifecyclePaused(sdl, shell, true);
+  frame(1);
+  if (shell.host().state().number != 0) throw std::runtime_error("suspended frame advanced");
+  platform::setLifecyclePaused(sdl, shell, false);
+  platform::requestPause(sdl, shell);
+  frame(1);
+  if (shell.host().state().number != 15) throw std::runtime_error("catch-up must cap at 250 ms");
+}
+
 static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
   namespace fs = std::filesystem;
   const auto check = [](bool ok, const char* message) {
@@ -896,6 +921,7 @@ int main(int argc, char** argv){try {
  sdl.window=SDL_CreateWindow("input test",0,0,480,360,SDL_WINDOW_HIDDEN);
  sdl.renderer=SDL_CreateRenderer(sdl.window,-1,SDL_RENDERER_SOFTWARE);
  check(sdl.renderer!=nullptr,"logical renderer initializes");
+ testSimulationClock(sdl.window, sdl.renderer);
  testReloadShortcut(sdl.window, sdl.renderer);
  SDL_RenderSetLogicalSize(sdl.renderer,480,360);
  testSceneLighting(sdl);

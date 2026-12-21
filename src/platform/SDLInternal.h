@@ -199,6 +199,8 @@ bool presentationDue(SDLState& sdl, double now);
 void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected = false);
 void deliverPendingSuspend(SDLState& sdl, runtime::RuntimeShell& shell);
 
+void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::ImageStore& images,
+                       const SDLAppOptions& options, double dt);
 void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt);
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused = false);
 void publishPNG(SDLState& sdl, runtime::RuntimeShell& shell);
