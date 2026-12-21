@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <iostream>
+#include <memory>
 #include <string>
 
 namespace {
@@ -130,6 +131,28 @@ void testLocalFunctionLifetime() {
     (let [x 8] (reader))
   )");
   require(result.number == 42, "a returned local function keeps its scope");
+}
+
+void testRepeatedClosureLifetime() {
+  using namespace glyph::script;
+  VM vm;
+  const auto makeSum = vm.evalSource(R"(
+    (fn [base]
+      (let [sum (fn [n] (if (= n 0) base (+ n (sum (- n 1)))))
+            alias sum]
+        alias))
+  )");
+  const auto reader = vm.call(makeSum, {Value::numberValue(42)});
+  const auto depth = Value::numberValue(4);
+  requireNumber(vm.call(reader, {depth}), 52, "warm up recursive calls");
+  const std::weak_ptr<Env> root = vm.globals();
+  const auto owners = root.use_count();
+  for (int i = 0; i < 4096; ++i) {
+    auto temporary = vm.call(makeSum, {Value::numberValue(i)});
+    requireNumber(vm.call(temporary, {depth}), i + 10, "recursive alias reads its own base");
+  }
+  require(root.use_count() == owners, "repeated calls release temporary closure chains");
+  requireNumber(vm.call(reader, {depth}), 52, "live reader survives temporary closures");
 }
 
 void testLiteralCollections() {
@@ -342,6 +365,7 @@ int main() {
     testSpecialForms();
     testClosuresForAndKeywordAccess();
     testLocalFunctionLifetime();
+    testRepeatedClosureLifetime();
     testLiteralCollections();
     testParsedPrograms();
     testStdLibAcceptance();
