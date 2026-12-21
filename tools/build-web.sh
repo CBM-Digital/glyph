@@ -26,6 +26,7 @@ pinned() {
 if ! pinned; then
     sdk="$PWD/build/emsdk-$version"
     if [[ ! -d "$sdk/.git" ]]; then
+        if [[ ${GLYPH_OFFLINE:-} == 1 ]]; then echo "Missing cached emsdk" >&2; exit 1; fi
         git clone --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git "$sdk"
     fi
     if [[ $(git -C "$sdk" rev-parse HEAD) != "$revision" ]]; then
@@ -34,12 +35,14 @@ if ! pinned; then
     fi
     unset EM_CONFIG EM_CACHE EMSDK
     if [[ ! -x "$sdk/upstream/emscripten/emcc" || ! -f "$sdk/.emscripten" ]]; then
+        if [[ ${GLYPH_OFFLINE:-} == 1 ]]; then echo "Missing active emsdk" >&2; exit 1; fi
         "$sdk/emsdk" install "$version"
         "$sdk/emsdk" activate "$version"
     fi
     source "$sdk/emsdk_env.sh"
     pinned || { echo "Could not activate Emscripten $version" >&2; exit 1; }
 fi
+if [[ ${GLYPH_OFFLINE:-} == 1 ]]; then export EM_FROZEN_CACHE=1; fi
 emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DGLYPH_WEB_WASM_EXCEPTIONS="$wasm_exceptions"
 python3 tools/player_build.py

@@ -143,7 +143,7 @@ def export(
     print(output)
 
 
-if __name__ == "__main__":
+def options(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("output", type=Path)
@@ -166,9 +166,17 @@ if __name__ == "__main__":
     mode.add_argument("--optimized", action="store_true", help=argparse.SUPPRESS)
     parser.set_defaults(optimized=True)
     parser.add_argument("--media", type=Path)
+    return vars(parser.parse_args(argv))
+
+
+if __name__ == "__main__":
+    from mobile_record import packaging
+    args = options()
     try:
-        export(**vars(parser.parse_args()))
+        with packaging("android", args):
+            export(**args)
     except (ValueError, OSError) as exc:
-        parser.error(str(exc))
+        sys.exit(str(exc))
     except subprocess.CalledProcessError as exc:
-        parser.exit(exc.returncode, f"Android export failed at {exc.cmd[0]}\n")
+        print(f"Android export failed at {exc.cmd[0]}", file=sys.stderr)
+        sys.exit(exc.returncode)

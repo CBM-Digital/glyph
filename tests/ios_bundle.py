@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(
         [
             sys.executable,
-            ROOT / "tools/package_ios.py",
+            ROOT / "tools/doctor.py", "ios", "--ensure", "--package",
             bundle,
             work / "Visits.app",
             "--identifier",

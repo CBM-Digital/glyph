@@ -47,8 +47,15 @@ def source():
     roots = ["CMakeLists.txt", "engine.json", "src", "platform", "ios", "tools"]
     if sha == "unknown":
         dirty = True
-        paths = (p for name in roots for p in ([ROOT / name] if (ROOT / name).is_file()
-                 else (ROOT / name).rglob("*")) if not {"__pycache__", "build", ".gradle", ".cxx"} & set(p.relative_to(ROOT).parts))
+        paths = []
+        for name in roots:
+            root = ROOT / name
+            if root.is_file():
+                paths.append(root)
+            else:
+                for base, directories, files in os.walk(root):
+                    directories[:] = sorted(set(directories) - {"__pycache__", "build", ".gradle", ".cxx"})
+                    paths.extend(Path(base) / file for file in files)
     else:
         dirty = bool(git("status", "--porcelain", "--untracked-files=normal"))
         names = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *roots)
@@ -112,6 +119,8 @@ def player_record(target, directory, config, binary, selection):
     else:
         configuration["requireMedia"] = values.get("GLYPH_REQUIRE_MEDIA") == "ON"
     report = json.loads((directory / "glyph-features.json").read_text())
+    if target == "web" and json.loads(paths["capabilities.json"].read_text()) != report:
+        raise ValueError("Mismatched web capability sidecar")
     if report["target"] != target:
         raise ValueError("Mismatched player target")
     return record(selection, report, configuration, paths)

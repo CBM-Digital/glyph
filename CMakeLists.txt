@@ -103,7 +103,8 @@ string(JSON GLYPH_VERSION GET "${GLYPH_INFO}" version)
 string(JSON GLYPH_API GET "${GLYPH_INFO}" api)
 find_package(Git QUIET)
 function(glyph_identity player kind)
-  set(GLYPH_PLAYER_COMPILER "${CMAKE_CXX_COMPILER} ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+  get_filename_component(compiler "${CMAKE_CXX_COMPILER}" NAME)
+  set(GLYPH_PLAYER_COMPILER "${compiler} ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
       CACHE INTERNAL "Compiler identity for the linked player")
   configure_file(platform/web/capabilities.json.in configured-features.json @ONLY)
   set(outputs "${CMAKE_CURRENT_BINARY_DIR}/glyph-features.json")

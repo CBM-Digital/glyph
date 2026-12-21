@@ -73,6 +73,7 @@ def install(cache, name, url, digest, offline):
 
 
 def prepare(cache=CACHE, *, android=False, offline=False, components=None):
+    offline = offline or os.environ.get("GLYPH_OFFLINE") == "1"
     roots = {}
     for library, (version, digest) in SDL.items():
         if components is not None and library.upper() not in components:

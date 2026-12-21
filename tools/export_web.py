@@ -10,6 +10,7 @@ import shutil
 import sys
 import subprocess
 
+from build_record import cache, digest
 from doctor import check, require, revision
 from offline_web import finalize
 from package_web import package
@@ -19,7 +20,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def export(root, site, config):
     player = ROOT / "build/web/player"
-    features = check("web", ensure=True, config=config.get("webConfig"))
+    mode = config.get("webConfig")
+    if mode is None and (player.parent / "CMakeCache.txt").is_file():
+        mode = "compat" if cache(player.parent).get("GLYPH_WEB_WASM_EXCEPTIONS") == "OFF" else "native"
+    features = check("web", ensure=True, config=mode)
+    record = json.loads((player / "build-record.json").read_text())
+    if record["capabilities"] != features:
+        raise ValueError("Web player changed during export")
     require(
         "web",
         features,
@@ -57,6 +64,8 @@ def export(root, site, config):
     shutil.copytree(player / "Notices", site / "Notices", dirs_exist_ok=True)
     for name in ("glyph.js", "glyph.wasm"):
         shutil.copyfile(player / name, site / name)
+        if digest(site / name) != record["artifacts"][name]:
+            raise ValueError(f"Web player changed while staging {name}")
     template = (ROOT / "platform/web/canvas.html").read_text()
     page = (
         template.replace("WIDTH", str(width))

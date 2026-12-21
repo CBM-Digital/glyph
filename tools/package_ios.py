@@ -100,7 +100,7 @@ def export(bundle, output, *, identifier, title, version, build, icon, sources, 
             raise
 
 
-if __name__ == "__main__":
+def options(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("output", type=Path)
@@ -111,8 +111,16 @@ if __name__ == "__main__":
     parser.add_argument("--icon", type=Path)
     parser.add_argument("--orientation", choices=("auto", "portrait", "landscape"), default="auto")
     parser.add_argument("--archive", type=Path)
-    from mobile_deps import add_source_options, export_sources
+    from mobile_deps import add_source_options
     add_source_options(parser)
-    args = vars(parser.parse_args())
-    sources = export_sources(args)
-    export(**args, sources=sources)
+    return vars(parser.parse_args(argv))
+
+
+if __name__ == "__main__":
+    from mobile_deps import export_sources
+    from mobile_record import packaging
+    args = options()
+    with packaging("ios", args):
+        build_args = args.copy()
+        sources = export_sources(build_args)
+        export(**build_args, sources=sources)

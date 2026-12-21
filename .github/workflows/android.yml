@@ -20,5 +20,5 @@ jobs:
       - name: Build and verify optimized arm64 APK
         run: |
           python3 tools/build_android.py --check
-          python3 tools/package_android.py examples/moving-rect build/rect.apk \
+          python3 tools/doctor.py android --ensure --package examples/moving-rect build/rect.apk \
             --identifier org.example.movingrect --title "Moving Rect" --notices build/rect-notices

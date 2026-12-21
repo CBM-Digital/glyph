@@ -7,7 +7,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from doctor import INFO, require
-from build_record import ROOT, player_record, verify_player, write
+from build_record import ROOT, player_record, source, verify_player, write
+from mobile_record import packaging, receipt, verify_package
 
 
 class PlayerContract(unittest.TestCase):
@@ -65,6 +66,44 @@ class PlayerContract(unittest.TestCase):
                 write(path, receipt | {key: value})
                 with self.subTest(field=key), self.assertRaises(ValueError):
                     verify_player("web", build, "Release", selection)
+
+    def test_mobile_outputs(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            game = root / "assets"
+            game.mkdir()
+            (game / "game.glyph").write_text("fixture")
+            app = root / "Rect.app"
+            archive = root / "Rect.zip"
+            apk = root / "Rect.apk"
+            ios = dict(output=app, bundle=game, archive=archive)
+            android = dict(output=apk, bundle=game, optimized=True)
+            selected = source()
+            with packaging("ios", ios):
+                app.mkdir()
+                (app / "glyph_ios").write_bytes(b"fixture")
+                archive.write_bytes(b"archive")
+            with packaging("android", android):
+                apk.write_bytes(b"package")
+            for target, args, files in [("ios", ios, [archive, app / "glyph_ios"]),
+                                        ("android", android, [apk])]:
+                saved = verify_package(target, args, selected)
+                self.assertEqual(saved["sourceFingerprint"], selected["sourceFingerprint"])
+                for artifact in files:
+                    original = artifact.read_bytes()
+                    artifact.write_bytes(b"replaced")
+                    with self.assertRaises(ValueError):
+                        verify_package(target, args, selected)
+                    artifact.write_bytes(original)
+                with self.assertRaises(ValueError):
+                    verify_package(target, args, selected | {"revision": "0" * 40})
+            receipt(ios).write_bytes(receipt(android).read_bytes())
+            with self.assertRaises(ValueError):
+                verify_package("ios", ios, selected)
+            receipt(android).unlink()
+            with self.assertRaises(RuntimeError), packaging("android", android):
+                raise RuntimeError("package failed")
+            self.assertFalse(receipt(android).exists())
 
 
 if __name__ == "__main__":

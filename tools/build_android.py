@@ -107,6 +107,7 @@ def main():
         [
             roots["gradle"],
             "--console=plain",
+            *(["--offline"] if env.get("GLYPH_OFFLINE") == "1" else []),
             f"-Pglyph.sdl2Root={roots['SDL2']}",
             f"-Pglyph.sdl2ImageRoot={roots['SDL2_IMAGE']}",
             f"-Pglyph.sdl2TtfRoot={roots['SDL2_TTF']}",

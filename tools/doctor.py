@@ -72,7 +72,8 @@ def prerequisites(target):
         )
 
 
-def check(target, pin=None, requirements=None, built=False, ensure=False, config=None, release=False, sha=None):
+def check(target, pin=None, requirements=None, built=False, ensure=False, config=None, release=False, sha=None,
+          package=None, offline=False):
     selected = source()
     current = selected["revision"]
     if release and (selected["dirty"] or current == "unknown"):
@@ -85,6 +86,32 @@ def check(target, pin=None, requirements=None, built=False, ensure=False, config
     needs = json.loads(requirements.read_text()) if requirements else {}
     require(target, report, needs, expected)
     prerequisites(target)
+    env = os.environ.copy()
+    if offline:
+        env["GLYPH_OFFLINE"] = "1"
+    if target in ("ios", "android") and (ensure or built):
+        if not package or config:
+            raise ValueError("Pass mobile packaging arguments after --package, including build options")
+        if target == "ios":
+            from package_ios import options
+        else:
+            from package_android import options
+        from mobile_record import verify_package
+        args = options(package)
+        if ensure:
+            subprocess.run([sys.executable, ROOT / f"tools/package_{target}.py", *package],
+                           check=True, stdout=sys.stderr, env=env)
+        if source() != selected:
+            raise ValueError("Engine source changed during packaging")
+        report = verify_package(target, args, selected)["capabilities"]
+        require(target, report, needs, expected)
+        return report
+    if package is not None:
+        raise ValueError("--package requires ios or android with --ensure or --built")
+    if target == "web" and config not in (None, "native", "compat"):
+        raise ValueError("Web configuration must be native or compat")
+    if target == "desktop" and config not in (None, "Release", "Debug", "RelWithDebInfo"):
+        raise ValueError("Invalid desktop configuration")
     if ensure:
         if target == "desktop":
             command = [sys.executable, ROOT / "tools/desktop.py", "--config", config or "Release", "build"]
@@ -92,16 +119,10 @@ def check(target, pin=None, requirements=None, built=False, ensure=False, config
             command = ["bash", ROOT / "tools/build-web.sh"]
             if config == "compat":
                 command.append("--no-wasm-exceptions")
-            elif config not in (None, "native"):
-                raise ValueError("Web configuration must be native or compat")
-        else:
-            raise ValueError("Use the mobile packager for this target")
-        subprocess.run(command, check=True, stdout=sys.stderr)
+        subprocess.run(command, check=True, stdout=sys.stderr, env=env)
     if built or ensure:
         if source() != selected:
             raise ValueError("Engine source changed during check")
-        if target not in ("desktop", "web"):
-            raise ValueError("--built supports desktop and web players")
         directory = ROOT / ("build/web" if target == "web" else "build")
         record = verify_player(target, directory, "Release" if target == "web" else config or "Release", selected)
         if target == "web" and config and config != ("native" if record["configuration"]["wasmExceptions"] else "compat"):
@@ -122,6 +143,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--built", action="store_true")
     mode.add_argument("--ensure", action="store_true", help="Build incrementally, then verify the player")
+    parser.add_argument("--offline", action="store_true", help="Use installed tools and cached dependencies only")
+    parser.add_argument("--package", nargs=argparse.REMAINDER, help="Remaining arguments for the mobile packager")
     parser.add_argument("--config", help="Desktop build type or web native/compat")
     try:
         print(json.dumps(check(**vars(parser.parse_args())), sort_keys=True))
