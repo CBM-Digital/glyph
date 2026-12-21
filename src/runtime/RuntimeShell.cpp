@@ -172,11 +172,6 @@ void RuntimeShell::resume() { setPaused(false); }
 void RuntimeShell::setPaused(bool paused) {
   paused_ = paused;
   host().setPaused(paused);
-  if (paused) {
-    host().audio().pauseAll();
-  } else {
-    host().audio().resumeAll();
-  }
 }
 
 bool RuntimeShell::paused() const { return paused_; }

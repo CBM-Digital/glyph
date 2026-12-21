@@ -220,7 +220,14 @@ void testAccumulatorPauseAndReset() {
                 "pause blocks updates");
 
   host.reset();
-  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 0.0, "reset restores initial");
+  host.tick(host.fixedDt);
+  require(host.audio().paused(), "reset retains the current pause policy");
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 0.0, "reset stays paused");
+  host.setPaused(false);
+  host.tick(host.fixedDt);
+  require(!host.audio().paused(), "resume restores audio after reset");
+  requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 100.0 / 60.0,
+                "resume after reset starts at the initial state");
 }
 
 void testPointerMotionAfterEdges() {

@@ -65,13 +65,9 @@ void GameHost::loadSource(std::string_view source, std::string file,
   vm_.setAudioSystem(&audio_);
   vm_.setNavigationSystem(&navigation_);
   assets_ = std::move(loaded.assets);
-  audio_.setAssetManager(&assets_);
-  audio_.flush();
   navigation_.clear();
-  instance_ = GameInstance{};
   instance_.definition = std::move(loaded.definition);
-  instance_.state = instance_.definition.initialState;
-  instance_.active = true;
+  reset();
   lastReloadError_.clear();
 }
 
@@ -188,12 +184,13 @@ void GameHost::reset() {
   instance_.state = instance_.definition.initialState;
   instance_.accumulator = 0.0;
   instance_.active = true;
-  instance_.paused = false;
+  // Pause is session state and survives resetting the simulation.
   audio_.setAssetManager(&assets_);
   audio_.flush();
 }
 
 void GameHost::setPaused(bool paused) {
+  if (instance_.paused == paused) return;
   instance_.paused = paused;
   if (paused) {
     input_.clear();
