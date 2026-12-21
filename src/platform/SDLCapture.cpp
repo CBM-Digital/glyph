@@ -23,6 +23,9 @@ bool exportPending(const SDLState& sdl) {
 }
 
 void cancelPNG(SDLState& sdl, runtime::RuntimeShell& shell) {
+#ifdef GLYPH_DESKTOP_EXPORT
+  if (sdl.png.exporter) sdl.png.exporter->cancelActivation();
+#endif
   sdl.png.pressed.reset();
   sdl.png.finger.reset();
   shell.host().vm().capture->png.disarm();
@@ -89,7 +92,18 @@ void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
   if (sdl.png.handoff) androidPoll(*sdl.png.handoff);
 #endif
 #ifdef GLYPH_DESKTOP_EXPORT
-  if (sdl.png.exporter && sdl.png.handoff) sdl.png.exporter->poll();
+  auto& session = sdl.png;
+  const auto& scene = shell.host().vm().capture;
+  const bool changed = session.owner.lock() != scene || session.token != png.token;
+  if (session.exporter) {
+    if (changed || !png.encoded()) session.exporter->cancelActivation();
+    session.exporter->poll();
+  }
+  if (session.exporter && png.encoded()) {
+    session.exporter->updateRoutes(png, changed);
+    session.owner = scene;
+    session.token = png.token;
+  }
 #endif
   if (sdl.png.handoff && sdl.png.handoff->result != Result::Busy) {
 #ifdef GLYPH_DESKTOP_EXPORT
@@ -111,7 +125,7 @@ void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
       png.routes = EM_ASM_INT({ return Module.png?.routes(Module.png.file) || 0; });
   }
 #endif
-  if (png.status(png.token) != Result::Preparing) return;
+  if (png.encoded() || png.status(png.token) != Result::Preparing) return;
   png.step();
   if (png.status(png.token) != Result::Ready) return;
 #ifdef __EMSCRIPTEN__
@@ -123,8 +137,13 @@ void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
 #elif defined(__ANDROID__)
   png.routes = androidCanShare() ? Share : None;
 #elif defined(GLYPH_DESKTOP_EXPORT)
-  if (!sdl.png.exporter) sdl.png.exporter = desktopExport(sdl.window);
-  if (sdl.png.exporter) png.routes = sdl.png.exporter->routes();
+  if (!session.exporter) session.exporter = desktopExport(sdl.window);
+  if (session.exporter) {
+    session.owner = scene;
+    session.token = png.token;
+    session.exporter->updateRoutes(png, true);
+    return;
+  }
 #endif
   if (!png.routes) png.unsupported();
 }

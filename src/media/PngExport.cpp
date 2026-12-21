@@ -89,7 +89,8 @@ void PngExport::step() {
 Result PngExport::status(unsigned id) const {
   if (!id) return Result::Busy;
   if (id != token || state == Result::Stale) return Result::Stale;
-  return transfer ? transfer->result.load() : state;
+  if (transfer) return transfer->result.load();
+  return discovering ? Result::Preparing : state;
 }
 bool PngExport::release(unsigned id) {
   if (!id || id != token || state == Result::Stale) return false;

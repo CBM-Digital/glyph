@@ -19,11 +19,19 @@ BASE = "/org/freedesktop/portal/desktop"
 class Portal(dbus.service.Object):
     calls = []
     email = 2
+    delay = False
+    delayed = 0
 
-    @dbus.service.method("org.freedesktop.DBus.Properties", in_signature="ss", out_signature="v")
-    def Get(self, iface, key):
+    @dbus.service.method("org.freedesktop.DBus.Properties", in_signature="ss", out_signature="v",
+                         async_callbacks=("success", "failure"))
+    def Get(self, iface, key, success, failure):
         assert key == "version"
-        return dbus.UInt32(self.email if iface == PREFIX + "Email" else 1)
+        version = dbus.UInt32(self.email if iface == PREFIX + "Email" else 1)
+        if self.delay:
+            self.delayed += 1
+            GLib.timeout_add(1500, lambda: (success(version), False)[1])
+        else:
+            success(version)
 
     @dbus.service.method(PREFIX + "OpenURI", in_signature="sa{sv}", out_signature="b")
     def SchemeSupported(self, scheme, options):
@@ -92,7 +100,17 @@ with tempfile.TemporaryDirectory() as tmp:
     output = Path(tmp) / "test image.png"
     env = dict(os.environ, XDG_CACHE_HOME=tmp, SDL_AUDIODRIVER="dummy",
                G_DEBUG="fatal-criticals", SDL_VIDEODRIVER="x11")
-    game = sp.Popen([sys.argv[1], "--desktop", "examples/png-export/game.glyph"], env=env)
+    # Add a navigation shortcut during rechecks without changing the shipped example.
+    source = Path("examples/png-export/game.glyph").read_text()
+    fixture = Path(tmp) / "game.glyph"
+    fixture.write_text(source.replace("(= (png-status p) :busy) s", """
+        (= (png-status p) :busy)
+          (do (if (pressed? :confirm) (navigation/push "child.glyph") nil) s)"""))
+    (Path(tmp) / "child.glyph").write_text("""
+        (game child :title "Child" :size [320 180] :window-scale 3 :initial 0 :update step :view view)
+        (defn step [dt n] (do (if (pressed? :confirm) (navigation/pop) nil) n))
+        (defn view [n] (clear "#987654"))""")
+    game = sp.Popen([sys.argv[1], "--desktop", fixture], env=env)
     try:
         window = sp.check_output(["xdotool", "search", "--sync", "--name", "Light Crossing PNG"],
                                  timeout=10, text=True).splitlines()[0]
@@ -101,10 +119,46 @@ with tempfile.TemporaryDirectory() as tmp:
         coords = dict(line.split("=") for line in geo.splitlines())
         left, top = int(coords["X"]), int(coords["Y"])
         pump(.7)
+        # A press must still release the preview while both probes are waiting.
+        portal.delay = True
+        click(100, 80)
+        assert portal.delayed
+        indicator("cccccc")
+        click(100, 80)
+        indicator("ff2080")
+        portal.delay = False
+        pump(.4)
+        assert not portal.calls
         click(100, 80)
         indicator("ffffff")
         click(115, 150)
         assert not portal.calls
+        # A delayed activation recheck must render busy without opening a
+        # dialog. Focus loss retires this gesture before the reply arrives.
+        portal.delay = True
+        click(200, 150)
+        indicator("ffcc55")
+        sp.check_call(["xdotool", "windowfocus", "--sync", "root"])
+        pump(1.2)
+        assert not portal.calls
+        portal.delay = False
+        sp.check_call(["xdotool", "windowfocus", window])
+        pump(.6)
+        for key in ["F5", "Return"]:
+            portal.delay = True
+            click(200, 150)
+            indicator("ffcc55")
+            sp.check_call(["xdotool", "key", key])
+            pump(.3)
+            indicator("ff2080" if key == "F5" else "987654")
+            portal.delay = False
+            pump(1.3)
+            assert not portal.calls
+            if key == "F5":
+                click(100, 80)
+            else:
+                sp.check_call(["xdotool", "key", "Return"])
+                pump(.8)
         click(200, 150, 2)
         indicator("ff9080")
         assert not output.exists()

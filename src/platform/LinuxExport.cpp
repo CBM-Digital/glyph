@@ -2,6 +2,8 @@
 #include <gio/gio.h>
 #include <gio/gunixfdlist.h>
 #include <fcntl.h>
+#include <functional>
+#include <algorithm>
 #include <unistd.h>
 #include <SDL_syswm.h>
 #undef None
@@ -22,22 +24,11 @@ std::string uuid() {
   return g_strdelimit(id, "-", '_');
 }
 
-bool mailHandler(GDBusConnection* bus) {
-  // OpenURI v5 can query host support without launching anything.
-  g_autoptr(GVariant) reply = g_dbus_connection_call_sync(bus, service, object,
-      "org.freedesktop.portal.OpenURI", "SchemeSupported",
-      g_variant_new("(sa{sv})", "mailto", nullptr), G_VARIANT_TYPE("(b)"),
-      G_DBUS_CALL_FLAGS_NONE, 1500, nullptr, nullptr);
-  if (reply) {
-    gboolean supported;
-    g_variant_get(reply, "(b)", &supported);
-    return supported;
-  }
-  // A sandbox's local app database doesn't describe the host.
-  if (g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS) || g_getenv("SNAP")) return false;
-  g_autoptr(GAppInfo) app = g_app_info_get_default_for_uri_scheme("mailto");
-  return app != nullptr;
-}
+struct ContextScope {
+  GMainContext* context;
+  explicit ContextScope(GMainContext* c) : context(c) { g_main_context_push_thread_default(c); }
+  ~ContextScope() { g_main_context_pop_thread_default(context); }
+};
 
 Result saveSelection(GVariant* options, const profile::Bytes& bytes) {
   g_auto(GStrv) uris = nullptr;
@@ -80,30 +71,167 @@ struct Portal final : DesktopExport {
 #endif
   }
 
-  guint version(const char* iface) {
-    g_autoptr(GVariant) reply = g_dbus_connection_call_sync(bus, service, object,
-        "org.freedesktop.DBus.Properties", "Get", g_variant_new("(ss)", iface, "version"),
-        G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 1500, nullptr, nullptr);
-    if (!reply) return 0;
-    g_autoptr(GVariant) value = nullptr;
-    g_variant_get(reply, "(v)", &value);
-    return g_variant_is_of_type(value, G_VARIANT_TYPE_UINT32) ? g_variant_get_uint32(value) : 0;
+  // All callbacks run on this private context, pumped by poll(). Generation
+  // checks also reject completions already queued when a probe is cancelled.
+  GCancellable* cancel = g_cancellable_new();
+  unsigned generation = 0, outstanding = 0;
+  unsigned available = 0, pending = 0;
+  std::string owner;
+  media::Route activating = media::None;
+
+  using Reply = std::function<void(GVariant*)>;
+  struct Call {
+    Portal& portal;
+    unsigned generation;
+    Reply reply;
+  };
+
+  void call(const char* iface, const char* method, GVariant* args, const GVariantType* type,
+            Reply reply, GUnixFDList* fds = nullptr) {
+    ++outstanding;
+    g_dbus_connection_call_with_unix_fd_list(bus, owner.c_str(), object, iface, method, args,
+        type, G_DBUS_CALL_FLAGS_NO_AUTO_START, 3000, fds, cancel,
+        [](GObject* source, GAsyncResult* result, gpointer data) {
+          std::unique_ptr<Call> call(static_cast<Call*>(data));
+          g_autoptr(GVariant) value = g_dbus_connection_call_with_unix_fd_list_finish(
+              G_DBUS_CONNECTION(source), nullptr, result, nullptr);
+          auto& self = call->portal;
+          --self.outstanding;
+          if (self.generation == call->generation) call->reply(value);
+        }, new Call{*this, generation, std::move(reply)});
   }
 
-  unsigned routes() override {
-    if (bus && g_dbus_connection_is_closed(bus)) g_clear_object(&bus);
-    if (!bus) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
-    if (!bus) return 0;
-    unsigned mask = version(chooser) >= 1 ? media::File : 0;
-    if ((g_dbus_connection_get_capabilities(bus) & G_DBUS_CAPABILITY_FLAGS_UNIX_FD_PASSING) &&
-        version(email) >= 3 && mailHandler(bus)) mask |= media::Share;
-    return mask;
+  void invalidate() {
+    ++generation;
+    g_cancellable_cancel(cancel);
+    g_clear_object(&cancel);
+    cancel = g_cancellable_new();
+    available = pending = 0;
+    interrupt();
   }
+
+  void connect() {
+    pending = media::File | media::Share;
+    ++outstanding;
+    g_bus_get(G_BUS_TYPE_SESSION, cancel, [](GObject*, GAsyncResult* result, gpointer data) {
+      auto& self = *static_cast<Portal*>(data);
+      --self.outstanding;
+      self.bus = g_bus_get_finish(result, nullptr);
+      if (!self.bus || !self.pending) {
+        g_clear_object(&self.bus);
+        self.pending = 0;
+        return;
+      }
+      g_dbus_connection_set_exit_on_close(self.bus, false);
+      self.ownerWatch = g_bus_watch_name_on_connection(self.bus, service, G_BUS_NAME_WATCHER_FLAGS_AUTO_START,
+          [](GDBusConnection*, const char*, const char* name, gpointer data) {
+            auto& portal = *static_cast<Portal*>(data);
+            portal.invalidate();
+            portal.owner = name;
+            portal.discover();
+          },
+          [](GDBusConnection*, const char*, gpointer data) {
+            auto& portal = *static_cast<Portal*>(data);
+            portal.invalidate();
+            portal.owner.clear();
+          }, data, nullptr);
+    }, this);
+  }
+
+  void resolved(media::Route route, bool supported) {
+    pending &= ~route;
+    if (supported) available |= route;
+    else available &= ~route;
+    if (activating != route) return;
+    activating = media::None;
+    if (supported) dispatch(route);
+    else finish(Result::Unsupported);
+  }
+
+  void mailHandler() {
+    call("org.freedesktop.portal.OpenURI", "SchemeSupported",
+         g_variant_new("(sa{sv})", "mailto", nullptr), G_VARIANT_TYPE("(b)"),
+         [this](GVariant* reply) {
+           if (reply) {
+             gboolean supported;
+             g_variant_get(reply, "(b)", &supported);
+             return resolved(media::Share, supported);
+           }
+           // Older portals lack SchemeSupported. GIO's local app database
+           // can involve disk I/O, and cannot describe a sandbox's host.
+           ++outstanding;
+           auto* task = g_task_new(nullptr, cancel, [](GObject*, GAsyncResult* result, gpointer data) {
+             auto& self = *static_cast<Portal*>(data);
+             --self.outstanding;
+             if (g_task_get_cancellable(G_TASK(result)) == self.cancel)
+               self.resolved(media::Share, g_task_propagate_boolean(G_TASK(result), nullptr));
+           }, this);
+           g_task_set_return_on_cancel(task, true);
+           g_task_run_in_thread(task, [](GTask* task, gpointer, gpointer, GCancellable*) {
+             g_autoptr(GAppInfo) app = nullptr;
+             if (!g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS) && !g_getenv("SNAP"))
+               app = g_app_info_get_default_for_uri_scheme("mailto");
+             g_task_return_boolean(task, app != nullptr);
+           });
+           g_object_unref(task);
+         });
+  }
+
+  void probe(media::Route route) {
+    pending |= route;
+    call("org.freedesktop.DBus.Properties", "Get",
+         g_variant_new("(ss)", route == media::File ? chooser : email, "version"),
+         G_VARIANT_TYPE("(v)"), [this, route](GVariant* reply) {
+           g_autoptr(GVariant) value = nullptr;
+           if (reply) g_variant_get(reply, "(v)", &value);
+           guint version = value && g_variant_is_of_type(value, G_VARIANT_TYPE_UINT32)
+               ? g_variant_get_uint32(value) : 0;
+           if (route == media::File) resolved(route, version >= 1);
+           else if (version >= 3) mailHandler();
+           else resolved(route, false);
+         });
+  }
+
+  void discover() {
+    probe(media::File);
+    if (g_dbus_connection_get_capabilities(bus) & G_DBUS_CAPABILITY_FLAGS_UNIX_FD_PASSING)
+      probe(media::Share);
+    else resolved(media::Share, false);
+  }
+
+  unsigned routes() override { return available; }
+
+  void updateRoutes(media::PngExport& png, bool fresh) override {
+    if (fresh && !done) {
+      ContextScope scope(context);
+      if (!bus && !pending) connect();
+      else if (!owner.empty()) {
+        invalidate();
+        discover();
+      }
+    }
+    png.setRoutes(available, pending != 0);
+  }
+
+  bool checkingActivation() const override { return activating != media::None; }
+
+  void cancelActivation() override {
+    if (activating == media::None) return;
+    ContextScope scope(context);
+    finish(Result::Cancelled);
+    invalidate();
+    if (!owner.empty()) discover();
+  }
+
+  GVariant* early = nullptr;
+  bool opening = false;
 
   void finish(Result result) {
     if (subscription) g_dbus_connection_signal_unsubscribe(bus, subscription);
-    if (ownerWatch) g_dbus_connection_signal_unsubscribe(bus, ownerWatch);
-    ownerWatch = subscription = 0;
+    subscription = 0;
+    activating = media::None;
+    opening = false;
+    g_clear_pointer(&early, g_variant_unref);
     handle.clear();
     bytes = {};
     file.reset();
@@ -114,14 +242,27 @@ struct Portal final : DesktopExport {
   void interrupt() {
     if (!done) return;
     if (!handle.empty())
-      g_dbus_connection_call(bus, service, handle.c_str(), request, "Close", nullptr, nullptr,
+      g_dbus_connection_call(bus, owner.c_str(), handle.c_str(), request, "Close", nullptr, nullptr,
                              G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, nullptr, nullptr, nullptr);
     finish(Result::Failed);
   }
 
-  ~Portal() override {
-    interrupt();
+  void disconnect() {
+    invalidate();
+    if (ownerWatch) g_bus_unwatch_name(ownerWatch);
+    ownerWatch = 0;
+    owner.clear();
     g_clear_object(&bus);
+  }
+
+  ~Portal() override {
+    {
+      ContextScope scope(context);
+      disconnect();
+      // Retire cancelled callbacks before their user data disappears.
+      while (outstanding) g_main_context_iteration(context, true);
+    }
+    g_clear_object(&cancel);
     g_main_context_unref(context);
   }
 
@@ -129,6 +270,10 @@ struct Portal final : DesktopExport {
                        GVariant* args, gpointer data) {
     auto& self = *static_cast<Portal*>(data);
     if (!self.done || self.handle != path) return;
+    if (self.opening) {
+      if (!self.early) self.early = g_variant_ref(args);
+      return;
+    }
     if (!g_variant_is_of_type(args, G_VARIANT_TYPE("(ua{sv})"))) return self.finish(Result::Failed);
     guint code;
     g_autoptr(GVariant) options = nullptr;
@@ -140,19 +285,27 @@ struct Portal final : DesktopExport {
 
   void start(media::Route route, const profile::Bytes& png,
              std::shared_ptr<media::Transfer> transfer) override {
-    if (!(routes() & route)) {
+    if (done || !(available & route)) {
       transfer->result = Result::Unsupported;
       return;
     }
     done = transfer;
+    activating = route;
+    bytes = png;
+    ContextScope scope(context);
+    probe(route);
+  }
+
+  void dispatch(media::Route route) {
     bool share = route == media::Share;
     g_auto(GVariantDict) options;
     g_variant_dict_init(&options, nullptr);
-    g_variant_dict_insert(&options, "handle_token", "s", uuid().c_str());
+    auto token = uuid();
+    g_variant_dict_insert(&options, "handle_token", "s", token.c_str());
     g_autoptr(GUnixFDList) fds = nullptr;
     if (share) {
       file = std::make_unique<ShareFile>();
-      if (!file->stage(fs::path(g_get_user_cache_dir()) / "glyph-png", uuid(), png))
+      if (!file->stage(fs::path(g_get_user_cache_dir()) / "glyph-png", uuid(), bytes))
         return finish(Result::Failed);
       int fd = open(file->path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
       if (fd < 0) return finish(Result::Failed);
@@ -161,37 +314,36 @@ struct Portal final : DesktopExport {
       g_variant_dict_insert_value(&options, "attachment_fds",
           g_variant_new_fixed_array(G_VARIANT_TYPE_HANDLE, &index, 1, sizeof(index)));
     } else {
-      bytes = png;
       g_variant_dict_insert(&options, "current_name", "s", "Glyph.png");
     }
-    // Queue even an immediate Response until the actual returned path is known.
-    g_main_context_push_thread_default(context);
-    subscription = g_dbus_connection_signal_subscribe(bus, service, request, "Response", nullptr,
+    // A portal may signal before replying. Buffer only our token's response
+    // and verify the actual returned path before applying it.
+    std::string sender = g_dbus_connection_get_unique_name(bus) + 1;
+    std::replace(sender.begin(), sender.end(), '.', '_');
+    handle = std::string(object) + "/request/" + sender + "/" + token;
+    opening = true;
+    subscription = g_dbus_connection_signal_subscribe(bus, owner.c_str(), request, "Response", nullptr,
         nullptr, G_DBUS_SIGNAL_FLAGS_NONE, response, this, nullptr);
-    ownerWatch = g_dbus_connection_signal_subscribe(bus, "org.freedesktop.DBus",
-        "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus", service,
-        G_DBUS_SIGNAL_FLAGS_NONE, [](GDBusConnection*, const char*, const char*, const char*,
-                                    const char*, GVariant*, gpointer data) {
-          auto& self = *static_cast<Portal*>(data);
-          if (self.done) self.finish(Result::Failed);
-        }, this, nullptr);
-    g_main_context_pop_thread_default(context);
     auto params = share ? g_variant_new("(s@a{sv})", parent.c_str(), g_variant_dict_end(&options))
                         : g_variant_new("(ss@a{sv})", parent.c_str(), "Save PNG", g_variant_dict_end(&options));
-    g_autoptr(GVariant) reply = g_dbus_connection_call_with_unix_fd_list_sync(bus, service, object,
-        share ? email : chooser, share ? "ComposeEmail" : "SaveFile", params, G_VARIANT_TYPE("(o)"),
-        G_DBUS_CALL_FLAGS_NONE, 3000, fds, nullptr, nullptr, nullptr);
-    if (!reply) return finish(Result::Failed);
-    const char* path;
-    g_variant_get(reply, "(&o)", &path);
-    handle = path;
-    if (file) file->retain = true;
-    deadline = g_get_monotonic_time() + 300 * G_TIME_SPAN_SECOND;
+    call(share ? email : chooser, share ? "ComposeEmail" : "SaveFile", params,
+         G_VARIANT_TYPE("(o)"), [this](GVariant* reply) {
+           if (!reply) return finish(Result::Failed);
+           const char* path;
+           g_variant_get(reply, "(&o)", &path);
+           opening = false;
+           if (early && handle == path) return response(bus, nullptr, path, nullptr, nullptr, early, this);
+           handle = path;
+           g_clear_pointer(&early, g_variant_unref);
+           deadline = g_get_monotonic_time() + 300 * G_TIME_SPAN_SECOND;
+         }, fds);
   }
 
   void poll() override {
-    while (done && g_main_context_iteration(context, false)) {}
-    if (done && (g_dbus_connection_is_closed(bus) || g_get_monotonic_time() >= deadline)) interrupt();
+    ContextScope scope(context);
+    if (bus && g_dbus_connection_is_closed(bus)) disconnect();
+    while (g_main_context_iteration(context, false)) {}
+    if (done && !opening && !handle.empty() && g_get_monotonic_time() >= deadline) interrupt();
   }
 };
 }

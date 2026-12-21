@@ -25,6 +25,15 @@ struct PNGSession {
   std::unique_ptr<DesktopExport> exporter;
 #endif
   std::shared_ptr<media::Transfer> handoff;
+
+  bool blocksInput() const {
+#ifdef GLYPH_DESKTOP_EXPORT
+    // A portal capability recheck has no native UI yet. Keep pumping
+    // game input, including reset and scene navigation, until dispatch.
+    if (exporter && exporter->checkingActivation()) return false;
+#endif
+    return bool(handoff);
+  }
 };
 
 #ifndef __EMSCRIPTEN__

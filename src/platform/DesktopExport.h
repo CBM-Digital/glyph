@@ -14,6 +14,11 @@ struct DesktopExport {
   virtual unsigned routes() = 0;
   virtual void start(media::Route, const profile::Bytes&, std::shared_ptr<media::Transfer>) = 0;
   virtual void poll() = 0;
+  virtual bool checkingActivation() const { return false; }
+  virtual void cancelActivation() {}
+  virtual void updateRoutes(media::PngExport& png, bool fresh) {
+    if (fresh) png.setRoutes(routes(), false);
+  }
 };
 std::unique_ptr<DesktopExport> desktopExport(SDL_Window*);
 

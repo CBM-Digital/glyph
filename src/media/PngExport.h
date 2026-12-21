@@ -21,6 +21,13 @@ class PngExport {
 public:
   unsigned prepare(profile::Pixels pixels, double scale);
   void step();
+  bool encoded() const { return state == Result::Ready || state == Result::Unsupported; }
+  void setRoutes(unsigned mask, bool pending) {
+    if (routes & ~mask) disarm();
+    routes = mask;
+    discovering = pending && !mask;
+    state = mask || pending ? Result::Ready : Result::Unsupported;
+  }
   void unsupported() { state = Result::Unsupported; }
   bool release(unsigned id);
   Result status(unsigned id) const;
@@ -36,6 +43,7 @@ public:
   profile::Bytes bytes;
   std::shared_ptr<Transfer> transfer;
 private:
+  bool discovering = false;
   Result state = Result::Stale;
   profile::Pixels source;
   unsigned zoom = 0, stride = 0, cursor = 0, length = 0;
