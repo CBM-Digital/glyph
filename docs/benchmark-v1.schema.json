@@ -8,7 +8,57 @@
     "misses", "exceeded"],
   "$defs": {
     "count": {"type": "integer", "minimum": 0},
-    "duration": {"type": "number", "minimum": 0}
+    "duration": {"type": "number", "minimum": 0},
+    "optionalCount": {"type": ["integer", "null"], "minimum": 0},
+    "usage": {
+      "type": ["object", "null"],
+      "required": ["hits", "misses", "evictions", "last_use_frame", "decode_ms", "upload_ms"],
+      "properties": {
+        "hits": {"$ref": "#/$defs/optionalCount"},
+        "misses": {"$ref": "#/$defs/optionalCount"},
+        "evictions": {"$ref": "#/$defs/optionalCount"},
+        "last_use_frame": {"$ref": "#/$defs/optionalCount"},
+        "decode_ms": {"type": ["number", "null"], "minimum": 0},
+        "upload_ms": {"type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": ["kind", "id", "width", "height", "decoded_bytes", "estimated_texture_bytes", "pcm_bytes", "usage"],
+      "properties": {
+        "kind": {"type": "string"},
+        "id": {"type": "string"},
+        "width": {"$ref": "#/$defs/optionalCount"},
+        "height": {"$ref": "#/$defs/optionalCount"},
+        "decoded_bytes": {"$ref": "#/$defs/optionalCount"},
+        "estimated_texture_bytes": {"$ref": "#/$defs/optionalCount"},
+        "pcm_bytes": {"$ref": "#/$defs/optionalCount"},
+        "usage": {"$ref": "#/$defs/usage"}
+      }
+    },
+    "storage": {
+      "type": "object",
+      "required": ["requests", "requested_bytes", "live_bytes", "peak_bytes"],
+      "additionalProperties": {"$ref": "#/$defs/count"}
+    },
+    "cost": {
+      "type": "object",
+      "required": ["ns", "requests", "requested_bytes"],
+      "additionalProperties": {"$ref": "#/$defs/count"}
+    },
+    "function": {
+      "type": "object",
+      "required": ["name", "file", "line", "column", "calls", "inclusive", "self"],
+      "properties": {
+        "name": {"type": "string"},
+        "file": {"type": "string"},
+        "line": {"$ref": "#/$defs/count"},
+        "column": {"$ref": "#/$defs/count"},
+        "calls": {"$ref": "#/$defs/count"},
+        "inclusive": {"$ref": "#/$defs/cost"},
+        "self": {"$ref": "#/$defs/cost"}
+      }
+    }
   },
   "properties": {
     "schema": {"const": 1},
@@ -42,12 +92,31 @@
       "required": ["commands", "audio", "steps", "slots"],
       "additionalProperties": {"$ref": "#/$defs/count"}
     },
+    "presentations": {"$ref": "#/$defs/count"},
+    "memory": {
+      "type": "object",
+      "required": ["rss_bytes", "physical_footprint_bytes", "wasm_heap_capacity_bytes"],
+      "additionalProperties": {"$ref": "#/$defs/optionalCount"}
+    },
+    "text_cache": {
+      "type": ["object", "null"],
+      "required": ["hits", "misses", "evictions", "bytes"],
+      "additionalProperties": {"$ref": "#/$defs/count"}
+    },
+    "vm_resources": {"type": "array", "items": {"$ref": "#/$defs/resource"}},
+    "resources": {"type": ["array", "null"], "items": {"$ref": "#/$defs/resource"}},
+    "allocations": {
+      "type": "object",
+      "required": ["total", "temporary", "values", "environments", "program", "commands"],
+      "additionalProperties": {"$ref": "#/$defs/storage"}
+    },
+    "functions": {"type": "array", "maxItems": 513, "items": {"$ref": "#/$defs/function"}},
     "percentile": {"const": "nearest-rank"},
     "median_ms": {"$ref": "#/$defs/duration"},
     "p95_ms": {"$ref": "#/$defs/duration"},
     "p99_ms": {"$ref": "#/$defs/duration"},
     "worst_ms": {"$ref": "#/$defs/duration"},
-    "misses": {"$ref": "#/$defs/count"},
+    "misses": {"$ref": "#/$defs/optionalCount"},
     "exceeded": {"type": "boolean"}
   }
 }

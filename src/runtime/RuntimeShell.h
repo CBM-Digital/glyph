@@ -77,6 +77,7 @@ public:
   std::optional<std::vector<std::uint8_t>> readAssetBytes(const std::string& assetPath) const;
   bool assetExists(const std::string& assetPath) const;
   std::size_t sceneDepth() const;
+  Inventory vmResources() const;
 
   const std::string& statusError() const;
   void setStatusError(std::string error);

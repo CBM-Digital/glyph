@@ -23,14 +23,14 @@ double vectorNumber(const script::Value& vector, std::size_t index, std::string_
 // Each candidate VM owns its cache, so a failed hot reload cannot replace live maps.
 void installColorSampler(script::VM& vm, GameHost::AssetReader reader) {
   using namespace script;
-  auto sample = [reader = std::move(reader), maps = std::unordered_map<StringId, assets::ColorMap>{}]
+  auto sample = [reader = std::move(reader)]
       (VM& vm, const std::vector<Value>& args) mutable {
     if (args[0].kind != ValueKind::Keyword || args[1].kind != ValueKind::Number ||
         args[2].kind != ValueKind::Number)
       throw RuntimeError("color/sample expects an image keyword and two coordinates");
     const auto image = args[0].id;
-    auto entry = maps.find(image);
-    if (entry == maps.end()) {
+    auto entry = vm.colorMaps.find(image);
+    if (entry == vm.colorMaps.end()) {
       const auto game = vm.globals()->lookup(vm.interner().intern("__game__"));
       if (!game || game->kind != ValueKind::Map) throw RuntimeError("color/sample requires a game declaration");
       const auto manifest = game->map()->find(vm.interner().intern(":assets"));
@@ -42,9 +42,13 @@ void installColorSampler(script::VM& vm, GameHost::AssetReader reader) {
         throw RuntimeError("color/sample expects a declared texture");
       const auto bytes = reader(asset->path);
       if (!bytes) throw RuntimeError("unable to read color map: " + asset->path);
-      entry = maps.emplace(image, assets::ColorMap::decode(*bytes, asset->path)).first;
-    }
-    return Value::stringValue(entry->second.sample(args[1].number, args[2].number));
+      auto start = runtime::ResourceUse::Clock::now();
+      auto map = assets::ColorMap::decode(*bytes, asset->path);
+      entry = vm.colorMaps.emplace(image, VM::SampleMap{std::move(map), {}}).first;
+      entry->second.usage.decodeMs = runtime::ResourceUse::elapsed(start);
+      entry->second.usage.access(false, vm.resourceFrame);
+    } else entry->second.usage.access(true, vm.resourceFrame);
+    return Value::stringValue(entry->second.pixels.sample(args[1].number, args[2].number));
   };
   vm.defineGlobal("color/sample", Value::nativeValue(vm.interner().intern("color/sample"), std::move(sample), 3, 3));
 }

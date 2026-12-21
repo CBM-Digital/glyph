@@ -257,7 +257,7 @@ void SDLAudio::clearAssets([[maybe_unused]] bool keepPlayingSounds) {
 }
 
 #if GLYPH_HAS_SDL_MIXER
-Mix_Chunk* SDLAudio::pitchedChunk(StringId asset, Mix_Chunk* source, float pitch) {
+Mix_Chunk* SDLAudio::pitchedChunk(StringId asset, Mix_Chunk* source, float pitch, std::uint64_t frame) {
   const int key = static_cast<int>(std::round(std::clamp(pitch, 0.25f, 4.0f) * 100));
   if (key == 100) return source;
   const auto cacheKey = std::make_pair(asset, key);
@@ -298,7 +298,7 @@ Mix_Chunk* SDLAudio::pitchedChunk(StringId asset, Mix_Chunk* source, float pitch
 }
 #endif
 
-void SDLAudio::process(game::GameHost& host) {
+void SDLAudio::process(game::GameHost& host, std::uint64_t frame) {
   // A paused scene can queue music on activation. Starting a new mixer
   // channel now would bypass the earlier device pause.
   if (host.audio().paused()) return;
@@ -322,7 +322,7 @@ void SDLAudio::process(game::GameHost& host) {
     case audio::AudioCommandType::PlaySound:
 #if GLYPH_HAS_SDL_MIXER
       if (auto chunk = chunks.find(command.asset); chunk != chunks.end() && chunk->second) {
-        const int channel = Mix_PlayChannel(-1, pitchedChunk(command.asset, chunk->second, command.pitch), 0);
+        const int channel = Mix_PlayChannel(-1, pitchedChunk(command.asset, chunk->second, command.pitch, frame), 0);
         if (channel >= 0)
           Mix_Volume(channel, static_cast<int>(std::clamp((muted ? 0.0f : command.volume), 0.0f, 1.0f) *
                                                MIX_MAX_VOLUME));

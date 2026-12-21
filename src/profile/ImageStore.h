@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@ using Bytes = std::vector<std::uint8_t>;
 struct Pixels {
   int width = 0, height = 0;
   Bytes rgba;
+  std::optional<double> decodeMs = std::nullopt;
 };
 
 struct ImageRequest {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 
 namespace glyph::runtime {
@@ -10,10 +11,19 @@ enum class Storage { Temporary, Values, Environments, Program, Commands, Ignore 
 inline constexpr std::array storageNames{"temporary", "values", "environments", "program", "commands"};
 inline thread_local Storage storage = Storage::Temporary;
 
+// Skip thread-local lookups entirely in normal playback.
+inline std::atomic<bool> counting{false};
 struct StorageScope {
-  Storage previous = storage;
-  explicit StorageScope(Storage kind) { storage = kind; }
-  ~StorageScope() { storage = previous; }
+  Storage* slot = nullptr;
+  Storage previous{};
+  explicit StorageScope(Storage kind) {
+    if (counting.load(std::memory_order_relaxed)) {
+      slot = &storage;
+      previous = *slot;
+      *slot = kind;
+    }
+  }
+  ~StorageScope() { if (slot) *slot = previous; }
 };
 
 struct Bytes {

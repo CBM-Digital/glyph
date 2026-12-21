@@ -24,9 +24,14 @@ namespace glyph::platform {
 struct CaptureTargets {
   std::shared_ptr<script::CaptureState> owner;
   Texture slots[2];
-  std::map<std::shared_ptr<script::ImageHandle>, Texture> uploaded;
+  runtime::ResourceUse slotUse[2];
+  struct Upload {
+    Texture texture;
+    runtime::ResourceUse usage;
+    SDL_Texture* get() const { return texture.get(); }
+  };
+  std::map<std::shared_ptr<script::ImageHandle>, Upload> uploaded;
   Color margins[2]{};
-  std::map<std::shared_ptr<script::ImageHandle>, runtime::ResourceUse> imageUse;
   void inventory(runtime::Inventory& result) const;
 
   void activate(const std::shared_ptr<script::CaptureState>& scene);
@@ -38,6 +43,7 @@ private:
     std::weak_ptr<script::CaptureState> scene;
     Texture texture;
     Color margin;
+    runtime::ResourceUse usage;
   };
   std::vector<PinnedFrame> suspended;
   void releaseTextures();
@@ -50,6 +56,8 @@ struct LiveReload {
 };
 
 struct SDLState {
+  std::uint64_t nextPresentation = 1;
+  bool consoleProfiler = false;
   runtime::Inventory inventory() const;
   std::optional<runtime::FrameProfiler> profiler;
   std::optional<LiveReload> reload;

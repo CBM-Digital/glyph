@@ -56,6 +56,8 @@ struct Light {
 };
 
 struct LightingCache {
+  std::uint64_t frame = 0;
+  runtime::ResourceUse radialUse, mapUse;
   Texture radial;
   Texture map;
   int width = 0, height = 0;
@@ -63,7 +65,7 @@ struct LightingCache {
   bool alignedMap = false;
   // At most eight reusable white masks. Colour, intensity and position can
   // animate without regenerating or uploading a texture.
-  struct Mask { int size = 0; Texture texture; };
+  struct Mask { int size = 0; Texture texture; runtime::ResourceUse usage; };
   std::array<Mask, 8> masks{};
   size_t nextMask = 0;
   std::string ambient;
@@ -91,6 +93,7 @@ struct TextCache {
     Texture texture;
     int w, h;
     std::size_t bytes;
+    runtime::ResourceUse usage;
   };
   std::list<Label> labels;
   std::size_t bytes = 0;
@@ -101,6 +104,7 @@ struct SDLResources {
   TextCache text;
   LightingCache lighting;
   Texture softwareFrame;
+  runtime::ResourceUse softwareUse;
   std::unordered_map<StringId, TextureAsset> textures;
   std::unordered_map<StringId, FontAsset> fonts;
 
@@ -109,7 +113,8 @@ struct SDLResources {
   void release();
 };
 
-SDL_Texture* ensureFrameTarget(Texture& target, SDL_Renderer* renderer, int width, int height);
+SDL_Texture* ensureFrameTarget(Texture& target, SDL_Renderer* renderer, int width, int height,
+                               runtime::ResourceUse& usage, std::uint64_t frame);
 void initializeGraphicsLibraries();
 void closeGraphicsLibraries();
 TextureAsset textureFromPixels(SDL_Renderer* renderer, std::vector<Uint32> pixels, int width, int height);

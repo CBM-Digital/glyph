@@ -21,6 +21,7 @@ class PngExport {
 public:
   unsigned prepare(profile::Pixels pixels, double scale);
   void step();
+  const profile::Pixels& sourcePixels() const { return source; }
   bool encoded() const { return state == Result::Ready || state == Result::Unsupported; }
   void setRoutes(unsigned mask, bool pending) {
     if (routes & ~mask) disarm();

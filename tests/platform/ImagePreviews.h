@@ -30,7 +30,7 @@ void testImagePreviews(platform::SDLState& sdl) {
   require(vm.capture->previews.size() == 5 && vm.capture->loaded && vm.capture->live, "preview slots");
   int previews = 0, uploaded = 0, captures = 0;
   for (auto& row : sdl.inventory()) {
-    if (row.kind == "preview" && row.decodedBytes == 4ULL * row.width * row.height) ++previews;
+    if (row.kind == "preview" && row.usage && row.usage->decodeMs && row.decodedBytes == 4ULL * row.width * row.height) ++previews;
     if (row.kind == "image_upload" && row.textureBytes == 4ULL * row.width * row.height) ++uploaded;
     if (row.kind == "capture" && row.textureBytes == 640 * 360 * 4) ++captures;
   }
@@ -79,8 +79,12 @@ void testImagePreviews(platform::SDLState& sdl) {
   auto encode = [&] {
     auto token = vm.evalSource("(png-prepare (:full album) 3)").number;
     auto& png = vm.capture->png;
+    auto pending = shell.vmResources();
+    require(pending.size() == 1 && pending[0].kind == "png_source" &&
+            pending[0].decodedBytes == original.size(), "PNG pixel ownership");
     while (png.status(token) == media::Result::Preparing) png.step();
     require(png.status(token) == media::Result::Ready, "full export");
+    require(shell.vmResources().empty(), "released PNG source still counted");
     auto bytes = png.bytes;
     png.release(token);
     return bytes;

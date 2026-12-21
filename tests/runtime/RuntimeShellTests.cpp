@@ -430,10 +430,18 @@ void testPackagedColorMap() {
   });
   glyph::runtime::RuntimeShell shell(source, "scenes/light.glyph");
   require(shell.renderView().at(0).color == "#aabbcc", "initial state samples the top edge of a packaged BMP");
+  shell.beginFrame();
   shell.tick(glyph::game::GameHost::fixedDt);
   require(shell.renderView().at(0).color == "#112233", "update samples the bottom edge");
+  shell.endFrame();
+  auto resources = shell.vmResources();
+  require(resources.size() == 1 && resources[0].kind == "color_map" &&
+          resources[0].decodedBytes == 6 && resources[0].usage->hits == 1 &&
+          resources[0].usage->misses == 1 && resources[0].usage->lastUse == 1,
+          "one decoded RGB color map is shared by initial state and update");
   auto failed = shell.host().reloadSourcePreservingState(scene + "(color/sample :missing 0 0)");
   require(!failed.success, "reload reports a missing color map");
+  require(shell.vmResources().at(0).usage->hits == 1, "failed reload preserves sampler counters");
   shell.tick(glyph::game::GameHost::fixedDt);
   require(shell.renderView().at(0).color == "#112233", "failed reload preserves the active sampler");
 }

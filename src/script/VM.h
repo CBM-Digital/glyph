@@ -1,6 +1,8 @@
 #pragma once
 
+#include "assets/ColorMap.h"
 #include "core/StringInterner.h"
+#include "runtime/Resources.h"
 #include "script/Env.h"
 #include "profile/ImageStore.h"
 #include "media/PngExport.h"
@@ -65,6 +67,13 @@ enum class DispatchMode { Legacy, Strict };
 class VM {
 public:
   std::shared_ptr<CaptureState> capture = std::make_shared<CaptureState>();
+  // Kept with the VM so a rejected reload cannot replace live pixels.
+  struct SampleMap {
+    assets::ColorMap pixels;
+    runtime::ResourceUse usage;
+  };
+  std::unordered_map<StringId, SampleMap> colorMaps;
+  std::uint64_t resourceFrame = 0;
   UnfocusedPolicy unfocusedPolicy;
   // A single output channel. The last request before presentation wins.
   std::optional<HapticPulse> pendingHaptic;

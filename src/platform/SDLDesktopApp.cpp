@@ -138,8 +138,10 @@ struct SDLSession::Impl {
   SDLAppOptions options;
   Impl(runtime::RuntimeShell value, SDLAppOptions appOptions)
       : shell(std::move(value)), options(appOptions) {
-    if (const char* enabled = std::getenv("GLYPH_PROFILER"); enabled && std::string_view(enabled) == "1")
-      sdl.profiler.emplace();
+    if (const char* enabled = std::getenv("GLYPH_PROFILER")) {
+      sdl.consoleProfiler = std::string_view(enabled) == "console";
+      if (sdl.consoleProfiler || std::string_view(enabled) == "1") sdl.profiler.emplace();
+    }
     if (options.hotReload) sdl.reload = LiveReload{options.titleSuffix};
   }
 
@@ -260,7 +262,7 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
 
   const auto drain = [&] {
     processHaptics(sdl, shell);
-    sdl.output.process(shell.host());
+    sdl.output.process(shell.host(), sdl.nextPresentation);
   };
   const auto activate = [&] {
     clearControls(sdl, shell);

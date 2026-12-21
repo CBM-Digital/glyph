@@ -1,0 +1,6 @@
+(test "resources"
+  (fn []
+    (test/start "resources.glyph" {:seed 42 :epoch 0})
+    (test/eq (test/state) 0)
+    (bench/run [[:warmup 1] [:sample 1 0] [:sample 1 3]])
+    (test/eq (test/state) 4)))

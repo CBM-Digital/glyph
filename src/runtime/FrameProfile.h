@@ -1,5 +1,6 @@
 #pragma once
 
+#include "runtime/Resources.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -17,7 +18,10 @@ struct FrameProfile {
 
   double update = 0, view = 0, compile = 0, draw = 0, present = 0;
   std::size_t ticks = 0, steps = 0, slots = 0, commands = 0;
-  std::uint64_t textHits = 0, textMisses = 0;
+  bool textAvailable = false;
+  std::uint64_t textHits = 0, textMisses = 0, textEvictions = 0;
+  std::uint64_t presentations = 0, requests = 0, requestedBytes = 0, liveBytes = 0;
+  double intervalMs = 0;
   std::size_t textBytes = 0, commandCapacityBytes = 0;
 };
 
@@ -25,6 +29,7 @@ class FrameProfiler {
 public:
   static constexpr std::size_t capacity = 120;
   FrameProfile pending, last;
+  ProcessMemory memory;
   std::size_t size() const { return count_; }
   double interval(std::size_t i) const {
     return history_[(cursor_ + capacity - count_ + i) % capacity];
@@ -40,6 +45,7 @@ public:
   void finish(FrameProfile::Clock::time_point now) {
     if (started_) {
       history_[cursor_] = std::chrono::duration<double, std::milli>(now - previous_).count();
+      pending.intervalMs = history_[cursor_];
       cursor_ = (cursor_ + 1) % capacity;
       count_ = std::min(capacity, count_ + 1);
     }

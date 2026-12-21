@@ -1,5 +1,7 @@
 #include "platform/SDLInternal.h"
 #include "script/Error.h"
+#include "runtime/Diagnostics.h"
+#include <sstream>
 
 #include <algorithm>
 #include <array>
@@ -267,19 +269,26 @@ static bool drawTTFText(SDLState& sdl, const Transform& transform, const render:
   for (auto it = cache.labels.begin(); it != cache.labels.end(); ++it) {
     if (it->font != command.font || it->size != size || it->rgba != rgba || it->text != command.text)
       continue;
+    it->usage.access(true, sdl.nextPresentation);
     ++cache.hits;
     cache.labels.splice(cache.labels.begin(), cache.labels, it);
     return draw(it->texture.get(), it->w, it->h);
   }
 
   ++cache.misses;
+  auto start = runtime::ResourceUse::Clock::now();
   TTF_Font* font = found->second.atSize(size);
   if (!font) return false;
   SDL_Color ink{color.r, color.g, color.b, color.a};
   SDL_Surface* surface = TTF_RenderUTF8_Blended(font, command.text.c_str(), ink);
   if (!surface) return false;
   const int w = surface->w, h = surface->h;
+  runtime::ResourceUse usage;
+  usage.access(false, sdl.nextPresentation);
+  usage.decodeMs = runtime::ResourceUse::elapsed(start);
+  start = runtime::ResourceUse::Clock::now();
   Texture texture(SDL_CreateTextureFromSurface(sdl.renderer, surface));
+  usage.uploadMs = runtime::ResourceUse::elapsed(start);
   SDL_FreeSurface(surface);
   if (!texture) return false;
   SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
@@ -293,7 +302,7 @@ static bool drawTTFText(SDLState& sdl, const Transform& transform, const render:
       ++cache.evictions;
       cache.labels.pop_back();
     }
-    cache.labels.push_front({command.font, size, rgba, command.text, std::move(texture), w, h, bytes});
+    cache.labels.push_front({command.font, size, rgba, command.text, std::move(texture), w, h, bytes, usage});
     cache.bytes += bytes;
   }
   return true;
@@ -448,6 +457,7 @@ static void renderCommands(SDLState& sdl, const StringInterner& interner,
   stack.push_back(Transform{});
 
   auto& cache = sdl.resources.lighting;
+  cache.frame = sdl.nextPresentation;
   int width = 0, height = 0;
   const render::DrawCommand* lighting = nullptr;
   std::vector<Light> points;
@@ -598,7 +608,7 @@ static void renderCommands(SDLState& sdl, const StringInterner& interner,
         if (command.flipY) {
           flip = static_cast<SDL_RendererFlip>(flip | SDL_FLIP_VERTICAL);
         }
-        auto* texture = found->second.forFilter(sdl.renderer, command.filter, sdl.output.frame);
+        auto* texture = found->second.forFilter(sdl.renderer, command.filter, sdl.nextPresentation);
         SDL_RenderCopyExF(sdl.renderer, texture, &src, &dst, command.rotation, &pivot,
                           flip);
       }
@@ -716,7 +726,8 @@ static bool drawFrameImpl(SDLState& sdl, bool logical, bool blackBars,
         return cmd.type == render::DrawCommandType::Clear;
       })) return direct();
 
-  auto* frame = ensureFrameTarget(sdl.resources.softwareFrame, renderer, w, h);
+  auto* frame = ensureFrameTarget(sdl.resources.softwareFrame, renderer, w, h,
+                                  sdl.resources.softwareUse, sdl.nextPresentation);
   if (!drawInto(renderer, frame, paint)) return direct();
 
   // Copy in physical pixels so fractional fits cover the exact last row/column.
@@ -742,7 +753,7 @@ static void drawOverlay(SDLState& sdl, runtime::RuntimeShell& shell, std::string
   const auto& game = shell.host().definition();
   const int width = static_cast<int>(game.logicalSize.x);
   // Reload and navigation failures are already logged at their source.
-  if (!game.consoleDiagnostics) drawReloadErrorOverlay(sdl.renderer, width, shell.statusError());
+  if (!game.consoleDiagnostics && !sdl.consoleProfiler) drawReloadErrorOverlay(sdl.renderer, width, shell.statusError());
   if(sdl.lifecycle.userPaused) {
     SDL_SetRenderDrawColor(sdl.renderer,9,18,31,230);
     SDL_FRect panel{75,75,330,224}; SDL_RenderFillRectF(sdl.renderer,&panel);
@@ -757,7 +768,7 @@ static void drawOverlay(SDLState& sdl, runtime::RuntimeShell& shell, std::string
     label("Quit       /   Y or Q",111,243,16);
   }
   const auto& error = shell.profile().error();
-  if (game.consoleDiagnostics || game.profileSchema) {
+  if (game.consoleDiagnostics || sdl.consoleProfiler || game.profileSchema) {
     if (!error.empty() && error != lastProfileError) std::cerr << "profile: " << error << '\n';
     lastProfileError = error;
   } else if (!error.empty()) {
@@ -779,7 +790,7 @@ static void drawProfiler(SDL_Renderer* renderer, const runtime::FrameProfiler& p
   Uint8 r, g, b, a;
   SDL_GetRenderDrawColor(renderer, &r, &g, &b, &a);
   SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-  SDL_Rect panel{4, 4, 204 * scale, 88 * scale};
+  SDL_Rect panel{4, 4, 204 * scale, 110 * scale};
   color(9, 17, 29, 238);
   SDL_RenderFillRect(renderer, &panel);
 
@@ -800,8 +811,10 @@ static void drawProfiler(SDL_Renderer* renderer, const runtime::FrameProfiler& p
   const auto n = profiler.size();
   const double ms = n ? profiler.interval(n - 1) : 0;
   color(89, 234, 194);
-  std::snprintf(line, sizeof(line), "GLYPH   %.0F FPS   %.2F MS   P95 %.2F", ms > 0 ? 1000 / ms : 0,
-                ms, profiler.p95());
+  if (n) {
+    std::snprintf(line, sizeof(line), "GLYPH   %.0F FPS   %.2F MS   P95 %.2F",
+                  ms > 0 ? 1000 / ms : 0, ms, profiler.p95());
+  } else std::snprintf(line, sizeof(line), "GLYPH   WAITING FOR INTERVAL");
   row(5, line);
   color(228, 236, 248);
   std::snprintf(line, sizeof(line), "UPDATE %.2F   VIEW %.2F   COMPILE %.2F", p.update, p.view, p.compile);
@@ -810,13 +823,26 @@ static void drawProfiler(SDL_Renderer* renderer, const runtime::FrameProfiler& p
   row(26, line);
   std::snprintf(line, sizeof(line), "TICKS %zu   STEPS %zu   SLOTS %zu", p.ticks, p.steps, p.slots);
   row(36, line);
-  std::snprintf(line, sizeof(line), "TEXT %llu HIT   %llu MISS   %zu KIB",
-                static_cast<unsigned long long>(p.textHits), static_cast<unsigned long long>(p.textMisses),
-                p.textBytes / 1024);
-  row(46, line);
+  if (p.textAvailable) {
+    std::snprintf(line, sizeof(line), "TEXT %llu HIT  %llu MISS  %llu EVICT  %zu KIB",
+                  static_cast<unsigned long long>(p.textHits), static_cast<unsigned long long>(p.textMisses),
+                  static_cast<unsigned long long>(p.textEvictions), p.textBytes / 1024);
+  }
+  row(46, p.textAvailable ? line : "TEXT NA");
+  std::snprintf(line, sizeof(line), "FRAME %llu   COMMAND BUFFER %zu KIB",
+                static_cast<unsigned long long>(p.presentations), p.commandCapacityBytes / 1024);
+  row(56, line);
+  auto mib = [](auto bytes) {
+    if (!bytes) return std::string("NA");
+    return std::to_string(*bytes / (1024 * 1024));
+  };
+  const auto& memory = profiler.memory;
+  std::snprintf(line, sizeof(line), "MIB   RSS %s   FOOTPRINT %s   WASM %s",
+                mib(memory.rss).c_str(), mib(memory.footprint).c_str(), mib(memory.wasmCapacity).c_str());
+  row(66, line);
 
   // The reference line marks the 60 Hz budget. Keep the newest sample at right.
-  const int base = 4 + 82 * scale;
+  const int base = 4 + 104 * scale;
   for (std::size_t i = 0; i < n; ++i) {
     const double sample = profiler.interval(i);
     if (sample > 17.0) color(255, 142, 92);
@@ -827,8 +853,8 @@ static void drawProfiler(SDL_Renderer* renderer, const runtime::FrameProfiler& p
   }
   color(164, 183, 210);
   SDL_RenderDrawLine(renderer, 4 + 6 * scale, base - 10 * scale, 4 + 126 * scale, base - 10 * scale);
-  row(61, "                                60 HZ BUDGET");
-  row(73, "                                F3 TO HIDE");
+  row(81, "                                60 HZ BUDGET");
+  row(93, "                                F3 TO HIDE");
   SDL_SetRenderDrawColor(renderer, r, g, b, a);
   SDL_SetRenderDrawBlendMode(renderer, blend);
 }
@@ -841,6 +867,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
   using Clock = runtime::FrameProfile::Clock;
   const auto start = profiler ? Clock::now() : Clock::time_point{};
   const auto hits = sdl.resources.text.hits, misses = sdl.resources.text.misses;
+  const auto evictions = sdl.resources.text.evictions;
   using Type = render::DrawCommandType;
   auto& targets = sdl.capture;
   auto& state = *vm.capture;
@@ -886,7 +913,8 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
       if (SDL_RenderSetLogicalSize(renderer, w, h)) throw std::runtime_error(SDL_GetError());
     } else {
       const int candidate = state.pinned == 0 ? 1 : 0;
-      auto* texture = ensureFrameTarget(targets.slots[candidate], renderer, w, h);
+      auto* texture = ensureFrameTarget(targets.slots[candidate], renderer, w, h,
+                                        targets.slotUse[candidate], sdl.nextPresentation);
       const bool captured = drawInto(renderer, texture, [&] {
         renderCommands(sdl, vm.interner(), {commands.begin(), boundary}, SceneViewport(renderer));
       });
@@ -910,17 +938,23 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
   if (profiler) {
     auto& p = profiler->pending;
     p.draw = runtime::FrameProfile::since(start);
+#if GLYPH_HAS_SDL_TTF
+    p.textAvailable = true;
+#endif
     p.textHits = sdl.resources.text.hits - hits;
     p.textMisses = sdl.resources.text.misses - misses;
     p.textBytes = sdl.resources.text.bytes;
-    if (showProfiler) drawProfiler(renderer, *profiler);
+    p.textEvictions = sdl.resources.text.evictions - evictions;
+    p.presentations = sdl.nextPresentation;
+    if (showProfiler && !sdl.consoleProfiler && profiler->last.presentations) drawProfiler(renderer, *profiler);
   }
   const auto beforePresent = profiler ? Clock::now() : Clock::time_point{};
   SDL_RenderPresent(renderer);
-  ++sdl.output.frame;
+  ++sdl.nextPresentation;
   if (profiler) {
     profiler->pending.present = runtime::FrameProfile::since(beforePresent);
     profiler->finish(Clock::now());
+    if (showProfiler) profiler->memory = runtime::processMemory();
   }
   state.presented = next;
 }
@@ -939,8 +973,17 @@ bool SDLPresentation::redraw(SDLState& sdl, runtime::RuntimeShell& shell, bool b
 
 void SDLPresentation::draw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars,
                            runtime::FrameProfiler* profiler) {
-  presentScene(sdl, shell.host().vm(), commands, shell.host().definition().logicalSoftwareFrame,
-               blackBars, [&] { drawOverlay(sdl, shell, lastProfileError); }, profiler);
+  const auto& game = shell.host().definition();
+  const bool console = sdl.consoleProfiler || game.consoleDiagnostics;
+  const auto previous = sdl.nextPresentation;
+  presentScene(sdl, shell.host().vm(), commands, game.logicalSoftwareFrame,
+               blackBars, [&] { drawOverlay(sdl, shell, lastProfileError); }, profiler, !console);
+  if (profiler && console && previous != sdl.nextPresentation) {
+    profiler->memory = runtime::processMemory();
+    std::ostringstream line;
+    runtime::writeFrame(line, *profiler, sdl.inventory(), shell.vmResources());
+    std::cerr << line.str();
+  }
 }
 
 int SDLCALL LiveResize::watch(void* data, SDL_Event* event) {

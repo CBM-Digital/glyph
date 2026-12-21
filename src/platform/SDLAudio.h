@@ -24,7 +24,6 @@ struct AudioAsset {
 };
 
 struct SDLAudio {
-  std::uint64_t frame = 1;
   std::map<StringId, runtime::ResourceUse> usage;
   SDL_AudioDeviceID audioDevice = 0;
   std::function<void(SDL_AudioDeviceID, int)> pauseDevice = SDL_PauseAudioDevice;
@@ -47,7 +46,7 @@ struct SDLAudio {
 
   void load(const assets::AssetInfo& asset, const std::filesystem::path& path);
   void clearAssets(bool keepPlayingSounds = false);
-  void process(game::GameHost& host);
+  void process(game::GameHost& host, std::uint64_t frame = 0);
   void open(bool lowLatency);
   void close();
   void setPaused(bool paused);
@@ -57,7 +56,7 @@ private:
   float musicVolume = 0.2f;
 #if GLYPH_HAS_SDL_MIXER
   void releaseFinishedSounds();
-  Mix_Chunk* pitchedChunk(StringId asset, Mix_Chunk* source, float pitch);
+  Mix_Chunk* pitchedChunk(StringId asset, Mix_Chunk* source, float pitch, std::uint64_t frame);
 #endif
 };
 

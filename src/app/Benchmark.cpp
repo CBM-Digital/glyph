@@ -33,6 +33,10 @@ public:
       throw std::runtime_error(SDL_GetError());
     name = std::string("sdl/") + info.name;
     SDL_SetRenderDrawBlendMode(sdl.renderer, SDL_BLENDMODE_BLEND);
+    // Match queued playback decoding without opening an audio device.
+    sdl.output.audioSpec.freq = 48000;
+    sdl.output.audioSpec.channels = 2;
+    sdl.output.audioSpec.format = AUDIO_F32SYS;
     activate(game);
   }
 
@@ -45,7 +49,10 @@ public:
     SDL_Quit();
   }
 
+  runtime::Inventory inventory() const override { return sdl.inventory(); }
   std::string backend() const override { return name; }
+
+  void audio(game::GameHost& host) override { sdl.output.process(host, sdl.nextPresentation); }
 
   void activate(runtime::RuntimeShell& game) override {
     const auto size = game.host().definition().logicalSize;
@@ -61,10 +68,12 @@ public:
       if (event.type == SDL_QUIT || (event.type == SDL_WINDOWEVENT &&
           event.window.event == SDL_WINDOWEVENT_CLOSE)) throw std::runtime_error("benchmark cancelled");
     }
+    profiler.pending = stages;
+    const auto previous = profiler.last.presentations;
     platform::presentScene(sdl, game.host().vm(), commands, game.host().definition().logicalSoftwareFrame,
                            false, [] {}, &profiler, false);
-    stages.draw = profiler.last.draw;
-    stages.present = profiler.last.present;
+    if (previous == profiler.last.presentations) throw std::runtime_error("SDL skipped presentation");
+    stages = profiler.last;
   }
 };
 } // namespace
@@ -94,6 +103,43 @@ std::string quote(std::string_view value) {
   return out.str() + '"';
 }
 
+void writeAllocations(std::ostream& out, const runtime::AllocationStats& stats) {
+  auto write = [&](const runtime::Bytes& bytes) {
+    out << R"({"requests":)" << bytes.requests << R"(,"requested_bytes":)" << bytes.requested
+        << R"(,"live_bytes":)" << bytes.live << R"(,"peak_bytes":)" << bytes.peak << '}';
+  };
+  out << R"({"total":)";
+  write(stats.total);
+  for (std::size_t i = 0; i < stats.groups.size(); ++i) {
+    out << ',' << quote(runtime::storageNames[i]) << ':';
+    write(stats.groups[i]);
+  }
+  out << '}';
+}
+
+void writeFunctions(std::ostream& out, const script::FunctionProfile& profile) {
+  auto cost = [&](script::FunctionCost value) {
+    out << R"({"ns":)" << value.ns << R"(,"requests":)" << value.requests
+        << R"(,"requested_bytes":)" << value.bytes << '}';
+  };
+  out << '[';
+  bool first = true;
+  auto write = [&](const script::FunctionProfile::Key& key, const script::FunctionStats& stats) {
+    auto& [name, file, line, column] = key;
+    if (!first) out << ',';
+    first = false;
+    out << R"({"name":)" << quote(name) << R"(,"file":)" << quote(file) << R"(,"line":)" << line
+        << R"(,"column":)" << column << R"(,"calls":)" << stats.calls << R"(,"inclusive":)";
+    cost(stats.inclusive);
+    out << R"(,"self":)";
+    cost(stats.self);
+    out << '}';
+  };
+  for (auto& [key, stats] : profile.functions) write(key, stats);
+  if (profile.overflow.calls) write({"<overflow>", "", 0, 0}, profile.overflow);
+  out << ']';
+}
+
 // Exclusive creation protects inputs even when output names alias a fixture.
 void writeNew(const std::string& path, const std::string& bytes) {
   auto file = std::fopen(path.c_str(), "wbx");
@@ -105,12 +151,17 @@ void writeNew(const std::string& path, const std::string& bytes) {
 
 void BenchmarkReport::options(int argc, char** argv) {
   if (argc < 3 || !std::filesystem::is_regular_file(argv[2]))
-    throw std::runtime_error("usage: glyph benchmark scenario.glyph [--sdl] [--json FILE] [--csv FILE] "
+    throw std::runtime_error("usage: glyph benchmark scenario.glyph [--sdl] [--allocations] [--trace] [--json FILE] [--csv FILE] "
                              "[--max-commands N] [--max-audio N] [--max-steps N] [--max-slots N]");
   std::set<std::string> seen;
   for (int i = 3; i < argc; ++i) {
     std::string key = argv[i];
     if (!seen.insert(key).second) throw std::runtime_error("duplicate " + key);
+    if (key == "--allocations" || key == "--trace") {
+      counters = true;
+      if (key == "--trace") trace = true;
+      continue;
+    }
     if (key == "--sdl") {
       sdl = true;
       continue;
@@ -135,8 +186,10 @@ int BenchmarkReport::publish() const {
   std::map<std::string, std::uint64_t> peaks;
   std::ostringstream rows;
   rows << "frame,window,start_tick,end_tick,ticks,steps,slots,commands,audio,update_ms,view_ms,"
-          "compile_ms,draw_ms,present_ms,frame_ms\n" << std::setprecision(17);
+          "compile_ms,draw_ms,present_ms,frame_ms,command_capacity_bytes,presentations,interval_ms,"
+          "text_hits,text_misses,text_evictions,text_bytes,requests,requested_bytes,live_bytes\n" << std::setprecision(17);
   size_t index = 0, misses = 0;
+  std::uint64_t hits = 0, textMisses = 0, evictions = 0;
   for (auto& row : frames) {
     const auto& p = row.stages;
     if (row.window == "sample") {
@@ -146,6 +199,9 @@ int BenchmarkReport::publish() const {
     auto peak = [&](const char* key, std::uint64_t value) {
       peaks[key] = std::max(peaks[key], value);
     };
+    hits += p.textHits;
+    textMisses += p.textMisses;
+    evictions += p.textEvictions;
     peak("commands", p.commands);
     peak("audio", row.audio);
     peak("steps", p.steps);
@@ -156,7 +212,15 @@ int BenchmarkReport::publish() const {
            << ',' << p.update << ',' << p.view << ',' << p.compile << ',';
       if (sdl) rows << p.draw << ',' << p.present;
       else rows << ',';
-      rows << ',' << row.elapsed << '\n';
+      rows << ',' << row.elapsed << ',' << p.commandCapacityBytes << ',' << p.presentations << ',';
+      if (p.presentations > 1) rows << p.intervalMs;
+      rows << ',';
+      if (p.textAvailable) rows << p.textHits << ',' << p.textMisses << ',' << p.textEvictions << ',' << p.textBytes;
+      else rows << ",,,";
+      rows << ',';
+      if (counters) rows << p.requests << ',' << p.requestedBytes << ',' << p.liveBytes;
+      else rows << ",,";
+      rows << '\n';
     }
   }
   std::sort(samples.begin(), samples.end());
@@ -181,7 +245,28 @@ int BenchmarkReport::publish() const {
       << R"(,"steps":)" << peaks["steps"] << R"(,"slots":)" << peaks["slots"]
       << R"(},"percentile":"nearest-rank","median_ms":)" << rank(50) << R"(,"p95_ms":)" << rank(95)
       << R"(,"p99_ms":)" << rank(99) << R"(,"worst_ms":)" << samples.back()
-      << R"(,"misses":)" << misses << R"(,"exceeded":)" << (exceeded ? "true" : "false") << "}\n";
+      << R"(,"misses":)" << misses << R"(,"exceeded":)" << (exceeded ? "true" : "false")
+      << R"(,"presentations":)" << frames.back().stages.presentations << R"(,"text_cache":)";
+  if (frames.back().stages.textAvailable) {
+    out << R"({"hits":)" << hits << R"(,"misses":)" << textMisses << R"(,"evictions":)" << evictions
+        << R"(,"bytes":)" << frames.back().stages.textBytes << '}';
+  } else out << "null";
+  out << R"(,"memory":)";
+  runtime::writeMemory(out, memory);
+  out << R"(,"vm_resources":)";
+  runtime::writeInventory(out, vmResources);
+  out << R"(,"resources":)";
+  if (sdl) runtime::writeInventory(out, inventory);
+  else out << "null";
+  if (counters) {
+    out << R"(,"allocations":)";
+    writeAllocations(out, allocations);
+  }
+  if (trace) {
+    out << R"(,"functions":)";
+    writeFunctions(out, functions);
+  }
+  out << "}\n";
   if (!csv.empty()) writeNew(csv, rows.str());
   if (!json.empty()) writeNew(json, out.str());
   else std::cout << out.str();

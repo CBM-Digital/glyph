@@ -1,6 +1,8 @@
 #pragma once
 
 #include "runtime/RuntimeShell.h"
+#include "runtime/Diagnostics.h"
+#include "script/FunctionProfile.h"
 #include <map>
 
 namespace glyph {
@@ -13,7 +15,11 @@ struct BenchmarkFrame {
 };
 
 struct BenchmarkReport {
-  bool sdl = false;
+  bool sdl = false, counters = false, trace = false;
+  runtime::AllocationStats allocations;
+  runtime::ProcessMemory memory;
+  runtime::Inventory inventory, vmResources;
+  script::FunctionProfile functions;
   std::string backend = "headless";
   std::vector<BenchmarkFrame> frames;
   std::uint64_t setupTicks = 0, endTick = 0;
@@ -32,7 +38,9 @@ struct BenchmarkReport {
 class BenchmarkDisplay {
 public:
   virtual ~BenchmarkDisplay() = default;
+  virtual runtime::Inventory inventory() const = 0;
   virtual std::string backend() const = 0;
+  virtual void audio(game::GameHost&) = 0;
   virtual void activate(runtime::RuntimeShell&) = 0;
   virtual void present(runtime::RuntimeShell&, const std::vector<render::DrawCommand>&,
                        runtime::FrameProfile&) = 0;

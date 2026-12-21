@@ -103,12 +103,13 @@ struct Benchmark : BenchmarkReport {
 
 struct Session {
   Benchmark* benchmark = nullptr;
-  void drain() {
+  void drain(BenchmarkDisplay* display = nullptr) {
     auto& audio = game.host().audio();
     if (benchmark) {
       benchmark->audio += audio.commands().size();
       game.host().vm().pendingHaptic.reset();
     }
+    if (display && !audio.commands().empty()) display->audio(game.host());
     audio.flush();
   }
 
@@ -211,14 +212,14 @@ struct Session {
   void activated(BenchmarkDisplay* display) {
     previousState = Value::nil();
     previousResult = Value::nil();
-    if (benchmark) drain();
     if (display) display->activate(game);
+    if (benchmark) drain(display);
   }
 
   void frame(std::uint32_t updates, BenchmarkFrame* row = nullptr, BenchmarkDisplay* display = nullptr) {
     bool transitioned = false;
     const runtime::StepHooks hooks{
-        .afterUpdate = [this] { drain(); },
+        .afterUpdate = [this, display] { drain(display); },
         .onSceneActivated = [&] {
           transitioned = true;
           activated(display);
@@ -238,7 +239,7 @@ struct Session {
       if (transitioned && row->window != "transition")
         throw RuntimeError("scene changed outside transition window");
       auto commands = game.renderView(&row->stages);
-      drain();
+      drain(display);
       if (display) display->present(game, commands, row->stages);
     }
     game.endFrame();
@@ -250,6 +251,7 @@ struct Session {
   }
 
   void measure(const Args* plan, const StringInterner& names) {
+    runtime::StorageScope buffers(runtime::Storage::Temporary);
     auto& run = *benchmark;
     run.setupTicks = tick;
     run.seed = seed;
@@ -257,6 +259,8 @@ struct Session {
     run.size = game.host().definition().logicalSize;
     auto display = run.sdl ? openBenchmarkDisplay(game) : nullptr;
     if (display) run.backend = display->backend();
+    std::optional<script::FunctionProfile::Session> tracing;
+    if (run.trace) tracing.emplace(run.functions);
     bool sampled = false;
     auto window = [&](std::string phase, unsigned count, unsigned updates, const Args& step) {
       if (!count || count > 1000000 - run.frames.size() || updates > 10000)
@@ -266,6 +270,8 @@ struct Session {
         if (cancelled) throw RuntimeError("benchmark cancelled");
         BenchmarkFrame row{phase, tick};
         auto audio = run.audio;
+        runtime::Bytes before;
+        if (run.counters) before = runtime::allocations->snapshot().total;
         const auto start = runtime::FrameProfile::Clock::now();
         if (phase == "reload") {
           const auto result = game.reload();
@@ -278,6 +284,13 @@ struct Session {
         if (row.stages.ticks != tick - row.startTick) throw RuntimeError("missed simulation tick");
         row.audio = run.audio - audio;
         run.commands += row.stages.commands;
+        if (run.counters) {
+          auto after = runtime::allocations->snapshot().total;
+          row.stages.requests = after.requests - before.requests;
+          row.stages.requestedBytes = after.requested - before.requested;
+          row.stages.liveBytes = after.live;
+        }
+        runtime::StorageScope ignore(runtime::Storage::Ignore);
         run.frames.push_back(std::move(row));
       }
     };
@@ -297,6 +310,11 @@ struct Session {
     }
     if (!sampled) throw RuntimeError("no samples selected");
     run.endTick = tick;
+    if (run.counters) run.allocations = runtime::allocations->snapshot();
+    runtime::StorageScope ignore(runtime::Storage::Ignore);
+    run.memory = runtime::processMemory();
+    run.vmResources = game.vmResources();
+    if (display) run.inventory = display->inventory();
   }
 
   void play(const Args& steps, const StringInterner& names) {
@@ -584,6 +602,8 @@ int runBenchmark(int argc, char** argv) {
   std::signal(SIGINT, interruptBenchmark);
   Benchmark benchmark;
   benchmark.options(argc, argv);
+  std::optional<runtime::AllocationProfile> counters;
+  if (benchmark.counters) counters.emplace();
   VM::ProgramCache cache;
   Results results;
   Suite suite(fs::absolute(argv[2]).lexically_normal(), results, cache);
@@ -591,6 +611,7 @@ int runBenchmark(int argc, char** argv) {
   suite.benchmark = &benchmark;
   suite.run();
   if (results.failed || results.passed != 1 || cancelled) return 1;
+  counters.reset();
   return benchmark.publish();
 }
 

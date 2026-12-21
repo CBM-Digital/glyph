@@ -32,6 +32,7 @@ public:
   static constexpr std::size_t capacity = 512;
   std::map<Key, FunctionStats> functions;
   FunctionStats overflow;
+  static inline std::atomic<unsigned> sessions{0};
   static inline thread_local FunctionProfile* active = nullptr;
 
   class Call {
@@ -64,8 +65,15 @@ public:
 
   struct Session {
     FunctionProfile* previous = active;
-    explicit Session(FunctionProfile& profile) { active = &profile; }
-    ~Session() { active = previous; }
+    explicit Session(FunctionProfile& profile) {
+      ++sessions;
+      active = &profile;
+    }
+    Session(const Session&) = delete;
+    ~Session() {
+      active = previous;
+      --sessions;
+    }
   };
 
 private:

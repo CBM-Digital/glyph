@@ -3,9 +3,11 @@
 namespace glyph::platform {
 namespace {
 // Query the owner at snapshot time. No retained handles or event history.
-void texture(runtime::Inventory& result, const Texture& owner, std::string kind, std::string id) {
+void texture(runtime::Inventory& result, const Texture& owner, std::string kind, std::string id,
+             const runtime::ResourceUse& stats) {
   if (!owner) return;
   auto& row = result.emplace_back(std::move(kind), std::move(id));
+  row.usage = stats;
   if (!SDL_QueryTexture(owner.get(), nullptr, nullptr, &row.width, &row.height))
     row.textureBytes = std::uint64_t(row.width) * row.height * 4;
 }
@@ -18,13 +20,17 @@ std::optional<runtime::ResourceUse> usage(const Map& map, const Key& key) {
 } // namespace
 
 void CaptureTargets::inventory(runtime::Inventory& result) const {
-  for (int i = 0; i < 2; ++i) texture(result, slots[i], "capture", std::to_string(i));
+  for (int i = 0; i < 2; ++i) texture(result, slots[i], "capture", std::to_string(i), slotUse[i]);
   int index = 0;
   std::map<const script::ImageHandle*, int> ids;
   auto pixels = [&](const script::CaptureState& scene, bool active) {
     auto add = [&](const auto& handle, const profile::Pixels& image, const char* kind) {
       auto& row = result.emplace_back(kind, std::to_string(++index), image.width, image.height);
       row.decodedBytes = image.rgba.size();
+      if (image.decodeMs) {
+        row.usage.emplace().decodeMs = image.decodeMs;
+        row.usage->cacheAvailable = false;
+      }
       if (active) ids[handle.get()] = index;
     };
     if (scene.loaded) add(scene.loaded, scene.pixels, "image");
@@ -34,11 +40,10 @@ void CaptureTargets::inventory(runtime::Inventory& result) const {
   for (auto& [handle, upload] : uploaded) {
     auto [id, inserted] = ids.try_emplace(handle.get(), index + 1);
     if (inserted) ++index;
-    texture(result, upload, "image_upload", std::to_string(id->second));
-    result.back().usage = usage(imageUse, handle);
+    texture(result, upload.texture, "image_upload", std::to_string(id->second), upload.usage);
   }
   for (auto& frame : suspended) {
-    texture(result, frame.texture, "suspended", std::to_string(++index));
+    texture(result, frame.texture, "suspended", std::to_string(++index), frame.usage);
     if (auto scene = frame.scene.lock()) pixels(*scene, false);
   }
 }
@@ -58,12 +63,12 @@ runtime::Inventory SDLState::inventory() const {
     }
   }
   auto& lights = resources.lighting;
-  texture(result, lights.map, "target", "lighting");
-  texture(result, lights.radial, "mask", "radial");
-  for (auto& mask : lights.masks) texture(result, mask.texture, "mask", std::to_string(mask.size));
-  texture(result, resources.softwareFrame, "target", "software");
+  texture(result, lights.map, "target", "lighting", lights.mapUse);
+  texture(result, lights.radial, "mask", "radial", lights.radialUse);
+  for (auto& mask : lights.masks) texture(result, mask.texture, "mask", std::to_string(mask.size), mask.usage);
+  texture(result, resources.softwareFrame, "target", "software", resources.softwareUse);
   for (auto& label : resources.text.labels)
-    texture(result, label.texture, "text", std::to_string(label.font));
+    texture(result, label.texture, "text", std::to_string(label.font), label.usage);
   capture.inventory(result);
   for (auto& [name, clip] : output.queuedAssets) {
     auto& row = result.emplace_back("pcm", std::to_string(name));

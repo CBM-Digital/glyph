@@ -1,0 +1,8 @@
+(game resources :title "Resources" :size [320 180] :diagnostics :console
+  :assets {:tile "tile.ppm" :beep "beep.tone"}
+  :initial 0 :update advance :view draw)
+(defn advance [dt n] (do (sound/play :beep :pitch 0.75) (+ n 1)))
+(defn draw [n]
+  (group (clear "#101018")
+    (color-filter :hue (if (< n 2) 60 120) (sprite :image :tile :x 20 :y 30))
+    (capture-boundary)))

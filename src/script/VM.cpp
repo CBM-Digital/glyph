@@ -41,6 +41,8 @@ VM& VM::operator=(VM&& other) noexcept {
   candidates_ = std::move(other.candidates_);
   programCache_ = other.programCache_;
   capture = std::move(other.capture);
+  colorMaps = std::move(other.colorMaps);
+  resourceFrame = other.resourceFrame;
   profile_=other.profile_;
   unfocusedPolicy = other.unfocusedPolicy;
   pendingHaptic = other.pendingHaptic;
@@ -331,7 +333,7 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
     args = std::move(arguments_.back());
     arguments_.pop_back();
   }
-  {
+  if (args.capacity() < node->children.size() - 1) {
     runtime::StorageScope buffers(runtime::Storage::Temporary);
     args.reserve(node->children.size() - 1);
   }
@@ -414,8 +416,10 @@ Value VM::evalFn(const AstPtr& node, const std::shared_ptr<Env>& env) {
 }
 
 std::shared_ptr<Env> VM::acquireScope(const std::shared_ptr<Env>& parent) {
-  runtime::StorageScope storage(runtime::Storage::Environments);
-  if (scopes_.empty()) return std::make_shared<Env>(parent);
+  if (scopes_.empty()) {
+    runtime::StorageScope storage(runtime::Storage::Environments);
+    return std::make_shared<Env>(parent);
+  }
   auto scope = std::move(scopes_.back());
   scopes_.pop_back();
   scope->parent = parent;
@@ -607,7 +611,8 @@ Value VM::call(Value callee, const std::vector<Value>& args) {
 }
 
 Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
-  if (FunctionProfile::active && (callee.function() || callee.native())) {
+  if (FunctionProfile::sessions.load(std::memory_order_relaxed) && FunctionProfile::active &&
+      (callee.function() || callee.native())) {
     FunctionProfile::Call call(*FunctionProfile::active, callee, interner_);
     return dispatch(callee, args);
   }

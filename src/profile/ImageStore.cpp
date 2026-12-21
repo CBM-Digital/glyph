@@ -1,4 +1,5 @@
 #include "profile/ImageStore.h"
+#include "runtime/Resources.h"
 #include <algorithm>
 #include <cstring>
 #include <cmath>
@@ -394,7 +395,9 @@ Value ImageStore::request(std::string op, const std::vector<Value>& args, Read r
       request_.height = dimension(args[2], 180);
       if (args[0].kind != ValueKind::String) {
         check(args[0].image() && read, ":invalid-image");
+        auto start = runtime::ResourceUse::Clock::now();
         request_.preview = reduce(read(args[0].image()), request_.width, request_.height);
+        request_.preview.decodeMs = runtime::ResourceUse::elapsed(start);
         phase_ = Phase::Done;
         return Value::numberValue(token_);
       }
@@ -430,11 +433,18 @@ Value ImageStore::result(const Value& token, StringInterner& names, Load load, L
       staged_.insert(r.ids.front());
       value = Value::stringValue(r.ids.front());
     } else if (r.op == "preview") {
-      if (!r.ids.empty()) r.preview = reduce(decode(objects_.at(r.ids.front())), r.width, r.height);
+      if (!r.ids.empty()) {
+        auto start = runtime::ResourceUse::Clock::now();
+        r.preview = reduce(decode(objects_.at(r.ids.front())), r.width, r.height);
+        r.preview.decodeMs = runtime::ResourceUse::elapsed(start);
+      }
       value = preview(std::move(r.preview));
       check(bool(value.image()), ":preview-limit");
     } else if (r.op == "load") {
-      value = load(decode(objects_.at(r.ids.front())));
+      auto start = runtime::ResourceUse::Clock::now();
+      auto pixels = decode(objects_.at(r.ids.front()));
+      pixels.decodeMs = runtime::ResourceUse::elapsed(start);
+      value = load(std::move(pixels));
       check(bool(value.image()), ":busy");
     } else if (r.op == "manifest" || r.op == "list") {
       std::vector<Value> items;

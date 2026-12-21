@@ -204,7 +204,9 @@ TTF_Font* FontAsset::atSize(int size) {
 #endif
 
 bool LightingCache::prepare(SDL_Renderer* renderer, int w, int h, bool aligned) {
+  radialUse.access(bool(radial), frame);
   if (!radial) {
+    auto start = runtime::ResourceUse::Clock::now();
     std::array<Uint32, 64 * 64> pixels{};
     for (int y = 0; y < 64; ++y) {
       for (int x = 0; x < 64; ++x) {
@@ -212,11 +214,14 @@ bool LightingCache::prepare(SDL_Renderer* renderer, int w, int h, bool aligned) 
         pixels[y * 64 + x] = (Uint32(255 * t * t) << 24) | 0xffffff;
       }
     }
+    radialUse.decodeMs = runtime::ResourceUse::elapsed(start);
+    start = runtime::ResourceUse::Clock::now();
     radial.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 64, 64));
     if (!radial || SDL_UpdateTexture(radial.get(), nullptr, pixels.data(), 64 * sizeof(Uint32)) < 0) {
       radial.reset();
       return false;
     }
+    radialUse.uploadMs = runtime::ResourceUse::elapsed(start);
     SDL_RendererInfo info{};
     fallback = SDL_GetRendererInfo(renderer, &info) < 0 || !(info.flags & SDL_RENDERER_ACCELERATED)
                || !SDL_RenderTargetSupported(renderer);
@@ -226,7 +231,10 @@ bool LightingCache::prepare(SDL_Renderer* renderer, int w, int h, bool aligned) 
     }
   }
   if (fallback || w <= 0 || h <= 0) return false;
-  if (map && width == w && height == h && alignedMap == aligned) return true;
+  bool hit = map && width == w && height == h && alignedMap == aligned;
+  mapUse.access(hit, frame);
+  if (hit) return true;
+  if (map) ++mapUse.evictions;
   alignedMap = aligned;
   width = w;
   height = h;
@@ -239,8 +247,12 @@ bool LightingCache::prepare(SDL_Renderer* renderer, int w, int h, bool aligned) 
 }
 
 SDL_Texture* LightingCache::pixelMask(SDL_Renderer* renderer, int size) {
-  for (const auto& mask : masks)
-    if (mask.size == size) return mask.texture.get();
+  for (auto& mask : masks) {
+    if (mask.size != size) continue;
+    mask.usage.access(true, frame);
+    return mask.texture.get();
+  }
+  auto start = runtime::ResourceUse::Clock::now();
   std::vector<Uint32> pixels(size * size);
   for (int y = 0; y < size; ++y) {
     for (int x = 0; x < size; ++x) {
@@ -248,6 +260,8 @@ SDL_Texture* LightingCache::pixelMask(SDL_Renderer* renderer, int size) {
       pixels[y * size + x] = (Uint32(255 * t * t) << 24) | 0xffffff;
     }
   }
+  auto decoded = runtime::ResourceUse::elapsed(start);
+  start = runtime::ResourceUse::Clock::now();
   SDL_BlendMode blend;
   auto* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, size, size);
   if (!texture || SDL_UpdateTexture(texture, nullptr, pixels.data(), size * sizeof(Uint32)) < 0 ||
@@ -257,15 +271,23 @@ SDL_Texture* LightingCache::pixelMask(SDL_Renderer* renderer, int size) {
     return nullptr;
   }
   auto& slot = masks[nextMask++ % masks.size()];
-  slot = {size, Texture(texture)};
+  if (slot.texture) ++slot.usage.evictions;
+  slot.size = size;
+  slot.texture.reset(texture);
+  slot.usage.access(false, frame);
+  slot.usage.decodeMs = decoded;
+  slot.usage.uploadMs = runtime::ResourceUse::elapsed(start);
   return texture;
 }
 
 // Both logical software frames and capture slots use exact-size nearest sampling.
-SDL_Texture* ensureFrameTarget(Texture& target, SDL_Renderer* renderer, int width, int height) {
+SDL_Texture* ensureFrameTarget(Texture& target, SDL_Renderer* renderer, int width, int height,
+                               runtime::ResourceUse& usage, std::uint64_t frame) {
   int w, h;
-  if (target && !SDL_QueryTexture(target.get(), nullptr, nullptr, &w, &h) && w == width && h == height)
-    return target.get();
+  bool hit = target && !SDL_QueryTexture(target.get(), nullptr, nullptr, &w, &h) && w == width && h == height;
+  usage.access(hit, frame);
+  if (hit) return target.get();
+  if (target) ++usage.evictions;
   target.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, width, height));
   if (target && (SDL_SetTextureBlendMode(target.get(), SDL_BLENDMODE_NONE) ||
                  SDL_SetTextureScaleMode(target.get(), SDL_ScaleModeNearest)))
@@ -276,6 +298,7 @@ SDL_Texture* ensureFrameTarget(Texture& target, SDL_Renderer* renderer, int widt
 void SDLResources::resetTargets() {
   text = {};
   softwareFrame.reset();
+  softwareUse = {};
   lighting = {};
 }
 

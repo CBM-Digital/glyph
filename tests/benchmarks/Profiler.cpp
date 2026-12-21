@@ -4,6 +4,7 @@
 #include "script/FunctionProfile.h"
 #include "script/Error.h"
 #include <cstdio>
+#include <thread>
 
 static bool tree() {
   using namespace glyph::script;
@@ -42,8 +43,42 @@ root)", "tree.glyph");
   return profile.functions.size() == profile.capacity && profile.overflow.calls == before;
 }
 
+static int soak(const char* path) {
+  using namespace glyph;
+  using namespace std::chrono;
+  runtime::AllocationProfile allocations;
+  script::FunctionProfile functions;
+  script::FunctionProfile::Session session(functions);
+  runtime::FrameProfiler profiler;
+  runtime::RuntimeShell shell(path);
+  const auto start = steady_clock::now();
+  std::size_t baseline = 0, sites = 0;
+  for (int i = 1; i <= 108000; ++i) {
+    shell.beginFrame();
+    shell.advance(1.0 / 60, {.profile = &profiler.pending});
+    shell.renderView(&profiler.pending);
+    shell.endFrame();
+    std::this_thread::sleep_until(start + microseconds(i * 1000000LL / 60));
+    profiler.finish(steady_clock::now());
+    if (i % 3600) continue;
+    std::size_t live = allocations.snapshot().total.live;
+    std::printf("%d frames %.3f seconds %zu intervals %zu sites %llu overflow %zu live\n",
+                i, duration<double>(steady_clock::now() - start).count(), profiler.size(),
+                functions.functions.size(), (unsigned long long)functions.overflow.calls, live);
+    std::fflush(stdout);
+    if (!baseline) {
+      baseline = live;
+      sites = functions.functions.size();
+    }
+    if (profiler.size() != runtime::FrameProfiler::capacity || functions.functions.size() != sites ||
+        functions.overflow.calls || live != baseline) return 1;
+  }
+  return 0;
+}
+
 int main(int argc, char** argv) {
   using namespace glyph;
+  if (argc == 3 && std::string_view(argv[2]) == "--soak") return soak(argv[1]);
   if (argc != 2) return 2;
   runtime::AllocationProfile profile;
   if (!tree()) return 1;

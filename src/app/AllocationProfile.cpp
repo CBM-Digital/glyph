@@ -57,6 +57,7 @@ AllocationProfile::AllocationProfile() {
     throw std::logic_error("allocation profiling already active");
   }
   allocations = this;
+  counting = true;
 }
 
 AllocationStats AllocationProfile::snapshot() const {
@@ -65,6 +66,7 @@ AllocationStats AllocationProfile::snapshot() const {
 }
 
 AllocationProfile::~AllocationProfile() {
+  counting = false;
   allocations = nullptr;
   Registry* registry;
   {

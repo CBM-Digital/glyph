@@ -156,7 +156,28 @@ void RuntimeShell::setProfile(std::shared_ptr<profile::ProfileStore> profile) {
   for (auto& scene : scenes_) scene->host.setProfile(profile_.get());
 }
 
-void RuntimeShell::beginFrame() { host().input().beginFrame(); }
+void RuntimeShell::beginFrame() {
+  ++host().vm().resourceFrame;
+  host().input().beginFrame();
+}
+
+Inventory RuntimeShell::vmResources() const {
+  Inventory result;
+  for (std::size_t i = 0; i < scenes_.size(); ++i) {
+    auto& vm = scenes_[i]->host.vm();
+    auto scene = std::to_string(i);
+    for (auto& [name, map] : vm.colorMaps) {
+      auto& row = result.emplace_back("color_map", scene + "/" + std::to_string(name),
+                                      map.pixels.width, map.pixels.height);
+      row.decodedBytes = map.pixels.rgb.size();
+      row.usage = map.usage;
+    }
+    const auto& png = vm.capture->png.sourcePixels();
+    if (!png.rgba.empty())
+      result.emplace_back("png_source", scene, png.width, png.height).decodedBytes = png.rgba.size();
+  }
+  return result;
+}
 
 void RuntimeShell::tick(double deltaSeconds) { advance(deltaSeconds); }
 

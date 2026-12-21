@@ -1,0 +1,10 @@
+(test "dots" (fn []
+  (test/start "../dots/game.glyph" {:seed 42 :epoch 0})
+  (test/eq (:x (test/state)) 0)
+  (test/play [[:wait 1]])
+  (test/eq (:x (test/state)) 1)
+  (let [first (test/view)]
+    (bench/run)
+    (test/eq (:x (test/state)) 241)
+    (test/play [[:wait 120]])
+    (test/eq (test/view) first))))

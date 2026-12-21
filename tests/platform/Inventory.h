@@ -11,7 +11,7 @@ static void testInventory() {
     sprite.forFilter(sdl.renderer, filter, 1);
     sprite.forFilter(sdl.renderer, filter, 2);
     sprite.forFilter(sdl.renderer, filter.after(filter), 3);
-    platform::ensureFrameTarget(assets.softwareFrame, sdl.renderer, 8, 4);
+    platform::ensureFrameTarget(assets.softwareFrame, sdl.renderer, 8, 4, assets.softwareUse, 1);
     sdl.output.queuedAssets[9].samples.resize(100);
     auto rows = sdl.inventory();
     if (rows.size() != 4 || rows[0].decodedBytes != 24 || rows[0].textureBytes != 24 ||
@@ -32,4 +32,38 @@ static void testInventory() {
   }
   SDL_DestroyRenderer(sdl.renderer);
   SDL_FreeSurface(surface);
+}
+
+static void testConsoleCapture() {
+  using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>;
+  using Renderer = std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)>;
+  Surface image(SDL_CreateRGBSurfaceWithFormat(0, 320, 180, 32, SDL_PIXELFORMAT_ARGB8888), SDL_FreeSurface);
+  Renderer renderer(SDL_CreateSoftwareRenderer(image.get()), SDL_DestroyRenderer);
+  if (!renderer || SDL_RenderSetLogicalSize(renderer.get(), 320, 180)) throw std::runtime_error(SDL_GetError());
+  platform::SDLState sdl;
+  sdl.renderer = renderer.get();
+  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "tests/benchmarks/scenarios/resources.glyph");
+  platform::loadSceneAssets(sdl, shell);
+  auto read = [&](SDL_Texture* target) {
+    std::vector<Uint32> pixels(320 * 180);
+    if (SDL_SetRenderTarget(renderer.get(), target) ||
+        SDL_RenderReadPixels(renderer.get(), nullptr, SDL_PIXELFORMAT_ARGB8888, pixels.data(), 320 * 4) ||
+        SDL_SetRenderTarget(renderer.get(), nullptr)) throw std::runtime_error(SDL_GetError());
+    return pixels;
+  };
+  sdl.presentation.present(sdl, shell, false);
+  auto plain = read(nullptr);
+  sdl.profiler.emplace();
+  for (int i = 0; i < 2; ++i) {
+    sdl.profiler->pending.ticks = i * 3;
+    sdl.presentation.present(sdl, shell, false);
+  }
+  auto& last = sdl.profiler->last;
+  auto slot = shell.host().vm().capture->presented;
+  if (slot < 0 || last.presentations != 3 || last.commands != 3 || last.ticks != 3 ||
+      last.intervalMs != sdl.profiler->interval(0) || plain != read(nullptr) ||
+      plain != read(sdl.capture.slots[slot].get()))
+    throw std::runtime_error("console diagnostics changed canvas, capture or completed frame");
+  sdl.capture.reset();
+  platform::clearLoadedAssets(sdl);
 }

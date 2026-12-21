@@ -65,6 +65,7 @@ endif()
 
 add_library(glyph_script
   src/runtime/Resources.cpp
+  src/runtime/Diagnostics.cpp
   src/core/StringInterner.cpp
   src/script/Lexer.cpp
   src/script/Parser.cpp
@@ -428,6 +429,9 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
       set_tests_properties(glyph_benchmark_sdl PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "sdl/software")
     endif()
+    add_test(NAME glyph_diagnostics COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmarks/Diagnostics.py" "$<TARGET_FILE:glyph>"
+      $<$<BOOL:${SDL2_FOUND}>:--sdl>)
     add_test(NAME glyph_headless_audio COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/headless_audio.py" "$<TARGET_FILE:glyph>")
   endif()

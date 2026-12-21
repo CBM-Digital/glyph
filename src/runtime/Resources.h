@@ -11,6 +11,7 @@ namespace glyph::runtime {
 struct ResourceUse {
   using Clock = std::chrono::steady_clock;
   std::optional<double> decodeMs, uploadMs;
+  bool cacheAvailable = true;
   std::optional<std::uint64_t> lastUse;
   std::uint64_t hits = 0, misses = 0, evictions = 0;
   void access(bool hit, std::uint64_t frame) {
