@@ -253,24 +253,45 @@ static bool drawTTFText(SDLState& sdl, const Transform& transform, const render:
 
   const Color color = filteredColor(command.color.empty() ? "#fff" : command.color, command.filter);
   const int size = static_cast<int>(std::max(8.0, command.scale));
+  const Uint32 rgba = (Uint32(color.r) << 24) | (Uint32(color.g) << 16) |
+                      (Uint32(color.b) << 8) | color.a;
+  auto& cache = sdl.resources.text;
+  auto draw = [&](SDL_Texture* texture, int w, int h) {
+    const auto p = apply(transform, static_cast<float>(command.x), static_cast<float>(command.y));
+    SDL_FRect dst{p.x, p.y, static_cast<float>(w), static_cast<float>(h)};
+    return SDL_RenderCopyF(sdl.renderer, texture, nullptr, &dst) == 0;
+  };
+  for (auto it = cache.labels.begin(); it != cache.labels.end(); ++it) {
+    if (it->font != command.font || it->size != size || it->rgba != rgba || it->text != command.text)
+      continue;
+    ++cache.hits;
+    cache.labels.splice(cache.labels.begin(), cache.labels, it);
+    return draw(it->texture.get(), it->w, it->h);
+  }
+
+  ++cache.misses;
   TTF_Font* font = found->second.atSize(size);
-  if (!font) {
-    return false;
-  }
-  SDL_Color sdlColor{color.r, color.g, color.b, color.a};
-  SDL_Surface* surface = TTF_RenderUTF8_Blended(font, command.text.c_str(), sdlColor);
-  if (!surface) {
-    return false;
-  }
+  if (!font) return false;
+  SDL_Color ink{color.r, color.g, color.b, color.a};
+  SDL_Surface* surface = TTF_RenderUTF8_Blended(font, command.text.c_str(), ink);
+  if (!surface) return false;
+  const int w = surface->w, h = surface->h;
   Texture texture(SDL_CreateTextureFromSurface(sdl.renderer, surface));
-  const SDL_FPoint p = apply(transform, static_cast<float>(command.x), static_cast<float>(command.y));
-  SDL_FRect dst{p.x, p.y, static_cast<float>(surface->w), static_cast<float>(surface->h)};
   SDL_FreeSurface(surface);
-  if (!texture) {
-    return false;
-  }
+  if (!texture) return false;
   SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_BLEND);
-  SDL_RenderCopyF(sdl.renderer, texture.get(), nullptr, &dst);
+  if (!draw(texture.get(), w, h)) return false;
+
+  // Budget RGBA pixels and key storage. Oversized labels draw once.
+  const auto bytes = std::size_t(w) * h * 4 + command.text.size();
+  if (bytes <= TextCache::maxBytes) {
+    while (cache.labels.size() >= TextCache::maxEntries || cache.bytes + bytes > TextCache::maxBytes) {
+      cache.bytes -= cache.labels.back().bytes;
+      cache.labels.pop_back();
+    }
+    cache.labels.push_front({command.font, size, rgba, command.text, std::move(texture), w, h, bytes});
+    cache.bytes += bytes;
+  }
   return true;
 }
 #endif

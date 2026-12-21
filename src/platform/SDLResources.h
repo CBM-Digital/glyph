@@ -9,6 +9,7 @@
 #include <array>
 #include <deque>
 #include <filesystem>
+#include <list>
 #include <map>
 #include <memory>
 #include <string>
@@ -75,7 +76,27 @@ struct LightingCache {
   bool composite(SDL_Renderer* renderer, const std::string& tint, const std::vector<Light>& points);
 };
 
+// Scoped to a single renderer and asset table. Position and transforms
+// affect the copy only, so animated labels share their uploaded pixels.
+struct TextCache {
+  static constexpr std::size_t maxBytes = 4 * 1024 * 1024;
+  static constexpr std::size_t maxEntries = 128;
+  struct Label {
+    StringId font;
+    int size;
+    Uint32 rgba;
+    std::string text;
+    Texture texture;
+    int w, h;
+    std::size_t bytes;
+  };
+  std::list<Label> labels;
+  std::size_t bytes = 0;
+  std::uint64_t hits = 0, misses = 0;
+};
+
 struct SDLResources {
+  TextCache text;
   LightingCache lighting;
   Texture softwareFrame;
   std::unordered_map<StringId, TextureAsset> textures;

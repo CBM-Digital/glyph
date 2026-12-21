@@ -937,6 +937,8 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
 #include "ImagePreviews.h"
 #include "SoftwareFrame.h"
 #include "SimulationParity.h"
+#include "TextCache.h"
+
 int main(int argc, char** argv){try {
  if (argc == 3 && std::string(argv[1]) == "--parity") { testSimulationParity(argv[2]); return 0; }
  if (argc == 3 && std::string(argv[1]) == "--frames") { testFrames(argv[2]); return 0; }
@@ -950,6 +952,7 @@ int main(int argc, char** argv){try {
  }
 #if GLYPH_HAS_SDL_TTF
  if (TTF_Init() != 0) throw std::runtime_error(TTF_GetError());
+ testTextCache(argc == 2 && std::string(argv[1]) == "--benchmark-text");
  {
    platform::FontAsset asset;
    asset.path = GLYPH_SOURCE_DIR "/examples/arcade/assets/fonts/NotoSans-Regular.ttf";

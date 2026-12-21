@@ -250,6 +250,7 @@ SDL_Texture* ensureFrameTarget(Texture& target, SDL_Renderer* renderer, int widt
 }
 
 void SDLResources::resetTargets() {
+  text = {};
   softwareFrame.reset();
   lighting = {};
 }
