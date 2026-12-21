@@ -836,7 +836,7 @@ static void drawProfiler(SDL_Renderer* renderer, const runtime::FrameProfiler& p
 // complete frame. A pinned slot is never reused, even during live resize.
 void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawCommand>& commands,
                   bool logicalSoftware, bool blackBars, const std::function<void()>& overlay,
-                  runtime::FrameProfiler* profiler) {
+                  runtime::FrameProfiler* profiler, bool showProfiler) {
   using Clock = runtime::FrameProfile::Clock;
   const auto start = profiler ? Clock::now() : Clock::time_point{};
   const auto hits = sdl.resources.text.hits, misses = sdl.resources.text.misses;
@@ -912,7 +912,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
     p.textHits = sdl.resources.text.hits - hits;
     p.textMisses = sdl.resources.text.misses - misses;
     p.textBytes = sdl.resources.text.bytes;
-    drawProfiler(renderer, *profiler);
+    if (showProfiler) drawProfiler(renderer, *profiler);
   }
   const auto beforePresent = profiler ? Clock::now() : Clock::time_point{};
   SDL_RenderPresent(renderer);

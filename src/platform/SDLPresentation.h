@@ -60,6 +60,6 @@ bool drawFrame(SDLState& sdl, bool logical, bool blackBars,
                const std::vector<render::DrawCommand>& commands, const std::function<void()>& draw);
 void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawCommand>& commands,
                   bool logicalSoftware, bool blackBars, const std::function<void()>& overlay,
-                  runtime::FrameProfiler* profiler = nullptr);
+                  runtime::FrameProfiler* profiler = nullptr, bool showProfiler = true);
 
 } // namespace glyph::platform

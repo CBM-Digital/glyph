@@ -1,4 +1,6 @@
 #include "app/TestRunner.h"
+#include "app/Benchmark.h"
+#include <csignal>
 
 #include "runtime/RuntimeShell.h"
 #include "script/Error.h"
@@ -77,7 +79,17 @@ void event(runtime::RuntimeShell& game, const Args& step, const StringInterner& 
   }
 }
 
+volatile std::sig_atomic_t cancelled = 0;
+void interruptBenchmark(int) { cancelled = 1; }
+
 struct Benchmark {
+  bool sdl = false;
+  std::string backend = "headless";
+  std::vector<BenchmarkFrame> frames;
+  std::uint64_t setupTicks = 0, endTick = 0;
+  std::uint32_t seed = 0, epoch = 0;
+  Vec2 size;
+
   fs::path directory;
   std::string id, state;
   std::uint64_t audio = 0, commands = 0, ticks = 0;
@@ -103,7 +115,10 @@ struct Session {
   Benchmark* benchmark = nullptr;
   void drain() {
     auto& audio = game.host().audio();
-    if (benchmark) benchmark->audio += audio.commands().size();
+    if (benchmark) {
+      benchmark->audio += audio.commands().size();
+      game.host().vm().pendingHaptic.reset();
+    }
     audio.flush();
   }
 
@@ -203,21 +218,93 @@ struct Session {
     return previousResult;
   }
 
-  void advance(std::uint32_t ticks = 1) {
-    while (ticks--) {
+  void activated(BenchmarkDisplay* display) {
+    previousState = Value::nil();
+    previousResult = Value::nil();
+    if (benchmark) drain();
+    if (display) display->activate(game);
+  }
+
+  void frame(std::uint32_t updates, BenchmarkFrame* row = nullptr, BenchmarkDisplay* display = nullptr) {
+    bool transitioned = false;
+    const runtime::StepHooks hooks{
+        .afterUpdate = [this] { drain(); },
+        .onSceneActivated = [&] {
+          transitioned = true;
+          activated(display);
+        },
+        .onNavigationDiagnostic = [](const std::string& message) { throw RuntimeError(message); },
+        .profile = row ? &row->stages : nullptr};
+    game.beginFrame();
+    if (!updates) game.advance(0, hooks);
+    // Keep a single input frame across catch-up ticks. Each VM call observes
+    // its own simulated time, independent of host speed and presentation.
+    while (updates--) {
+      if (benchmark && cancelled) throw RuntimeError("benchmark cancelled");
       ++tick;
-      game.beginFrame();
-      game.advance(game::GameHost::fixedDt, {
-          .afterUpdate = [this] { drain(); },
-          .onSceneActivated = [this] {
-            if (benchmark) drain();
-            previousState = Value::nil();
-            previousResult = Value::nil();
-          },
-          .onNavigationDiagnostic = [](const std::string& message) { throw RuntimeError(message); }});
-      game.endFrame();
-      if (!game.statusError().empty()) throw RuntimeError(game.statusError());
+      game.advance(game::GameHost::fixedDt, hooks);
     }
+    if (row) {
+      if (transitioned && row->window != "transition")
+        throw RuntimeError("scene changed outside transition window");
+      auto commands = game.renderView(&row->stages);
+      drain();
+      if (display) display->present(game, commands, row->stages);
+    }
+    game.endFrame();
+    if (!game.statusError().empty()) throw RuntimeError(game.statusError());
+  }
+
+  void advance(std::uint32_t ticks = 1) {
+    while (ticks--) frame(1);
+  }
+
+  void measure(const Args* plan, const StringInterner& names) {
+    auto& run = *benchmark;
+    run.setupTicks = tick;
+    run.seed = seed;
+    run.epoch = epoch;
+    run.size = game.host().definition().logicalSize;
+    auto display = run.sdl ? openBenchmarkDisplay(game) : nullptr;
+    if (display) run.backend = display->backend();
+    bool sampled = false;
+    auto window = [&](std::string phase, unsigned count, unsigned updates, const Args& step) {
+      if (!count || count > 1000000 - run.frames.size() || updates > 10000)
+        throw RuntimeError("invalid benchmark frame or update count");
+      if (phase == "sample") sampled = true;
+      while (count--) {
+        if (cancelled) throw RuntimeError("benchmark cancelled");
+        BenchmarkFrame row{phase, tick};
+        auto audio = run.audio;
+        const auto start = runtime::FrameProfile::Clock::now();
+        if (phase == "reload") {
+          const auto result = game.reload();
+          if (!result.success) throw RuntimeError(result.error);
+          activated(display.get());
+        }
+        for (size_t i = 3; i < step.size(); ++i) event(game, vectorArg(step[i]), names);
+        frame(updates, &row, display.get());
+        row.elapsed = runtime::FrameProfile::since(start);
+        if (row.stages.ticks != tick - row.startTick) throw RuntimeError("missed simulation tick");
+        row.audio = run.audio - audio;
+        run.commands += row.stages.commands;
+        run.frames.push_back(std::move(row));
+      }
+    };
+    if (!plan) {
+      window("warmup", 120, 1, {});
+      window("sample", 1200, 1, {});
+    } else for (const auto& value : *plan) {
+      const auto& step = vectorArg(value);
+      if (step.empty()) throw RuntimeError("empty benchmark window");
+      auto op = keyword(step[0], names);
+      if (op == ":reload" && step.size() == 1) window("reload", 1, 0, step);
+      else if ((op == ":warmup" || op == ":sample" || op == ":transition") && step.size() >= 2)
+        window(op.substr(1), countArg(step[1]), step.size() > 2 ? countArg(step[2]) : 1, step);
+      else throw RuntimeError("invalid benchmark window " + op);
+    }
+    if (!sampled) throw RuntimeError("no samples selected");
+    run.endTick = tick;
   }
 
   void play(const Args& steps, const StringInterner& names) {
@@ -452,15 +539,11 @@ struct Suite {
       session->play(vectorArg(args[0]), vm.interner());
       return Value::nil();
     });
-    if (benchmark) bind("bench/run", 0, 0, [this](const Args&) {
+    if (benchmark) bind("bench/run", 0, 1, [this](const Args& args) {
       if (!benchmark->state.empty()) throw RuntimeError("duplicate bench/run");
       if (!assertions || !session->game.sceneDepth())
         throw RuntimeError("verify setup after test/start and test/play before bench/run");
-      for (int i = 0; i < 1320; ++i) {
-        session->advance();
-        benchmark->commands += session->game.renderView().size();
-        session->drain();
-      }
+      session->measure(args.empty() ? nullptr : &vectorArg(args[0]), vm.interner());
       benchmark->state = fixtureText(session->state(vm.interner()), vm.interner());
       return Value::nil();
     });
@@ -505,15 +588,19 @@ struct Suite {
 } // namespace
 
 int runBenchmark(int argc, char** argv) {
-  if (argc != 3 || !fs::is_regular_file(argv[2])) throw RuntimeError("usage: glyph benchmark scenario.glyph");
+  if (argc < 3 || !fs::is_regular_file(argv[2]) ||
+      (argc != 3 && !(argc == 4 && std::string_view(argv[3]) == "--sdl")))
+    throw RuntimeError("usage: glyph benchmark scenario.glyph [--sdl]");
+  std::signal(SIGINT, interruptBenchmark);
   Benchmark benchmark;
+  benchmark.sdl = argc == 4;
   VM::ProgramCache cache;
   Results results;
   Suite suite(fs::absolute(argv[2]).lexically_normal(), results, cache);
   suite.benchmark = &benchmark;
   suite.run();
   if (results.failed || results.passed != 1) return 1;
-  std::cout << benchmark.ticks << " ticks " << benchmark.commands << " commands "
+  std::cout << benchmark.backend << " " << benchmark.ticks << " ticks " << benchmark.commands << " commands "
             << benchmark.audio << " audio " << benchmark.state << '\n';
   return 0;
 }
