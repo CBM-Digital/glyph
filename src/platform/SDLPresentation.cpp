@@ -290,6 +290,7 @@ static bool drawTTFText(SDLState& sdl, const Transform& transform, const render:
   if (bytes <= TextCache::maxBytes) {
     while (cache.labels.size() >= TextCache::maxEntries || cache.bytes + bytes > TextCache::maxBytes) {
       cache.bytes -= cache.labels.back().bytes;
+      ++cache.evictions;
       cache.labels.pop_back();
     }
     cache.labels.push_front({command.font, size, rgba, command.text, std::move(texture), w, h, bytes});
@@ -597,7 +598,7 @@ static void renderCommands(SDLState& sdl, const StringInterner& interner,
         if (command.flipY) {
           flip = static_cast<SDL_RendererFlip>(flip | SDL_FLIP_VERTICAL);
         }
-        auto* texture = found->second.forFilter(sdl.renderer, command.filter);
+        auto* texture = found->second.forFilter(sdl.renderer, command.filter, sdl.output.frame);
         SDL_RenderCopyExF(sdl.renderer, texture, &src, &dst, command.rotation, &pivot,
                           flip);
       }
@@ -916,6 +917,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
   }
   const auto beforePresent = profiler ? Clock::now() : Clock::time_point{};
   SDL_RenderPresent(renderer);
+  ++sdl.output.frame;
   if (profiler) {
     profiler->pending.present = runtime::FrameProfile::since(beforePresent);
     profiler->finish(Clock::now());

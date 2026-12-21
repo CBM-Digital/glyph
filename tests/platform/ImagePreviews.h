@@ -28,6 +28,13 @@ void testImagePreviews(platform::SDLState& sdl) {
     shell.endFrame();
   }
   require(vm.capture->previews.size() == 5 && vm.capture->loaded && vm.capture->live, "preview slots");
+  int previews = 0, uploaded = 0, captures = 0;
+  for (auto& row : sdl.inventory()) {
+    if (row.kind == "preview" && row.decodedBytes == 4ULL * row.width * row.height) ++previews;
+    if (row.kind == "image_upload" && row.textureBytes == 4ULL * row.width * row.height) ++uploaded;
+    if (row.kind == "capture" && row.textureBytes == 640 * 360 * 4) ++captures;
+  }
+  require(previews == 5 && uploaded == 5 && captures, "preview inventory");
   vm.defineGlobal("album", shell.host().state());
   vm.defineGlobal("card", vm.evalSource("(first (:cards album))"));
   vm.defineGlobal("id", vm.evalSource("(first (:ids album))"));
@@ -117,6 +124,8 @@ void testImagePreviews(platform::SDLState& sdl) {
     bool running = true;
     platform::consumeEvent(sdl, shell, reset, running);
     expect("(= (capture-error) :context-lost)");
+    for (auto& row : sdl.inventory())
+      require(row.kind != "capture" && row.kind != "preview" && row.kind != "image_upload", "stale inventory");
     require(sdl.capture.uploaded.empty(), "reset retained preview texture");
     platform::bindImages(sdl, vm, store);
     present(R"((group (clear "#88aacc") (capture-boundary)))");

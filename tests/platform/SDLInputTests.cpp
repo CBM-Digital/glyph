@@ -933,6 +933,7 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
   fs::remove_all(root);
 }
 
+#include "Inventory.h"
 #include "PrivateImages.h"
 #include "ImagePreviews.h"
 #include "SoftwareFrame.h"
@@ -940,6 +941,7 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
 #include "TextCache.h"
 
 int main(int argc, char** argv){try {
+ testInventory();
  if (argc == 3 && std::string(argv[1]) == "--parity") { testSimulationParity(argv[2]); return 0; }
  if (argc == 3 && std::string(argv[1]) == "--frames") { testFrames(argv[2]); return 0; }
  if (argc >= 2 && std::string(argv[1]) == "--benchmark-frames") {

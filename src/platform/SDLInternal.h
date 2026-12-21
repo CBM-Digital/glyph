@@ -26,6 +26,8 @@ struct CaptureTargets {
   Texture slots[2];
   std::map<std::shared_ptr<script::ImageHandle>, Texture> uploaded;
   Color margins[2]{};
+  std::map<std::shared_ptr<script::ImageHandle>, runtime::ResourceUse> imageUse;
+  void inventory(runtime::Inventory& result) const;
 
   void activate(const std::shared_ptr<script::CaptureState>& scene);
   void releaseUnusedImages();
@@ -48,6 +50,7 @@ struct LiveReload {
 };
 
 struct SDLState {
+  runtime::Inventory inventory() const;
   std::optional<runtime::FrameProfiler> profiler;
   std::optional<LiveReload> reload;
   CaptureTargets capture;

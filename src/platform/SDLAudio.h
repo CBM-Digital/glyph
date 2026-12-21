@@ -1,4 +1,5 @@
 #pragma once
+#include "runtime/Resources.h"
 
 #include "assets/AssetManager.h"
 #include <SDL.h>
@@ -23,6 +24,8 @@ struct AudioAsset {
 };
 
 struct SDLAudio {
+  std::uint64_t frame = 1;
+  std::map<StringId, runtime::ResourceUse> usage;
   SDL_AudioDeviceID audioDevice = 0;
   std::function<void(SDL_AudioDeviceID, int)> pauseDevice = SDL_PauseAudioDevice;
   std::function<void(SDL_AudioDeviceID)> clearQueue = SDL_ClearQueuedAudio;
@@ -35,7 +38,8 @@ struct SDLAudio {
 
   std::unordered_map<StringId, AudioAsset> queuedAssets;
 #if GLYPH_HAS_SDL_MIXER
-  std::vector<Mix_Chunk*> finishingSounds;
+  std::map<std::pair<StringId, int>, runtime::ResourceUse> pitchUse;
+  std::vector<std::pair<std::string, Mix_Chunk*>> finishingSounds;
   std::unordered_map<StringId, Mix_Chunk*> chunks;
   std::unordered_map<StringId, Mix_Music*> tracks;
   std::map<std::pair<StringId, int>, Mix_Chunk*> pitched;

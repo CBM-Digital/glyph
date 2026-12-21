@@ -181,6 +181,11 @@ static Mix_Chunk* mixerSamples(const AudioAsset& asset) {
 #endif
 
 void SDLAudio::load(const assets::AssetInfo& asset, const std::filesystem::path& path) {
+  struct DecodeTimer {
+    runtime::ResourceUse& use;
+    runtime::ResourceUse::Clock::time_point start = runtime::ResourceUse::Clock::now();
+    ~DecodeTimer() { use.decodeMs = runtime::ResourceUse::elapsed(start); }
+  } timer{usage[asset.name]};
   const bool song = asset.type == assets::AssetType::Music;
   const bool synthesized = path.extension() == ".tone" || (song && path.extension() == ".music");
 #if GLYPH_HAS_SDL_MIXER
@@ -216,7 +221,8 @@ void SDLAudio::load(const assets::AssetInfo& asset, const std::filesystem::path&
 void SDLAudio::releaseFinishedSounds() {
   if (finishingSounds.empty()) return;
   const int channels = Mix_AllocateChannels(-1);
-  std::erase_if(finishingSounds, [channels](Mix_Chunk* chunk) {
+  std::erase_if(finishingSounds, [channels](const auto& entry) {
+    auto* chunk = entry.second;
     for (int i = 1; i < channels; ++i)
       if (Mix_Playing(i) && Mix_GetChunk(i) == chunk) return false;
     Mix_FreeChunk(chunk);
@@ -231,11 +237,12 @@ void SDLAudio::clearAssets([[maybe_unused]] bool keepPlayingSounds) {
     Mix_HaltChannel(keepPlayingSounds ? 0 : -1);
     Mix_HaltMusic();
   }
-  for (auto& [_, chunk] : pitched)
-    finishingSounds.push_back(chunk);
+  for (auto& [key, chunk] : pitched)
+    finishingSounds.emplace_back(std::to_string(key.first) + "/" + std::to_string(key.second), chunk);
   pitched.clear();
-  for (auto& [_, chunk] : chunks)
-    if (chunk) finishingSounds.push_back(chunk);
+  pitchUse.clear();
+  for (auto& [id, chunk] : chunks)
+    if (chunk) finishingSounds.emplace_back(std::to_string(id), chunk);
   releaseFinishedSounds();
   chunks.clear();
   for (auto& [_, music] : tracks) {
@@ -246,6 +253,7 @@ void SDLAudio::clearAssets([[maybe_unused]] bool keepPlayingSounds) {
   tracks.clear();
 #endif
   queuedAssets.clear();
+  usage.clear();
 }
 
 #if GLYPH_HAS_SDL_MIXER
@@ -253,7 +261,11 @@ Mix_Chunk* SDLAudio::pitchedChunk(StringId asset, Mix_Chunk* source, float pitch
   const int key = static_cast<int>(std::round(std::clamp(pitch, 0.25f, 4.0f) * 100));
   if (key == 100) return source;
   const auto cacheKey = std::make_pair(asset, key);
-  if (auto found = pitched.find(cacheKey); found != pitched.end()) return found->second;
+  auto found = pitched.find(cacheKey);
+  auto& stats = pitchUse[cacheKey];
+  stats.access(found != pitched.end(), frame);
+  if (found != pitched.end()) return found->second;
+  auto start = runtime::ResourceUse::Clock::now();
   int frequency = 0, channels = 0;
   Uint16 format = 0;
   if (!Mix_QuerySpec(&frequency, &format, &channels) || format != AUDIO_S16SYS || channels != 2)
@@ -280,6 +292,7 @@ Mix_Chunk* SDLAudio::pitchedChunk(StringId asset, Mix_Chunk* source, float pitch
     return source;
   }
   chunk->allocated = 1;
+  stats.decodeMs = runtime::ResourceUse::elapsed(start);
   pitched[cacheKey] = chunk;
   return chunk;
 }
@@ -303,6 +316,8 @@ void SDLAudio::process(game::GameHost& host) {
   }
 #endif
   for (const auto& command : host.audio().commands()) {
+    if (command.type == audio::AudioCommandType::PlayMusic || command.type == audio::AudioCommandType::PlaySound)
+      if (auto it = usage.find(command.asset); it != usage.end()) it->second.access(true, frame);
     switch (command.type) {
     case audio::AudioCommandType::PlaySound:
 #if GLYPH_HAS_SDL_MIXER

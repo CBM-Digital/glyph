@@ -274,6 +274,11 @@ static void testSimulationParity(const std::filesystem::path& root) {
   sdl.output.process(shell.host());
   sdl.output.setPaused(true);
 #if GLYPH_HAS_SDL_MIXER
+  bool pitchFound = false;
+  for (auto& row : sdl.inventory())
+    if (row.kind == "pitch" && row.usage && row.usage->misses &&
+        row.pcmBytes == sdl.output.pitched.begin()->second->alen) pitchFound = true;
+  if (!pitchFound) throw std::runtime_error("missing pitch inventory");
   if (sdl.output.pitched.empty() || !Mix_Paused(-1)) throw std::runtime_error("active sound was not paused");
 #else
   if (SDL_GetAudioDeviceStatus(sdl.output.audioDevice) != SDL_AUDIO_PAUSED ||

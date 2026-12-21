@@ -64,6 +64,7 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
 endif()
 
 add_library(glyph_script
+  src/runtime/Resources.cpp
   src/core/StringInterner.cpp
   src/script/Lexer.cpp
   src/script/Parser.cpp
@@ -88,6 +89,9 @@ add_library(glyph_script
 )
 
 target_include_directories(glyph_script PUBLIC src)
+if(WIN32)
+  target_link_libraries(glyph_script PRIVATE psapi)
+endif()
 target_include_directories(glyph_script SYSTEM PRIVATE src/third_party)
 
 if(MSVC)
@@ -145,6 +149,7 @@ set(GLYPH_SDL_SOURCES
   src/platform/SDLDesktopApp.cpp
   src/platform/SDLPresentation.cpp
   src/platform/SDLResources.cpp
+  src/platform/SDLInventory.cpp
   src/platform/SDLInput.cpp
   src/platform/SDLCapture.cpp
   src/platform/SDLImages.cpp

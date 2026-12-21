@@ -8,6 +8,7 @@ namespace glyph::platform {
 
 void CaptureTargets::releaseTextures() {
   uploaded.clear();
+  imageUse.clear();
   for (auto& slot : slots) slot.reset();
 }
 
@@ -19,6 +20,8 @@ void CaptureTargets::activate(const std::shared_ptr<script::CaptureState>& scene
     if (owner->live && owner->pinned >= 0) {
       const auto i = owner->pinned;
       suspended.push_back({owner, std::move(slots[i]), margins[i]});
+    } else if (owner->loaded || !owner->previews.empty()) {
+      suspended.push_back({owner, {}, {}});
     }
     owner->presented = -1;
     owner->read = {};
@@ -28,8 +31,9 @@ void CaptureTargets::activate(const std::shared_ptr<script::CaptureState>& scene
   owner = scene;
   std::erase_if(suspended, [&](auto& frame) {
     auto previous = frame.scene.lock();
-    if (!previous || !previous->live) return true;
+    if (!previous) return true;
     if (previous != scene) return false;
+    if (!scene->live || scene->pinned < 0) return true;
     slots[scene->pinned] = std::move(frame.texture);
     margins[scene->pinned] = frame.margin;
     return true;
@@ -51,6 +55,9 @@ void CaptureTargets::reset() {
 
 void CaptureTargets::releaseUnusedImages() {
   const auto& state = *owner;
+  std::erase_if(imageUse, [&](const auto& entry) {
+    return entry.first != state.loaded && !state.previews.contains(entry.first);
+  });
   std::erase_if(uploaded, [&](const auto& entry) {
     return entry.first != state.loaded && !state.previews.contains(entry.first);
   });
@@ -65,7 +72,11 @@ SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::ImageHand
     state.error = ":invalid-image";
     return nullptr;
   }
-  if (auto found = targets.uploaded.find(handle); found != targets.uploaded.end()) return found->second.get();
+  auto found = targets.uploaded.find(handle);
+  auto& stats = targets.imageUse[handle];
+  stats.access(found != targets.uploaded.end(), sdl.output.frame);
+  if (found != targets.uploaded.end()) return found->second.get();
+  auto start = runtime::ResourceUse::Clock::now();
   const auto& pixels = handle == state.loaded ? state.pixels : preview->second;
   auto* texture = SDL_CreateTexture(sdl.renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
                                     pixels.width, pixels.height);
@@ -75,6 +86,7 @@ SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::ImageHand
     SDL_DestroyTexture(texture);
     texture = nullptr;
   }
+  stats.uploadMs = runtime::ResourceUse::elapsed(start);
   if (texture) targets.uploaded.emplace(handle, Texture(texture));
   else state.error = ":unavailable";
   return texture;

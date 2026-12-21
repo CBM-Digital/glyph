@@ -1,4 +1,5 @@
 #pragma once
+#include "runtime/Resources.h"
 
 #include "core/Types.h"
 #include "render/ColorFilter.h"
@@ -33,8 +34,9 @@ struct TextureAsset {
   std::vector<Uint32> pixels;
   Texture filtered;
   render::ColorFilter cachedFilter;
+  runtime::ResourceUse base, variant;
 
-  SDL_Texture* forFilter(SDL_Renderer* renderer, const render::ColorFilter& filter);
+  SDL_Texture* forFilter(SDL_Renderer* renderer, const render::ColorFilter& filter, std::uint64_t frame = 0);
 };
 
 struct FontAsset {
@@ -92,7 +94,7 @@ struct TextCache {
   };
   std::list<Label> labels;
   std::size_t bytes = 0;
-  std::uint64_t hits = 0, misses = 0;
+  std::uint64_t hits = 0, misses = 0, evictions = 0;
 };
 
 struct SDLResources {

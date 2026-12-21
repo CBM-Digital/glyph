@@ -81,7 +81,10 @@ static Texture upload(SDL_Renderer* renderer, const std::vector<Uint32>& pixels,
 }
 
 TextureAsset textureFromPixels(SDL_Renderer* renderer, std::vector<Uint32> pixels, int width, int height) {
-  return TextureAsset{upload(renderer, pixels, width, height), width, height, std::move(pixels)};
+  auto start = runtime::ResourceUse::Clock::now();
+  TextureAsset result{upload(renderer, pixels, width, height), width, height, std::move(pixels)};
+  result.base.uploadMs = runtime::ResourceUse::elapsed(start);
+  return result;
 }
 
 static TextureAsset makeFallbackTexture(SDL_Renderer* renderer, StringId name) {
@@ -103,7 +106,7 @@ static TextureAsset makeFallbackTexture(SDL_Renderer* renderer, StringId name) {
   return textureFromPixels(renderer, pixels, size, size);
 }
 
-TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& path, StringId name) {
+static TextureAsset decodeTexture(SDL_Renderer* renderer, const std::filesystem::path& path, StringId name) {
   int w = 0;
   int h = 0;
 #if GLYPH_HAS_SDL_IMAGE
@@ -136,20 +139,41 @@ TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& pa
   return makeFallbackTexture(renderer, name);
 }
 
-SDL_Texture* TextureAsset::forFilter(SDL_Renderer* renderer, const render::ColorFilter& filter) {
-  if (!texture) texture = upload(renderer, pixels, w, h);
+TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& path, StringId name) {
+  auto start = runtime::ResourceUse::Clock::now();
+  auto result = decodeTexture(renderer, path, name);
+  result.base.decodeMs = runtime::ResourceUse::elapsed(start) - result.base.uploadMs.value_or(0);
+  return result;
+}
+
+SDL_Texture* TextureAsset::forFilter(SDL_Renderer* renderer, const render::ColorFilter& filter,
+                                     std::uint64_t frame) {
+  base.access(bool(texture), frame);
+  if (!texture) {
+    auto start = runtime::ResourceUse::Clock::now();
+    texture = upload(renderer, pixels, w, h);
+    base.uploadMs = runtime::ResourceUse::elapsed(start);
+  }
   if (filter.isTint()) {
     const auto rgb = filter.apply(255, 255, 255);
     SDL_SetTextureColorMod(texture.get(), rgb[0], rgb[1], rgb[2]);
     return texture.get();
   }
-  if (filtered && cachedFilter == filter) return filtered.get();
+  bool hit = filtered && cachedFilter == filter;
+  variant.access(hit, frame);
+  if (hit) return filtered.get();
+  auto start = runtime::ResourceUse::Clock::now();
   std::vector<Uint32> shifted(pixels.size());
   std::transform(pixels.begin(), pixels.end(), shifted.begin(), [&](Uint32 pixel) {
     const auto rgb = filter.apply((pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255);
     return (pixel & 0xff000000u) | (Uint32(rgb[0]) << 16) | (Uint32(rgb[1]) << 8) | rgb[2];
   });
+  variant.decodeMs = runtime::ResourceUse::elapsed(start);
+  start = runtime::ResourceUse::Clock::now();
+  bool replacing = bool(filtered);
   filtered = upload(renderer, shifted, w, h);
+  variant.uploadMs = runtime::ResourceUse::elapsed(start);
+  if (replacing) ++variant.evictions;
   cachedFilter = filter;
   return filtered.get();
 }
@@ -259,6 +283,8 @@ void SDLResources::invalidateTextures() {
   resetTargets();
   // A device reset invalidates both uploads. Keep the CPU source for lazy recovery.
   for (auto& [_, asset] : textures) {
+    if (asset.filtered) ++asset.variant.evictions;
+    if (asset.texture) ++asset.base.evictions;
     asset.filtered.reset();
     asset.texture.reset();
   }
