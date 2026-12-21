@@ -2,9 +2,9 @@
 
 At commit `628c98a`, the only native name used for both a script function and a fallback call in the checked-in games and test fixtures is `update`. The two-argument game callback shadows the map operation. When the callback calls `(update state :x + 1)`, the VM sees four arguments and retries the native registered under the same symbol.
 
-## Call sites to migrate
+## Migrated call sites
 
-The following seven executable calls depend on that retry. Migrate the collection calls to `core/update` while keeping the game callbacks and `:update update` metadata unchanged.
+The following seven executable calls previously depended on that retry. They now use `core/update`. The game callbacks and `:update update` metadata are unchanged.
 
 | Source | Caller | Updated key |
 |---|---|---|
@@ -13,7 +13,7 @@ The following seven executable calls depend on that retry. Migrate the collectio
 | [Game host fixtures](../tests/game/GameHostTests.cpp) | `movingRectGame` and `reloadableGame` | `:x` in both |
 | [Runtime shell fixtures](../tests/runtime/RuntimeShellTests.cpp) | `writeRuntimeFixture` child scene and both scenes in `testRuntimeShellLoadsFromAbstractAssetSource` | `:ticks`, `:taps`, `:ticks` |
 
-Also migrate the Perfect Shot and moving rectangle callback snippets in the [README](../README.md). The collection-only examples and the `(update original :x + 9)` assertion in [ScriptCoreTests.cpp](../tests/script/ScriptCoreTests.cpp) use the ordinary native binding. Those short calls can stay.
+The Perfect Shot and moving rectangle callback snippets in the [README](../README.md) also use the explicit spelling. The collection-only examples and the `(update original :x + 9)` assertion in [ScriptCoreTests.cpp](../tests/script/ScriptCoreTests.cpp) use the ordinary native binding. Those short calls can stay.
 
 ## Rechecking the inventory
 

@@ -58,7 +58,7 @@ std::string movingRectGame() {
     (def initial {:x 0})
 
     (defn update [dt state]
-      (update state :x + (* 100 dt)))
+      (core/update state :x + (* 100 dt)))
 
     (defn view [state]
       (rect :x (:x state) :y 100 :w 32 :h 32 :color "#fff"))
@@ -77,7 +77,7 @@ std::string reloadableGame(const std::string& color) {
     (def initial {:x 0 :tag :same})
 
     (defn update [dt state]
-      (update state :x + 1))
+      (core/update state :x + 1))
 
     (defn view [state]
       (rect :x (:x state) :y 10 :w 20 :h 20 :color ")" + color + R"("))

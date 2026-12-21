@@ -1329,7 +1329,7 @@ A complete one-file game:
     (if (pressed? :tap)
       initial
       state)
-    (let [s1 (update state :angle + (* 180 dt))]
+    (let [s1 (core/update state :angle + (* 180 dt))]
       (if (pressed? :tap)
         (shoot s1)
         s1))))
@@ -3044,7 +3044,7 @@ Acceptance test:
 (def initial {:x 0})
 
 (defn update [dt state]
-  (update state :x + (* 100 dt)))
+  (core/update state :x + (* 100 dt)))
 
 (defn view [state]
   (rect :x (:x state) :y 100 :w 32 :h 32 :color "#fff"))

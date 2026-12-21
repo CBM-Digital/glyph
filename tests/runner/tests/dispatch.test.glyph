@@ -1,5 +1,5 @@
-(test "game update coexists with direct, aliased and legacy map updates"
+(test "game update coexists with direct, aliased and higher-order map updates"
   (fn []
     (test/start "dispatch.glyph")
     (test/play [[:wait 1]])
-    (test/eq (test/state) {:direct 11 :alias 4 :legacy 4})))
+    (test/eq (test/state) {:direct 11 :alias 4 :passed 4})))

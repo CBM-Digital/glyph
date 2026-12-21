@@ -72,7 +72,7 @@ void writeRuntimeFixture(const std::filesystem::path& root) {
     (def initial {:ticks 0})
 
     (defn update [dt state]
-      (update state :ticks + 1))
+      (core/update state :ticks + 1))
 
     (defn view [state]
       empty)
@@ -303,7 +303,7 @@ void testRuntimeShellLoadsFromAbstractAssetSource() {
           (if (pressed? :tap)
             (do
               (navigation/push "next.glyph")
-              (update state :taps + 1))
+              (core/update state :taps + 1))
             state))
 
         (defn view [state]
@@ -320,7 +320,7 @@ void testRuntimeShellLoadsFromAbstractAssetSource() {
         (def initial {:ticks 0})
 
         (defn update [dt state]
-          (update state :ticks + 1))
+          (core/update state :ticks + 1))
 
         (defn view [state]
           empty)
