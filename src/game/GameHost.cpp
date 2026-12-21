@@ -212,21 +212,39 @@ void GameHost::tick(double deltaSeconds) {
   }
 }
 
-void GameHost::fixedUpdate() {
+void GameHost::fixedUpdate(runtime::FrameProfile* profile) {
   if (!instance_.active || instance_.paused) return;
+  using Clock = runtime::FrameProfile::Clock;
+  const auto start = profile ? Clock::now() : Clock::time_point{};
   input_.beginTick();
   vm_.capture->png.controls.clear();
   instance_.state = vm_.call(instance_.definition.updateFn,
                             {script::Value::numberValue(fixedDt), instance_.state});
+  if (profile) {
+    profile->update += runtime::FrameProfile::since(start);
+    ++profile->ticks;
+    profile->steps += vm_.stepsUsed();
+    profile->slots += vm_.slotsUsed();
+  }
 }
 
-std::vector<render::DrawCommand> GameHost::renderView(script::Value* viewTree) {
+std::vector<render::DrawCommand> GameHost::renderView(script::Value* viewTree, runtime::FrameProfile* profile) {
   if (!instance_.active) {
     return {};
   }
+  using Clock = runtime::FrameProfile::Clock;
+  const auto start = profile ? Clock::now() : Clock::time_point{};
   const script::Value tree = vm_.call(instance_.definition.viewFn, {instance_.state});
+  const auto middle = profile ? Clock::now() : Clock::time_point{};
   render::RenderCompiler compiler(vm_.interner(), &assets_);
   auto commands = compiler.compile(tree);
+  if (profile) {
+    profile->compile = runtime::FrameProfile::since(middle);
+    profile->view = std::chrono::duration<double, std::milli>(middle - start).count();
+    profile->commands = commands.size();
+    profile->steps += vm_.stepsUsed();
+    profile->slots += vm_.slotsUsed();
+  }
   if (viewTree) *viewTree = tree;
   return commands;
 }

@@ -1,5 +1,7 @@
 #include "BuildInfo.h"
 #include "app/TestRunner.h"
+#include "runtime/RuntimeShell.h"
+#include <charconv>
 #include "game/GameHost.h"
 #include "assets/AssetSource.h"
 #include "render/DrawCommand.h"
@@ -82,6 +84,34 @@ std::string audioCommandName(glyph::audio::AudioCommandType type) {
   return "unknown";
 }
 
+int profileGame(int argc, char** argv) {
+  int frames = 600;
+  if (argc == 5 && std::string_view(argv[3]) == "--frames") {
+    const std::string_view value = argv[4];
+    auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), frames);
+    if (error != std::errc{} || end != value.data() + value.size() || frames <= 0)
+      throw std::invalid_argument("expected a positive frame count");
+  } else if (argc != 3) {
+    throw std::invalid_argument("usage: glyph --profile path/to/game.glyph [--frames N]");
+  }
+
+  glyph::runtime::RuntimeShell shell{std::filesystem::path(argv[2])};
+  std::cout << "frame,update_ms,view_ms,compile_ms,ticks,steps,slots,commands,scene_depth\n";
+  for (int i = 0; i < frames; ++i) {
+    glyph::runtime::FrameProfile p;
+    glyph::runtime::StepHooks hooks;
+    hooks.profile = &p;
+    shell.beginFrame();
+    shell.advance(glyph::game::GameHost::fixedDt, hooks);
+    shell.renderView(&p);
+    shell.endFrame();
+    std::cout << i + 1 << ',' << p.update << ',' << p.view << ',' << p.compile << ','
+              << p.ticks << ',' << p.steps << ',' << p.slots << ',' << p.commands << ','
+              << shell.sceneDepth() << '\n';
+  }
+  return 0;
+}
+
 int runGame(int argc, char** argv) {
   if (argc < 3) {
     std::cerr << "usage: glyph --run path/to/game.glyph [--frames N]\n";
@@ -159,6 +189,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "test") {
       return glyph::runTests(argc, argv);
     }
+    if (argc > 1 && std::string_view(argv[1]) == "--profile") return profileGame(argc, argv);
     if (argc > 1 && std::string(argv[1]) == "--run") {
       return runGame(argc, argv);
     }

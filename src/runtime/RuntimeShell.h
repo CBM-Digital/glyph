@@ -25,6 +25,7 @@ struct StepHooks {
   // Bind the incoming host before the next update in this same frame.
   std::function<void()> onSceneActivated;
   std::function<void(const std::string&)> onNavigationDiagnostic;
+  FrameProfile* profile = nullptr;
 };
 
 class RuntimeShell {
@@ -43,7 +44,7 @@ public:
   void beginFrame();
   void advance(double deltaSeconds, const StepHooks& hooks = {});
   void tick(double deltaSeconds);
-  std::vector<render::DrawCommand> renderView();
+  std::vector<render::DrawCommand> renderView(FrameProfile* profile = nullptr);
   void endFrame();
 
   void pause();

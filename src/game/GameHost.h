@@ -8,6 +8,7 @@
 #include "render/DrawCommand.h"
 #include "render/RenderCompiler.h"
 #include "script/VM.h"
+#include "runtime/FrameProfile.h"
 
 #include <cstdint>
 #include <functional>
@@ -47,8 +48,9 @@ public:
 
   // Standalone hosts own their clock. A shell calls fixedUpdate directly.
   void tick(double deltaSeconds);
-  void fixedUpdate();
-  std::vector<render::DrawCommand> renderView(script::Value* viewTree = nullptr);
+  void fixedUpdate(runtime::FrameProfile* profile = nullptr);
+  std::vector<render::DrawCommand> renderView(script::Value* viewTree = nullptr,
+                                               runtime::FrameProfile* profile = nullptr);
 
   const GameDefinition& definition() const;
   const script::Value& state() const;

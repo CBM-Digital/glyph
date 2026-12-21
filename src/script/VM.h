@@ -76,6 +76,10 @@ public:
     unsigned calls = 128;
   };
   Limits limits;
+  // Read immediately after a top-level evaluation. Slots are logical work,
+  // independent of allocator size classes or shared storage.
+  std::size_t stepsUsed() const { return limits.steps - stepsLeft_; }
+  std::size_t slotsUsed() const { return limits.slots - slotsLeft_; }
   void chargeCollection(std::size_t count);
   VM();
   ~VM();

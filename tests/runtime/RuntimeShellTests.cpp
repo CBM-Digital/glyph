@@ -156,6 +156,34 @@ void testFixedStepClocks() {
   require(shell.host().state().number == 0, "explicit reset clears shell time");
 }
 
+void testFrameProfile() {
+  using namespace glyph;
+  auto root = runtimeTestRoot();
+  writeRuntimeFixture(root);
+  runtime::RuntimeShell shell(root / "index.glyph");
+  runtime::FrameProfiler profiler;
+  runtime::StepHooks hooks;
+  hooks.profile = &profiler.pending;
+  shell.beginFrame();
+  shell.advance(2 * game::GameHost::fixedDt, hooks);
+  auto steps = profiler.pending.steps;
+  auto commands = shell.renderView(hooks.profile);
+  shell.endFrame();
+  require(profiler.pending.ticks == 2 && steps > 0 && profiler.pending.steps > steps &&
+          profiler.pending.slots > 0 && profiler.pending.commands == commands.size(),
+          "profiler accumulates catch-up ticks and the view exactly once");
+  auto time = runtime::FrameProfile::Clock::time_point{};
+  profiler.finish(time);
+  require(profiler.size() == 0 && profiler.pending.steps == 0 && profiler.last.ticks == 2,
+          "first presentation has no fabricated interval and resets work counters");
+  for (int i = 1; i <= 130; ++i) {
+    time += std::chrono::milliseconds(i);
+    profiler.finish(time);
+  }
+  require(profiler.size() == 120 && profiler.interval(0) == 11 && profiler.interval(119) == 130 &&
+          profiler.p95() == 124, "rolling p95 ignores expired frames");
+}
+
 void testSceneLimit() {
   auto root = runtimeTestRoot();
   writeRuntimeFixture(root);
@@ -610,6 +638,7 @@ void testRuntimeShellKeepsScenePausedAcrossNavigation() {
 int main() {
   try {
     testFixedStepClocks();
+    testFrameProfile();
     testSceneLimit();
     testNavigationRequests();
     testNavigationBoundaries();

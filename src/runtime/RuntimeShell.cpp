@@ -167,7 +167,7 @@ void RuntimeShell::advance(double deltaSeconds, const StepHooks& hooks) {
   constexpr double dt = game::GameHost::fixedDt;
   accumulator_ += deltaSeconds;
   while (accumulator_ >= dt) {
-    host().fixedUpdate();
+    host().fixedUpdate(hooks.profile);
     accumulator_ -= dt;
     if (hooks.afterUpdate) hooks.afterUpdate();
     transition(hooks);
@@ -187,7 +187,9 @@ void RuntimeShell::transition(const StepHooks& hooks) {
   if (changed && hooks.onSceneActivated) hooks.onSceneActivated();
 }
 
-std::vector<render::DrawCommand> RuntimeShell::renderView() { return host().renderView(); }
+std::vector<render::DrawCommand> RuntimeShell::renderView(FrameProfile* profile) {
+  return host().renderView(nullptr, profile);
+}
 
 void RuntimeShell::endFrame() { host().input().endFrame(); }
 
