@@ -51,7 +51,29 @@ static void testCaptureNavigation(platform::SDLState& sdl, const std::filesystem
   parent.defineGlobal("photo", script::Value::imageValue(photo));
   if (!parent.evalSource("(image-release! photo)").boolean || !parent.capture->read(photo).rgba.empty())
     throw std::runtime_error("released capture remained readable");
+
+  // Shut down while the platform still owns a transfer and a stacked scene
+  // has a live texture. A late callback may only update its own result.
+  present(R"((group (clear "#997722") (capture-boundary)))");
+  if (!parent.evalSource("(capture-frame)").image()) throw std::runtime_error("cannot retake capture");
+  const auto retry = png.prepare(pixels, 1);
+  png.step();
+  png.routes = media::Share;
+  if (!png.arm(retry, button)) throw std::runtime_error("cannot rearm export");
+  platform::publishPNG(sdl, shell);
+  auto late = sdl.png.handoff = png.begin(button);
+  if (!late) throw std::runtime_error("missing pending export");
+  shell.host().navigation().push("child.glyph");
+  advance();
+  present(R"((group (clear "#226699") (capture-boundary)))");
+  auto& active = *shell.host().vm().capture;
   sdl.capture.reset();
+  platform::closePNG(sdl);
+  late->result = media::Result::Exported;
+  if (sdl.png.handoff || sdl.capture.owner || sdl.capture.slots[0] || sdl.capture.slots[1] ||
+      parent.capture->live || parent.capture->read || active.read || active.store ||
+      png.status(retry) != media::Result::Stale || active.png.transfer || late.use_count() != 1)
+    throw std::runtime_error("capture resources or result delivery survived shutdown");
   platform::clearLoadedAssets(sdl);
 }
 
