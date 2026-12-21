@@ -1740,26 +1740,16 @@ void SDLSession::Impl::initialize() {
   }
   if (sdl.audioDevice != 0) {
     sdl.pauseDevice(sdl.audioDevice, 0);
-    sdl.lifecycle.nativeAudioPaused = false;
 #if GLYPH_HAS_SDL_MIXER
   } else if (sdl.mixerOpen) {
     sdl.audioSpec = desired;
-    sdl.lifecycle.nativeAudioPaused = false;
 #endif
   } else {
     std::cerr << "warning: audio disabled: " << SDL_GetError() << '\n';
     sdl.audioSpec = desired;
   }
 
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__IPHONEOS__)
-  // A window launched behind another application may never receive FOCUS_LOST.
-  // Wait for queued launch events before applying the normal suspend policy.
-  const std::string_view driver = SDL_GetCurrentVideoDriver();
-  if (driver != "dummy" && driver != "offscreen" && SDL_GetKeyboardFocus() != sdl.window) {
-    sdl.lifecycle.blurred = true;
-    shell.input().setWindowFocused(false);
-  }
-#endif
+  initializeWindowFocus(sdl, shell);
   loadSDLAssets(sdl, shell);
   if (options.resizableWindow && !options.fullscreen)
     resize.emplace(sdl, [this] { if (!commands.empty()) present(); });
@@ -1804,8 +1794,7 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
   };
   bindScene();
   advancePNG(sdl, shell);
-  deliverPendingSuspend(sdl, shell);
-  if (sdl.lifecycle.userPaused) shell.input().clear();
+  prepareFrameInput(sdl, shell);
 
   const auto drain = [&] {
     processHaptics(sdl, shell);
@@ -1820,13 +1809,12 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
       // The stack already changed. Stop catch-up until resources are ready.
       if (!sdl.lifecycle.activationPending) std::cerr << "scene activation failed: " << error.what() << '\n';
       shell.setStatusError(error.what());
-      sdl.lifecycle.activationPending = true;
-      updatePause(sdl, shell);
+      setActivationPending(sdl, shell, true);
       return;
     }
-    if (std::exchange(sdl.lifecycle.activationPending, false)) {
+    if (sdl.lifecycle.activationPending) {
       shell.clearStatusError();
-      updatePause(sdl, shell);
+      setActivationPending(sdl, shell, false);
     }
     syncWindow(sdl, shell, options.runUnfocused);
     if (!options.titleSuffix.empty())

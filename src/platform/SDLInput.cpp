@@ -133,23 +133,23 @@ static bool pngPointer(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
 }
 #endif
 
+static void pauseMenuPointer(SDLState& sdl, runtime::RuntimeShell& shell, float y, bool& running) {
+  if (y >= 150 && y < 192)
+    resumeFromMenu(sdl, shell);
+  else if (y >= 192 && y < 234)
+    resumeFromMenu(sdl, shell, true);
+  else if (y >= 234 && y < 276)
+    running = false;
+  shell.input().clear();
+}
+
 void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running) {
   const bool input = (event.type >= SDL_KEYDOWN && event.type <= SDL_KEYUP) ||
                      (event.type >= SDL_MOUSEMOTION && event.type <= SDL_MOUSEWHEEL) ||
                      (event.type >= SDL_CONTROLLERAXISMOTION && event.type <= SDL_CONTROLLERBUTTONUP) ||
                      (event.type >= SDL_FINGERDOWN && event.type <= SDL_FINGERMOTION);
   if (input && (sdl.lifecycle.blurred || sdl.lifecycle.backgrounded || sdl.handoff)) return;
-  // Some backends deliver the activating press after FOCUS_GAINED, others
-  // only deliver its release. Never turn an unmatched release into a swipe.
-  if (sdl.lifecycle.guardFocusClick &&
-      (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) &&
-      event.button.which != SDL_TOUCH_MOUSEID) {
-    sdl.lifecycle.guardFocusClick = false;
-    if (event.common.timestamp - sdl.lifecycle.focusTime <= 100) {
-      shell.input().queueActivationClick();
-      return;
-    }
-  }
+  if (consumeFocusClick(sdl, shell, event)) return;
 #ifndef __EMSCRIPTEN__
   if (input && pngPointer(sdl, shell, event)) return;
 #endif
@@ -190,15 +190,8 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
       break;
     }
     if (sdl.lifecycle.userPaused && down) {
-      if (key == SDLK_RETURN || key == SDLK_SPACE) {
-        sdl.lifecycle.userPaused = false;
-        updatePause(sdl, shell);
-      }
-      if (key == SDLK_BACKSPACE && shell.sceneDepth() > 1) {
-        shell.host().navigation().pop();
-        sdl.lifecycle.userPaused = false;
-        updatePause(sdl, shell);
-      }
+      if (key == SDLK_RETURN || key == SDLK_SPACE) resumeFromMenu(sdl, shell);
+      if (key == SDLK_BACKSPACE) resumeFromMenu(sdl, shell, true);
       if (key == SDLK_q) running = false;
       break;
     }
@@ -239,15 +232,8 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
       break;
     }
     if (sdl.lifecycle.userPaused && down) {
-      if (button == SDL_CONTROLLER_BUTTON_A) {
-        sdl.lifecycle.userPaused = false;
-        updatePause(sdl, shell);
-      }
-      if (button == SDL_CONTROLLER_BUTTON_B && shell.sceneDepth() > 1) {
-        shell.host().navigation().pop();
-        sdl.lifecycle.userPaused = false;
-        updatePause(sdl, shell);
-      }
+      if (button == SDL_CONTROLLER_BUTTON_A) resumeFromMenu(sdl, shell);
+      if (button == SDL_CONTROLLER_BUTTON_B) resumeFromMenu(sdl, shell, true);
       if (button == SDL_CONTROLLER_BUTTON_Y) running = false;
       break;
     }
@@ -274,16 +260,7 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
     refreshControls(sdl, shell);
     const Vec2 pos{static_cast<float>(event.button.x), static_cast<float>(event.button.y)};
     if (sdl.lifecycle.userPaused) {
-      if (pos.y >= 150 && pos.y < 192) {
-        sdl.lifecycle.userPaused = false;
-        updatePause(sdl, shell);
-      } else if (pos.y >= 192 && pos.y < 234 && shell.sceneDepth() > 1) {
-        shell.host().navigation().pop();
-        sdl.lifecycle.userPaused = false;
-        updatePause(sdl, shell);
-      } else if (pos.y >= 234 && pos.y < 276)
-        running = false;
-      shell.input().clear();
+      pauseMenuPointer(sdl, shell, pos.y, running);
       break;
     }
     shell.setPointerDown(false, pos);
@@ -334,16 +311,7 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
     sdl.input.activeFinger.reset();
     sdl.input.touchJump = false;
     if (sdl.lifecycle.userPaused) {
-      if (pos.y >= 150 && pos.y < 192) {
-        sdl.lifecycle.userPaused = false;
-        updatePause(sdl, shell);
-      } else if (pos.y >= 192 && pos.y < 234 && shell.sceneDepth() > 1) {
-        shell.host().navigation().pop();
-        sdl.lifecycle.userPaused = false;
-        updatePause(sdl, shell);
-      } else if (pos.y >= 234 && pos.y < 276)
-        running = false;
-      shell.input().clear();
+      pauseMenuPointer(sdl, shell, pos.y, running);
       break;
     }
     shell.setPointerDown(false, pos);

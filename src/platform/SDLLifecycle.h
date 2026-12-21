@@ -30,6 +30,11 @@ struct SDLLifecycle {
   bool nativeAudioPaused = false;
 };
 
+void initializeWindowFocus(SDLState& sdl, runtime::RuntimeShell& shell);
+bool consumeFocusClick(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event);
+void prepareFrameInput(SDLState& sdl, runtime::RuntimeShell& shell);
+void resumeFromMenu(SDLState& sdl, runtime::RuntimeShell& shell, bool popScene = false);
+void setActivationPending(SDLState& sdl, runtime::RuntimeShell& shell, bool pending);
 void startFocusWatch(SDLState& sdl);
 void stopFocusWatch(SDLState& sdl);
 bool consumeLifecycleEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool runUnfocused);

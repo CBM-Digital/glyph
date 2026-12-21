@@ -1,5 +1,6 @@
 #include "platform/SDLInternal.h"
 
+#include <string_view>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -24,6 +25,33 @@ void stopFocusWatch(SDLState& sdl) {
 #ifdef __MACOSX__
   if (sdl.lifecycle.nativeFocusClicks) SDL_DelEventWatch(recordMacFocus, &*sdl.lifecycle.nativeFocusClicks);
 #endif
+}
+
+void initializeWindowFocus(SDLState& sdl, runtime::RuntimeShell& shell) {
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__IPHONEOS__)
+  // A window launched behind another application may never receive FOCUS_LOST.
+  // Wait for queued launch events before applying the normal suspend policy.
+  const std::string_view driver = SDL_GetCurrentVideoDriver();
+  if (driver != "dummy" && driver != "offscreen" && SDL_GetKeyboardFocus() != sdl.window) {
+    sdl.lifecycle.blurred = true;
+    shell.input().setWindowFocused(false);
+  }
+#endif
+}
+
+bool consumeFocusClick(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event) {
+  // Some backends deliver the activating press after FOCUS_GAINED, others
+  // only deliver its release. Never turn an unmatched release into a swipe.
+  if (sdl.lifecycle.guardFocusClick &&
+      (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) &&
+      event.button.which != SDL_TOUCH_MOUSEID) {
+    sdl.lifecycle.guardFocusClick = false;
+    if (event.common.timestamp - sdl.lifecycle.focusTime <= 100) {
+      shell.input().queueActivationClick();
+      return true;
+    }
+  }
+  return false;
 }
 
 static void setNativeAudioPaused(SDLState& sdl, bool paused) {
@@ -51,6 +79,20 @@ static void setNativeAudioPaused(SDLState& sdl, bool paused) {
 void updatePause(SDLState& sdl, runtime::RuntimeShell& shell) {
   shell.setPaused(sdl.lifecycle.backgrounded || sdl.lifecycle.userPaused || sdl.lifecycle.activationPending);
   setNativeAudioPaused(sdl, shell.paused());
+}
+
+void setActivationPending(SDLState& sdl, runtime::RuntimeShell& shell, bool pending) {
+  sdl.lifecycle.activationPending = pending;
+  updatePause(sdl, shell);
+}
+
+void resumeFromMenu(SDLState& sdl, runtime::RuntimeShell& shell, bool popScene) {
+  if (popScene) {
+    if (shell.sceneDepth() <= 1) return;
+    shell.host().navigation().pop();
+  }
+  sdl.lifecycle.userPaused = false;
+  updatePause(sdl, shell);
 }
 
 static void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
@@ -163,6 +205,11 @@ void deliverPendingSuspend(SDLState& sdl, runtime::RuntimeShell& shell) {
     shell.setActionDown(":suspend", true);
     shell.setActionDown(":suspend", false);
   }
+}
+
+void prepareFrameInput(SDLState& sdl, runtime::RuntimeShell& shell) {
+  deliverPendingSuspend(sdl, shell);
+  if (sdl.lifecycle.userPaused) shell.input().clear();
 }
 
 bool consumeLifecycleEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event,
