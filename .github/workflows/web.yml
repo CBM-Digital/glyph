@@ -22,6 +22,7 @@ jobs:
       - run: python -m playwright install --with-deps chromium firefox webkit
       - run: command -v google-chrome || python -m playwright install chrome
       - run: python tests/web/smoke.py build/web/player chromium firefox webkit chrome-mobile
+      - run: python tests/web/lifecycle.py build/web/player
       - run: python tests/web/offline.py
       - run: python tests/web/canvas.py
       - run: python tools/package_web.py examples/arcade index.glyph arcade build/web/player/games/arcade
