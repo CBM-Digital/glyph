@@ -45,7 +45,9 @@ public:
   void setAssetReader(AssetReader reader) { assetReader_ = std::move(reader); }
   void setPaused(bool paused);
 
+  // Standalone hosts own their clock. A shell calls fixedUpdate directly.
   void tick(double deltaSeconds);
+  void fixedUpdate();
   std::vector<render::DrawCommand> renderView(script::Value* viewTree = nullptr);
 
   const GameDefinition& definition() const;
@@ -88,6 +90,7 @@ private:
   audio::AudioSystem audio_;
   NavigationSystem navigation_;
   GameInstance instance_;
+  double standaloneAccumulator_ = 0;
   std::string lastReloadError_;
 };
 

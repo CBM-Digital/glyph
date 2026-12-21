@@ -125,6 +125,37 @@ glyph::testing::SimulationTrace runFrames(const std::vector<double>& frames, boo
   return trace;
 }
 
+void testFixedStepClocks() {
+  using namespace glyph;
+  constexpr double dt = game::GameHost::fixedDt;
+  const std::string source = R"(
+    (game counter :title "Clock" :size [32 32] :initial 0 :update step :view view)
+    (defn step [dt n] (+ n 1))
+    (defn view [n] empty)
+  )";
+  game::GameHost standalone;
+  standalone.loadSource(source);
+  using Files = std::unordered_map<std::string, std::string>;
+  runtime::RuntimeShell shell(std::make_shared<MemoryAssetSource>(
+      Files{{"root.glyph", source}, {"child.glyph", source}}), "root.glyph");
+  for (auto elapsed : {0.5 * dt, dt, dt}) {
+    standalone.tick(elapsed);
+    shell.tick(elapsed);
+  }
+  require(standalone.state().number == 2 && shell.host().state().number == 2,
+          "both clocks advance two full steps");
+  shell.host().navigation().push("child.glyph");
+  require(shell.processNavigation(), "activate child between fractional frames");
+  standalone.tick(0.5 * dt);
+  shell.tick(0.5 * dt);
+  require(standalone.state().number == 3 && shell.host().state().number == 1,
+          "remainder follows the shell, not the outgoing host");
+  shell.tick(0.75 * dt);
+  require(shell.reload(game::ReloadMode::Reset).success, "reset child");
+  shell.tick(0.5 * dt);
+  require(shell.host().state().number == 0, "explicit reset clears shell time");
+}
+
 void testFixedStepTrace() {
   constexpr double dt = glyph::game::GameHost::fixedDt;
   for (bool input : {false, true}) {
@@ -455,6 +486,7 @@ void testRuntimeShellKeepsScenePausedAcrossNavigation() {
 
 int main() {
   try {
+    testFixedStepClocks();
     testFixedStepTrace();
     testIncludes();
     testIncludeReload();

@@ -92,6 +92,7 @@ private:
   std::vector<std::unique_ptr<Scene>> scenes_;
   game::GameHost::ConfigureVM configure_;
   bool paused_ = false;
+  double accumulator_ = 0;
   std::shared_ptr<profile::ProfileStore> profile_ = std::make_shared<profile::ProfileStore>();
 };
 

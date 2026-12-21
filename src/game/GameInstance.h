@@ -10,8 +10,6 @@ struct GameInstance {
 
   bool active = false;
   bool paused = false;
-
-  double accumulator = 0.0;
 };
 
 } // namespace glyph::game

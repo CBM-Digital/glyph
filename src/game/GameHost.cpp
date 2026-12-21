@@ -111,7 +111,7 @@ ReloadResult GameHost::reloadSource(std::string_view source, ReloadMode mode, st
       nextState = loaded.definition.initialState;
       reload.navigation.clear();
       loaded.vm.pendingHaptic.reset();
-      instance_.accumulator = 0;
+      standaloneAccumulator_ = 0;
     }
     loaded.vm.setProfile(profile_);
     input_ = std::move(reload.input);
@@ -182,7 +182,7 @@ GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::str
 
 void GameHost::reset() {
   instance_.state = instance_.definition.initialState;
-  instance_.accumulator = 0.0;
+  standaloneAccumulator_ = 0.0;
   instance_.active = true;
   // Pause is session state and survives resetting the simulation.
   audio_.setAssetManager(&assets_);
@@ -205,14 +205,19 @@ void GameHost::tick(double deltaSeconds) {
     return;
   }
 
-  instance_.accumulator += deltaSeconds;
-  while (instance_.accumulator >= fixedDt) {
-    input_.beginTick();
-    vm_.capture->png.controls.clear();
-    instance_.state = vm_.call(instance_.definition.updateFn,
-                              {script::Value::numberValue(fixedDt), instance_.state});
-    instance_.accumulator -= fixedDt;
+  standaloneAccumulator_ += deltaSeconds;
+  while (standaloneAccumulator_ >= fixedDt) {
+    fixedUpdate();
+    standaloneAccumulator_ -= fixedDt;
   }
+}
+
+void GameHost::fixedUpdate() {
+  if (!instance_.active || instance_.paused) return;
+  input_.beginTick();
+  vm_.capture->png.controls.clear();
+  instance_.state = vm_.call(instance_.definition.updateFn,
+                            {script::Value::numberValue(fixedDt), instance_.state});
 }
 
 std::vector<render::DrawCommand> GameHost::renderView(script::Value* viewTree) {

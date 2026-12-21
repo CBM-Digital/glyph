@@ -136,6 +136,7 @@ void RuntimeShell::loadGameBundle(std::shared_ptr<assets::IAssetSource> assetSou
   scenes_.clear();
   scenes_.push_back(loadSceneFile(*normalizedEntry));
   paused_ = false;
+  accumulator_ = 0;
 }
 
 void RuntimeShell::openProfile(const std::filesystem::path& path) {
@@ -156,8 +157,11 @@ void RuntimeShell::setProfile(std::shared_ptr<profile::ProfileStore> profile) {
 void RuntimeShell::beginFrame() { host().input().beginFrame(); }
 
 void RuntimeShell::tick(double deltaSeconds) {
-  if (!paused_) {
-    host().tick(deltaSeconds);
+  if (paused_) return;
+  accumulator_ += deltaSeconds;
+  while (accumulator_ >= game::GameHost::fixedDt) {
+    host().fixedUpdate();
+    accumulator_ -= game::GameHost::fixedDt;
   }
 }
 
@@ -342,7 +346,9 @@ game::ReloadResult RuntimeShell::loadSources(Scene& scene, std::optional<game::R
 }
 
 game::ReloadResult RuntimeShell::reload(game::ReloadMode mode) {
-  return loadSources(currentScene(), mode);
+  auto result = loadSources(currentScene(), mode);
+  if (result.success && mode == game::ReloadMode::Reset) accumulator_ = 0;
+  return result;
 }
 
 std::optional<game::ReloadResult> RuntimeShell::reloadIfChanged() {
