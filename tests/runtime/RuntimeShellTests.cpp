@@ -1,4 +1,5 @@
 #include "runtime/RuntimeShell.h"
+#include "SimulationTrace.h"
 #include "script/Error.h"
 
 #include <chrono>
@@ -99,6 +100,25 @@ public:
 private:
   std::unordered_map<std::string, std::string> files_;
 };
+
+void testFixedStepTrace() {
+  using namespace glyph;
+  testing::SimulationTrace trace;
+  runtime::RuntimeShell shell;
+  testing::installTrace(shell, trace);
+  using Files = std::unordered_map<std::string, std::string>;
+  shell.loadGameBundle(std::make_shared<MemoryAssetSource>(Files{{"trace.glyph", testing::traceGame}}),
+                       "trace.glyph");
+  shell.beginFrame();
+  shell.setActionDown(":move", true);
+  shell.setActionDown(":tap", true);
+  shell.setActionDown(":tap", false);
+  shell.tick(game::GameHost::fixedDt);
+  shell.endFrame();
+  require(trace.size() == 1 && trace.front().scene == "trace.glyph" && trace.front().state == 1 &&
+          trace.front().edge == ":press" && trace.front().held && trace.front().saved == 1 &&
+          trace.front().sound == ":ping", "fixed-step trace records input, state and effects");
+}
 
 void testIncludes() {
   using Files = std::unordered_map<std::string, std::string>;
@@ -358,6 +378,7 @@ void testRuntimeShellKeepsScenePausedAcrossNavigation() {
 
 int main() {
   try {
+    testFixedStepTrace();
     testIncludes();
     testIncludeReload();
     testPackagedColorMap();
