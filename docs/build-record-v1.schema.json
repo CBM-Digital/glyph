@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Glyph build record v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "target", "version", "api", "revision", "dirty", "sourceFingerprint", "buildFingerprint", "configuration", "capabilities", "artifacts"],
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "target": {"enum": ["desktop", "web", "ios", "android"]},
+    "revision": {"type": "string", "pattern": "^([0-9a-f]{40}|unknown)$"}
+  },
+  "properties": {
+    "schema": {"const": 1},
+    "target": {"$ref": "#/$defs/target"},
+    "version": {"type": "string"},
+    "api": {"type": "integer"},
+    "revision": {"$ref": "#/$defs/revision"},
+    "dirty": {"type": "boolean"},
+    "sourceFingerprint": {"$ref": "#/$defs/digest"},
+    "buildFingerprint": {"$ref": "#/$defs/digest"},
+    "configuration": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {"type": {"type": "string"}}
+    },
+    "capabilities": {
+      "type": "object",
+      "required": ["target", "version", "api", "revision"],
+      "properties": {
+        "target": {"$ref": "#/$defs/target"},
+        "version": {"type": "string"},
+        "api": {"type": "integer"},
+        "revision": {"$ref": "#/$defs/revision"}
+      },
+      "additionalProperties": {"type": "boolean"}
+    },
+    "artifacts": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"$ref": "#/$defs/digest"}
+    }
+  }
+}

@@ -601,7 +601,7 @@ The stock web player imports a game's IDBFS profile once and then stores revisio
 
 ## Canvas-only web export
 
-After `tools/build-web.sh`, run `python3 tools/export_web.py examples/moving-rect build/rect-site --config rect.json` with a fresh site directory. A minimal rect.json contains
+The exporter ensures the current web build before staging. Run `python3 tools/export_web.py examples/moving-rect build/rect-site --config rect.json` with a fresh site directory. A minimal rect.json contains
 
 ```json
 {"title":"Moving Rect","size":[360,640],"id":"rect","entry":"game.glyph","background":"#0b1219"}
@@ -611,9 +611,9 @@ This export fixes the game identity and entry, includes offline support and disp
 
 ## Version and setup checks
 
-Run `python3 tools/doctor.py desktop`, replacing desktop with web, ios or android for other targets. This checks local prerequisites and reports the checkout's declared capabilities. Use `--built` for desktop or web to check the compiled CLI or linked browser manifest against the checkout. Run `build/glyph --version` or `build/glyph --capabilities` without starting a game. The revision is the configured Git HEAD. It does not certify a clean working tree.
+Run `python3 tools/doctor.py desktop --ensure` to build the selected checkout incrementally and verify the resulting player. Substitute `web` for the browser build. Use `--built` for verification alone or omit both flags to check declared features and prerequisites. `build/glyph --capabilities` reports the linked desktop features.
 
-Pass `--pin path/to/glyph.rev` to require an exact 40-character commit and `--requirements game.json` for a game contract such as `{"api":1,"common":["gamePause"],"web":["bundleLoader"]}`. The checker reads the common list and the selected target list. A missing capability, mismatched pin or stale player exits nonzero. Mobile checks cover the source and build tools. Use the export and install tests to verify actual mobile artifacts.
+See [building from a selected checkout](docs/BUILD_RECORDS.md) for a neutral consumer example, mobile package outputs, offline mode, feature requirements, optional historical pins and release provenance. The [v1 build record](docs/build-record-v1.schema.json) identifies dirty trees and binds the configuration to artifact hashes.
 
 For packaged Mac regression tests, `tools/mac_visit.py` drives a local debug app through SDL. Supply an isolated profile, a fresh results directory and a mapping from presentation numbers to SDL key names or `capture`. It reads BMP frames from the renderer before presentation. The default dummy driver filters synthetic focus-loss events. Set `visible=True` to exercise a real window with normal focus events. The test library is built outside the app and never packaged. This checks SDL handling, not OS keyboard delivery. See `tests/mac_bundle.py`.
 
