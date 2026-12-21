@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <random>
 #include <stdexcept>
 using namespace glyph;
 using script::Value;
@@ -32,6 +33,55 @@ void testInput(){
  h.input().setActionDown(tap,true);h.setPaused(true);h.setPaused(false);tick(h);
  require(number(h.state(),h.vm(),":n")==3,"pause clears stale transitions");
 }
+Value generatedProfileValue(std::mt19937& rng, StringInterner& names, unsigned depth) {
+  switch (rng() % (depth ? 7 : 5)) {
+    case 0: return Value::nil();
+    case 1: return Value::booleanValue(rng() % 2);
+    case 2: {
+      const auto numerator = double(rng()) - 2e9;
+      return Value::numberValue(numerator / (rng() % 2 ? 3.0 : 1e22));
+    }
+    case 3: return Value::stringValue("quote\" slash\\ tab\t line\n return\r " + std::to_string(rng()));
+    case 4: return Value::keywordValue(names.intern(":tag" + std::to_string(rng() % 8)));
+    case 5: {
+      Value::Vector items;
+      for (auto count = rng() % 5; count; --count)
+        items.push_back(generatedProfileValue(rng, names, depth - 1));
+      return Value::vectorValue(std::move(items));
+    }
+    default: {
+      Value::Map items;
+      for (auto count = rng() % 5; count; --count) {
+        const auto key = names.intern(":key" + std::to_string(count));
+        items.emplace(key, generatedProfileValue(rng, names, depth - 1));
+      }
+      return Value::mapValue(std::move(items));
+    }
+  }
+}
+
+Value profileCorpus(StringInterner& names) {
+  std::mt19937 rng(0xC0FFEE);
+  Value::Vector cases;
+  for (int i = 0; i < 128; ++i) cases.push_back(generatedProfileValue(rng, names, 4));
+  return Value::vectorValue(std::move(cases));
+}
+
+void testGeneratedProfileValues() {
+  StringInterner source;
+  const auto corpus = profileCorpus(source);
+  for (const auto& value : *corpus.vector()) {
+    StringInterner destination;
+    destination.intern(":different-first-symbol");
+    destination.intern(":key2");
+    const auto encoded = profile::encode(value, source);
+    const auto decoded = profile::decode(encoded, destination);
+    // Compare in source key order without valueEquals' tolerance for small numbers.
+    require(profile::encode(script::remapValue(decoded, destination, source), source) == encoded,
+            "generated data round trips across interners");
+  }
+}
+
 void testProfileTransactions(const std::filesystem::path& root) {
   const auto path = root / "purchases.glyphdata";
   const auto temp = path.string() + ".tmp";
@@ -170,6 +220,7 @@ void testProfile(){
  profile::ProfileStore records;records.complete(vm.evalSource("{:game :comet :score 500 :medals 2}"),vm.interner());
  records.complete(vm.evalSource("{:game :comet :score 100 :medals 1}"),vm.interner());
  require(number(records.get(":comet-record",Value::nil(),vm.interner()),vm,":score")==500,"lower scores do not replace best");
+ testGeneratedProfileValues();
  testProfileTransactions(root);
  testProfileWriteValidation(root);
  testSchemaRecovery(root);
