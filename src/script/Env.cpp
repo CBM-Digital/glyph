@@ -13,8 +13,7 @@ void Env::define(StringId name, Value value) {
   }
   // A local binding already lives in its capture frame. Store only the code
   // here and bind it on lookup, so even multiple aliases cannot own the frame.
-  if (value.function() && value.function()->closure.get() == this)
-    value = value.withClosure(nullptr);
+  if (value.hasFunction_) value = value.rebind(this, nullptr);
   const auto bit = std::uint64_t{1} << (name % 64);
   if (localMask & bit) {
     for (std::size_t i = 0; i < names.size(); ++i) {
@@ -37,8 +36,8 @@ std::optional<Value> Env::lookup(StringId name) const {
       for (auto i = scope->names.size(); i > 0; --i) {
         if (scope->names[i - 1] != name) continue;
         const auto& value = scope->values[i - 1];
-        if (value.function() && !value.function()->closure)
-          return value.withClosure(std::const_pointer_cast<Env>(scope->shared_from_this()));
+        if (value.hasUnbound_)
+          return value.rebind(nullptr, std::const_pointer_cast<Env>(scope->shared_from_this()));
         return value;
       }
     }

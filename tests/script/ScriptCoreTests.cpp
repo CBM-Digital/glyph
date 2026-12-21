@@ -191,10 +191,17 @@ void testEscapedCollectionReader() {
   VM vm;
   const std::weak_ptr<Env> root = vm.globals();
   const auto owners = root.use_count();
-  // Follow-up: (let [f (fn [] 1) v [f]] 0) retains one frame per call.
-  // Breaking cycles through local collections must preserve escaping readers.
+  for (auto source : {
+      "(fn [] (let [f (fn [] 1) v [f]] 0))",
+      "(fn [] (let [f (fn [] 1) m {:read f}] ((:read m))))",
+      "(fn [] (let [f (fn [] 1) v [f] m {:a [v v]}] 0))"}) {
+    const auto exercise = vm.evalSource(source);
+    const auto baseline = root.use_count();
+    for (int i = 0; i < 100; ++i) vm.call(exercise, {});
+    require(root.use_count() == baseline, "local collections must release captured frames");
+  }
   {
-    const auto readers = vm.evalSource("(let [x 42 f (fn [] x)] [f])");
+    const auto readers = vm.evalSource("(let [x 42 f (fn [] x) readers [f]] readers)");
     require(readers.vector() && readers.vector()->size() == 1, "one returned reader");
     requireNumber(vm.call(readers.vector()->front(), {}), 42, "vector retains the captured x");
   }

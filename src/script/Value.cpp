@@ -2,6 +2,7 @@
 
 #include "script/Error.h"
 
+#include <unordered_map>
 #include <cmath>
 #include <sstream>
 
@@ -47,6 +48,10 @@ Value Value::keywordValue(StringId id) {
 Value Value::vectorValue(std::vector<Value> values) {
   Value out;
   out.kind = ValueKind::Vector;
+  for (const auto& item : values) {
+    out.hasFunction_ |= item.hasFunction_;
+    out.hasUnbound_ |= item.hasUnbound_;
+  }
   out.object_ = std::make_shared<std::vector<Value>>(std::move(values));
   return out;
 }
@@ -54,6 +59,10 @@ Value Value::vectorValue(std::vector<Value> values) {
 Value Value::mapValue(std::map<StringId, Value> values) {
   Value out;
   out.kind = ValueKind::Map;
+  for (const auto& [key, item] : values) {
+    out.hasFunction_ |= item.hasFunction_;
+    out.hasUnbound_ |= item.hasUnbound_;
+  }
   out.object_ = std::make_shared<std::map<StringId, Value>>(std::move(values));
   return out;
 }
@@ -62,6 +71,8 @@ Value Value::functionValue(std::vector<StringId> params, std::vector<AstPtr> bod
                            std::shared_ptr<Env> closure) {
   Value out;
   out.kind = ValueKind::Function;
+  out.hasFunction_ = true;
+  out.hasUnbound_ = !closure;
   auto code = std::make_shared<FunctionCode>(std::move(params), std::move(body));
   out.object_ = std::make_shared<FunctionObject>(std::move(code), std::move(closure));
   return out;
@@ -70,8 +81,49 @@ Value Value::functionValue(std::vector<StringId> params, std::vector<AstPtr> bod
 Value Value::withClosure(std::shared_ptr<Env> closure) const {
   Value out;
   out.kind = ValueKind::Function;
+  out.hasFunction_ = true;
+  out.hasUnbound_ = !closure;
   out.object_ = std::make_shared<FunctionObject>(function()->code, std::move(closure));
   return out;
+}
+
+// Replace only captures of the binding frame. A null capture is internal to
+// that frame and is restored before the value can escape through lookup.
+Value Value::rebind(const Env* from, const std::shared_ptr<Env>& to) const {
+  if (function()) return function()->closure.get() == from ? withClosure(to) : *this;
+  std::unordered_map<const void*, Value> seen;
+  auto visit = [&](auto& self, const Value& value) -> Value {
+    if (!(from ? value.hasFunction_ : value.hasUnbound_)) return value;
+    if (auto it = seen.find(value.object_.get()); it != seen.end()) return it->second;
+    Value result = value;
+    if (const auto* fn = value.function()) {
+      if (fn->closure.get() == from) result = value.withClosure(to);
+    } else if (auto items = value.vector()) {
+      Vector copy;
+      for (std::size_t i = 0; i < items->size(); ++i) {
+        const auto& child = (*items)[i];
+        if (!child.hasFunction_) continue;
+        auto next = self(self, child);
+        if (next.object_ == child.object_) continue;
+        if (copy.empty()) copy = *items;
+        copy[i] = std::move(next);
+      }
+      if (!copy.empty()) result = vectorValue(std::move(copy));
+    } else if (auto items = value.map()) {
+      Map copy;
+      for (const auto& [key, child] : *items) {
+        if (!child.hasFunction_) continue;
+        auto next = self(self, child);
+        if (next.object_ == child.object_) continue;
+        if (copy.empty()) copy = *items;
+        copy.at(key) = std::move(next);
+      }
+      if (!copy.empty()) result = mapValue(std::move(copy));
+    }
+    seen.emplace(value.object_.get(), result);
+    return result;
+  };
+  return visit(visit, *this);
 }
 
 Value Value::nativeValue(StringId name, NativeFn fn, int minArgs, int maxArgs) {

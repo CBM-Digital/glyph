@@ -53,6 +53,11 @@ struct ImageHandle {};
 struct Value {
   ValueKind kind = ValueKind::Nil;
   bool boolean = false;
+private:
+  // Aggregate flags let ordinary data bypass closure rebinding entirely.
+  bool hasFunction_ = false;
+  bool hasUnbound_ = false;
+public:
   StringId id = 0;
   double number = 0.0;
   std::string text;
@@ -81,6 +86,7 @@ struct Value {
 
 private:
   friend struct Env;
+  Value rebind(const Env* from, const std::shared_ptr<Env>& to) const;
   Value withClosure(std::shared_ptr<Env> closure) const;
   // Exactly one heap object can be active. Factories pair its type with
   // the tag, and shared_ptr retains the original typed deleter.
