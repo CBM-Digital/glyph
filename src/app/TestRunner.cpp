@@ -77,7 +77,36 @@ void event(runtime::RuntimeShell& game, const Args& step, const StringInterner& 
   }
 }
 
+struct Benchmark {
+  fs::path directory;
+  std::string id, state;
+  std::uint64_t audio = 0, commands = 0, ticks = 0;
+
+  Benchmark() {
+    std::random_device random;
+    for (int i = 0; i < 16; ++i) {
+      auto candidate = fs::temp_directory_path() / ("glyph-benchmark-" + std::to_string(random()));
+      if (fs::create_directory(candidate)) {
+        directory = candidate;
+        return;
+      }
+    }
+    throw RuntimeError("cannot create temporary benchmark profile");
+  }
+  ~Benchmark() {
+    std::error_code ignored;
+    fs::remove_all(directory, ignored);
+  }
+};
+
 struct Session {
+  Benchmark* benchmark = nullptr;
+  void drain() {
+    auto& audio = game.host().audio();
+    if (benchmark) benchmark->audio += audio.commands().size();
+    audio.flush();
+  }
+
   explicit Session(VM::ProgramCache& cache) : cache(cache) {}
   VM::ProgramCache& cache;
   std::uint64_t tick = 0;
@@ -96,23 +125,50 @@ struct Session {
 
   void start(const fs::path& file, const Value& options, StringInterner& names) {
     if (!options.map()) throw RuntimeError("test/start options must be a map");
+    fs::path fixture;
+    Value initial;
     auto save = std::make_shared<profile::ProfileStore>();
     for (const auto& [key, value] : *options.map()) {
       const auto option = names.resolve(key);
       if (option == ":seed") seed = countArg(value);
       else if (option == ":epoch") epoch = countArg(value);
       else if (option == ":profile" && value.map()) {
-        for (const auto& [id, item] : *value.map()) {
-          if (!save->set(std::string(names.resolve(id)), item, names))
-            throw RuntimeError("could not initialize test profile: " + save->error());
-        }
+        initial = value;
+      } else if (benchmark && option == ":fixture") {
+        fixture = file.parent_path() / stringArg(value);
       } else {
         throw RuntimeError("invalid test/start option " + std::string(option));
       }
     }
-    game.setProfile(std::move(save));
     game.setVMInitializer([this](VM& vm) { configure(vm); });
+    if (benchmark) {
+      const auto path = benchmark->directory / "profile.glyphdata";
+      if (!fixture.empty()) {
+        if (initial.map()) throw RuntimeError("choose either :profile or :fixture");
+        fs::copy_file(fixture, path);
+        if (fs::exists(fixture.string() + ".bak"))
+          fs::copy_file(fixture.string() + ".bak", path.string() + ".bak");
+      }
+      // Discover identity in memory before evaluating initial state against the copy.
+      runtime::RuntimeShell probe;
+      probe.setVMInitializer([this](VM& vm) { configure(vm); });
+      probe.loadGameBundle(file);
+      const auto& def = probe.host().definition();
+      if (def.profileSchema)
+        save = std::make_shared<profile::ProfileStore>(
+            path, std::string(probe.host().vm().interner().resolve(def.id)), def.profileSchema);
+      else save = std::make_shared<profile::ProfileStore>(path);
+      if (save->status() == profile::Status::Unavailable) throw RuntimeError("profile unavailable");
+    }
+    if (initial.map()) {
+      for (const auto& [id, item] : *initial.map()) {
+        if (!save->set(std::string(names.resolve(id)), item, names))
+          throw RuntimeError("could not initialize test profile: " + save->error());
+      }
+    }
+    game.setProfile(std::move(save));
     game.loadGameBundle(file);
+    if (benchmark) drain();
   }
 
   // Glyph collections are immutable. Keep one snapshot alive so unchanged
@@ -152,8 +208,9 @@ struct Session {
       ++tick;
       game.beginFrame();
       game.advance(game::GameHost::fixedDt, {
-          .afterUpdate = [this] { game.host().audio().flush(); },
+          .afterUpdate = [this] { drain(); },
           .onSceneActivated = [this] {
+            if (benchmark) drain();
             previousState = Value::nil();
             previousResult = Value::nil();
           },
@@ -295,6 +352,7 @@ struct Suite {
   std::set<std::string> tests;
   std::set<std::string> snapshots;
   int assertions = 0;
+  Benchmark* benchmark = nullptr;
 
   Suite(fs::path path, Results& results, VM::ProgramCache& cache)
       : file(std::move(path)), root(file.parent_path()), results(results), cache(cache) {
@@ -341,11 +399,20 @@ struct Suite {
     if (session) throw RuntimeError("nested test");
     if (!tests.insert(name).second) throw RuntimeError("duplicate test " + name);
     session = std::make_unique<Session>(cache);
+    session->benchmark = benchmark;
+    if (benchmark) {
+      if (!benchmark->id.empty()) throw RuntimeError("expected one scenario per file");
+      benchmark->id = name;
+    }
     assertions = 0;
     vm.seedRandom(1);
     try {
       vm.call(body, {});
       if (!assertions) throw RuntimeError("test ran no assertions");
+      if (benchmark) {
+        if (benchmark->state.empty()) throw RuntimeError("missing bench/run");
+        benchmark->ticks = session->tick;
+      }
       ++results.passed;
       printResult(std::cout, "PASS " + file.string() + " / " + name);
     } catch (const std::exception& error) {
@@ -381,7 +448,20 @@ struct Suite {
     });
     bind("test/play", 1, 1, [this](const Args& args) {
       ensureStarted();
+      if (benchmark) assertions = 0;
       session->play(vectorArg(args[0]), vm.interner());
+      return Value::nil();
+    });
+    if (benchmark) bind("bench/run", 0, 0, [this](const Args&) {
+      if (!benchmark->state.empty()) throw RuntimeError("duplicate bench/run");
+      if (!assertions || !session->game.sceneDepth())
+        throw RuntimeError("verify setup after test/start and test/play before bench/run");
+      for (int i = 0; i < 1320; ++i) {
+        session->advance();
+        benchmark->commands += session->game.renderView().size();
+        session->drain();
+      }
+      benchmark->state = fixtureText(session->state(vm.interner()), vm.interner());
       return Value::nil();
     });
     bind("test/state", 0, 0, [this](const Args&) {
@@ -393,6 +473,7 @@ struct Suite {
       auto& host = session->game.host();
       Value tree;
       host.renderView(&tree);
+      if (benchmark) session->drain();
       return script::remapValue(tree, host.vm().interner(), vm.interner());
     });
     bind("test/scene", 0, 0, [this](const Args&) {
@@ -422,6 +503,20 @@ struct Suite {
   }
 };
 } // namespace
+
+int runBenchmark(int argc, char** argv) {
+  if (argc != 3 || !fs::is_regular_file(argv[2])) throw RuntimeError("usage: glyph benchmark scenario.glyph");
+  Benchmark benchmark;
+  VM::ProgramCache cache;
+  Results results;
+  Suite suite(fs::absolute(argv[2]).lexically_normal(), results, cache);
+  suite.benchmark = &benchmark;
+  suite.run();
+  if (results.failed || results.passed != 1) return 1;
+  std::cout << benchmark.ticks << " ticks " << benchmark.commands << " commands "
+            << benchmark.audio << " audio " << benchmark.state << '\n';
+  return 0;
+}
 
 int runTests(int argc, char** argv) {
   const auto start = std::chrono::steady_clock::now();
