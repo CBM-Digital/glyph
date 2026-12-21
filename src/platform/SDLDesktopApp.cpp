@@ -1965,6 +1965,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     }
     break;
   case SDL_CONTROLLERAXISMOTION: {
+    if (sdl.controllerId < 0 || event.caxis.which != sdl.controllerId) break;
     float value=event.caxis.value/32767.0f;
     value=std::abs(value)<0.18f?0.0f:std::copysign((std::abs(value)-0.18f)/0.82f,value);
     if(event.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX) sdl.controllerX=value;
@@ -1973,6 +1974,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
   }
   case SDL_CONTROLLERBUTTONDOWN:
   case SDL_CONTROLLERBUTTONUP: {
+    if (sdl.controllerId < 0 || event.cbutton.which != sdl.controllerId) break;
     const bool down=event.type==SDL_CONTROLLERBUTTONDOWN;
     const auto button=event.cbutton.button;
     if(button==SDL_CONTROLLER_BUTTON_START) {

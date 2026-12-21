@@ -14,6 +14,41 @@ static int SDLCALL recordRumble(void* data, Uint16 low, Uint16 high) {
 }
 #endif
 
+static void testControllerRouting(platform::SDLState& sdl, runtime::RuntimeShell& shell,
+                                  SDL_JoystickID active, SDL_JoystickID other) {
+  bool running = true;
+  auto send = [&](Uint32 type, SDL_JoystickID id, Uint8 button = 0) {
+    SDL_Event event{};
+    event.type = type;
+    if (type == SDL_CONTROLLERAXISMOTION) {
+      event.caxis.which = id;
+      event.caxis.axis = SDL_CONTROLLER_AXIS_LEFTX;
+      event.caxis.value = 32767;
+    } else if (type == SDL_CONTROLLERDEVICEREMOVED) {
+      event.cdevice.which = id;
+    } else {
+      event.cbutton.which = id;
+      event.cbutton.button = button;
+    }
+    platform::consumeEvent(sdl, shell, event, running);
+  };
+  auto axis = shell.host().vm().interner().intern(":move-x");
+  auto confirm = shell.host().vm().interner().intern(":confirm");
+  send(SDL_CONTROLLERAXISMOTION, other);
+  send(SDL_CONTROLLERBUTTONDOWN, other, SDL_CONTROLLER_BUTTON_A);
+  send(SDL_CONTROLLERBUTTONDOWN, other, SDL_CONTROLLER_BUTTON_START);
+  send(SDL_CONTROLLERDEVICEREMOVED, other);
+  if (shell.paused() || shell.input().axis(axis) || shell.input().held(confirm) || sdl.controllerId != active)
+    throw std::runtime_error("inactive controller changed gameplay");
+  send(SDL_CONTROLLERAXISMOTION, active);
+  send(SDL_CONTROLLERBUTTONDOWN, active, SDL_CONTROLLER_BUTTON_A);
+  send(SDL_CONTROLLERBUTTONUP, other, SDL_CONTROLLER_BUTTON_A);
+  if (shell.input().axis(axis) != 1 || !shell.input().held(confirm))
+    throw std::runtime_error("active controller lost input");
+  send(SDL_CONTROLLERBUTTONUP, active, SDL_CONTROLLER_BUTTON_A);
+  if (shell.input().held(confirm)) throw std::runtime_error("active release ignored");
+}
+
 static void testHaptics() {
   runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "examples/window-focus/game.glyph");
   platform::SDLState sdl;
@@ -24,6 +59,10 @@ static void testHaptics() {
     if (vm.pendingHaptic) throw std::runtime_error("haptic request was retained");
   };
   play(); // No controller attached.
+#if !SDL_VERSION_ATLEAST(2, 24, 0)
+  sdl.controllerId = 42;
+  testControllerRouting(sdl, shell, 42, 43);
+#endif
 #if SDL_VERSION_ATLEAST(2, 24, 0)
   if (SDL_Init(SDL_INIT_GAMECONTROLLER) < 0) throw std::runtime_error(SDL_GetError());
   std::pair<Uint16, Uint16> motors{};
@@ -41,7 +80,13 @@ static void testHaptics() {
     throw std::runtime_error(SDL_GetError());
   if (sdl.controllerId != SDL_JoystickGetDeviceInstanceID(index) || platform::openController(sdl, index))
     throw std::runtime_error("controller selection must retain one instance");
+  std::pair<Uint16, Uint16> otherMotors{};
+  desc.userdata = &otherMotors;
+  const int otherIndex = SDL_JoystickAttachVirtualEx(&desc);
+  if (otherIndex < 0) throw std::runtime_error(SDL_GetError());
+  testControllerRouting(sdl, shell, sdl.controllerId, SDL_JoystickGetDeviceInstanceID(otherIndex));
   play();
+  if (otherMotors.first || otherMotors.second) throw std::runtime_error("inactive controller rumbled");
   if (motors.first != 32768 || motors.second != 32768) throw std::runtime_error("controller strength");
   vm.evalSource("(haptic/stop)");
   platform::processHaptics(sdl, shell);
@@ -54,6 +99,7 @@ static void testHaptics() {
   if (motors.first || motors.second) throw std::runtime_error("rumble while blurred");
   platform::closeController(sdl);
   if (sdl.controller || sdl.controllerId != -1) throw std::runtime_error("stale controller selection");
+  SDL_JoystickDetachVirtual(otherIndex);
   SDL_JoystickDetachVirtual(index);
   SDL_Quit();
 #endif
@@ -73,7 +119,7 @@ static void testWindowFocus() {
     e.common.timestamp = time;
     if (type == SDL_WINDOWEVENT) e.window.event = code;
     else if (type == SDL_KEYDOWN || type == SDL_KEYUP) e.key.keysym.sym = code;
-    else if (type == SDL_CONTROLLERBUTTONDOWN) e.cbutton.button = code;
+    else if (type == SDL_CONTROLLERBUTTONDOWN) { e.cbutton.which = 42; e.cbutton.button = code; }
     platform::consumeEvent(sdl, shell, e, running);
   };
   const auto blur = [&] { send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_FOCUS_LOST); };
@@ -99,6 +145,7 @@ static void testWindowFocus() {
   check(!shell.paused() && sdl.focusMuted && sdl.keys.empty() &&
         shell.input().axis(vm.interner().intern(":move-x")) == 0, "opt-in clears held controls");
   send(SDL_KEYDOWN, SDLK_ESCAPE);
+  sdl.controllerId = 42;
   send(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_A);
   send(SDL_FINGERDOWN);
   send(SDL_MOUSEBUTTONDOWN);
@@ -647,7 +694,8 @@ int main(int argc, char** argv){try {
  platform::consumeEvent(sdl,shell,focus,running);check(shell.paused(),"losing focus pauses");
  focus.window.event=SDL_WINDOWEVENT_FOCUS_GAINED;platform::consumeEvent(sdl,shell,focus,running);
  key(SDLK_RETURN,true);check(!shell.paused(),"regaining focus permits deliberate resume");
- SDL_Event controller{};controller.type=SDL_CONTROLLERAXISMOTION;controller.caxis.axis=SDL_CONTROLLER_AXIS_LEFTX;controller.caxis.value=2000;
+ sdl.controllerId = 42;
+ SDL_Event controller{};controller.caxis.which=42;controller.type=SDL_CONTROLLERAXISMOTION;controller.caxis.axis=SDL_CONTROLLER_AXIS_LEFTX;controller.caxis.value=2000;
  platform::consumeEvent(sdl,shell,controller,running);check(axis()==0,"controller dead zone prevents drift");
  controller.caxis.value=32767;platform::consumeEvent(sdl,shell,controller,running);check(axis()==1,"controller stick drives action axis");
  platform::setLifecyclePaused(sdl,shell,true);platform::setLifecyclePaused(sdl,shell,false);
