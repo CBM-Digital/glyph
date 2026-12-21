@@ -126,9 +126,13 @@ public:
 private:
   struct Evaluation {
     VM& vm;
+    unsigned depth, calls;
     explicit Evaluation(VM& owner);
-    ~Evaluation() { --vm.depth_; }
+    ~Evaluation() { vm.depth_ = depth; vm.calls_ = calls; }
   };
+  void enterStep();
+  Value evalStep(const AstPtr& node, const std::shared_ptr<Env>& env);
+  Value evalBody(const AstPtr& node, const std::shared_ptr<Env>& env);
   unsigned depth_ = 0, calls_ = 0;
   std::size_t stepsLeft_ = 0, slotsLeft_ = 0;
   void bind(const std::shared_ptr<Env>& env, StringId name, Value value);

@@ -175,15 +175,19 @@ Value VM::resolveSymbol(StringId id, const Env& env) const {
 }
 
 // Nested callbacks must share the caller's budget, including calls from natives.
-VM::Evaluation::Evaluation(VM& owner) : vm(owner) {
-  if (!vm.depth_) {
+VM::Evaluation::Evaluation(VM& owner) : vm(owner), depth(vm.depth_), calls(vm.calls_) {
+  if (!depth) {
     vm.stepsLeft_ = vm.limits.steps;
     vm.slotsLeft_ = vm.limits.slots;
   }
-  if (vm.depth_ >= vm.limits.depth) throw RuntimeError("evaluation depth limit exceeded");
-  if (!vm.stepsLeft_) throw RuntimeError("evaluation step limit exceeded");
-  --vm.stepsLeft_;
-  ++vm.depth_;
+  vm.enterStep();
+}
+
+void VM::enterStep() {
+  if (depth_ >= limits.depth) throw RuntimeError("evaluation depth limit exceeded");
+  if (!stepsLeft_) throw RuntimeError("evaluation step limit exceeded");
+  --stepsLeft_;
+  ++depth_;
 }
 
 void VM::chargeCollection(std::size_t count) {
@@ -194,6 +198,20 @@ void VM::chargeCollection(std::size_t count) {
 
 Value VM::eval(const AstPtr& node, const std::shared_ptr<Env>& env) {
   Evaluation evaluation(*this);
+  return evalBody(node, env);
+}
+
+// All exceptions propagate to a public eval/call boundary, which restores
+// both depths even if a native catches and resumes. Avoid a cleanup landing
+// pad per expression on Emscripten's JS-based exception path.
+Value VM::evalStep(const AstPtr& node, const std::shared_ptr<Env>& env) {
+  enterStep();
+  auto result = evalBody(node, env);
+  --depth_;
+  return result;
+}
+
+Value VM::evalBody(const AstPtr& node, const std::shared_ptr<Env>& env) {
   switch (node->kind) {
   case AstKind::Constant:
     return *node->constant;
@@ -214,7 +232,7 @@ Value VM::eval(const AstPtr& node, const std::shared_ptr<Env>& env) {
     std::vector<Value> values;
     values.reserve(node->children.size());
     for (const auto& child : node->children) {
-      values.push_back(eval(child, env));
+      values.push_back(evalStep(child, env));
     }
     return Value::vectorValue(std::move(values));
   }
@@ -222,11 +240,11 @@ Value VM::eval(const AstPtr& node, const std::shared_ptr<Env>& env) {
     chargeCollection(node->entries.size());
     std::map<StringId, Value> values;
     for (const auto& [keyNode, valueNode] : node->entries) {
-      const Value key = eval(keyNode, env);
+      const Value key = evalStep(keyNode, env);
       if (key.kind != ValueKind::Keyword) {
         throw RuntimeError("map keys must be keywords in v0.1");
       }
-      values[key.id] = eval(valueNode, env);
+      values[key.id] = evalStep(valueNode, env);
     }
     return Value::mapValue(std::move(values));
   }
@@ -300,11 +318,11 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
       return found == target.map()->end() ? Value::nil() : found->second;
     };
     if (argument->kind == AstKind::Symbol) return lookup(resolveSymbol(argument->id, *env));
-    return lookup(eval(argument, env));
+    return lookup(evalStep(argument, env));
   }
 
   // Take an owning copy before argument evaluation can redefine the callee.
-  Value callee = head->kind == AstKind::Symbol ? resolveSymbol(head->id, *env) : eval(head, env);
+  Value callee = head->kind == AstKind::Symbol ? resolveSymbol(head->id, *env) : evalStep(head, env);
   std::vector<Value> args;
   if (!arguments_.empty()) {
     args = std::move(arguments_.back());
@@ -317,7 +335,7 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
     case AstKind::Symbol: args.push_back(resolveSymbol(argument->id, *env)); break;
     case AstKind::Keyword: args.push_back(Value::keywordValue(argument->id)); break;
     case AstKind::Number: args.push_back(Value::numberValue(argument->number)); break;
-    default: args.push_back(eval(argument, env)); break;
+    default: args.push_back(evalStep(argument, env)); break;
     }
   }
 
@@ -362,7 +380,7 @@ Value VM::evalDef(const AstPtr& node, const std::shared_ptr<Env>& env) {
     throw RuntimeError("def expects a symbol and a value");
   }
 
-  Value value = eval(node->children[2], env);
+  Value value = evalStep(node->children[2], env);
   bind(env, node->children[1]->id, value);
   return value;
 }
@@ -422,12 +440,12 @@ Value VM::evalLet(const AstPtr& node, const std::shared_ptr<Env>& env) {
     if (bindings[i]->kind != AstKind::Symbol) {
       throw RuntimeError("let binding names must be symbols");
     }
-    bind(local, bindings[i]->id, eval(bindings[i + 1], local));
+    bind(local, bindings[i]->id, evalStep(bindings[i + 1], local));
   }
 
   Value result = Value::nil();
   for (std::size_t i = 2; i < node->children.size(); ++i) {
-    result = eval(node->children[i], local);
+    result = evalStep(node->children[i], local);
   }
   releaseScope(local);
   return result;
@@ -438,11 +456,11 @@ Value VM::evalIf(const AstPtr& node, const std::shared_ptr<Env>& env) {
     throw RuntimeError("if expects condition, then branch, and optional else branch");
   }
 
-  if (isTruthy(eval(node->children[1], env))) {
-    return eval(node->children[2], env);
+  if (isTruthy(evalStep(node->children[1], env))) {
+    return evalStep(node->children[2], env);
   }
   if (node->children.size() == 4) {
-    return eval(node->children[3], env);
+    return evalStep(node->children[3], env);
   }
   return Value::nil();
 }
@@ -453,8 +471,8 @@ Value VM::evalCond(const AstPtr& node, const std::shared_ptr<Env>& env) {
   }
 
   for (std::size_t i = 1; i < node->children.size(); i += 2) {
-    if (isSymbolNamed(node->children[i], "else") || isTruthy(eval(node->children[i], env))) {
-      return eval(node->children[i + 1], env);
+    if (isSymbolNamed(node->children[i], "else") || isTruthy(evalStep(node->children[i], env))) {
+      return evalStep(node->children[i + 1], env);
     }
   }
   return Value::nil();
@@ -465,13 +483,13 @@ Value VM::evalCase(const AstPtr& node, const std::shared_ptr<Env>& env) {
     throw RuntimeError("case expects a value followed by match/expression pairs");
   }
 
-  const Value target = eval(node->children[1], env);
+  const Value target = evalStep(node->children[1], env);
   for (std::size_t i = 2; i < node->children.size(); i += 2) {
     if (isSymbolNamed(node->children[i], "else")) {
-      return eval(node->children[i + 1], env);
+      return evalStep(node->children[i + 1], env);
     }
-    if (valueEquals(target, eval(node->children[i], env))) {
-      return eval(node->children[i + 1], env);
+    if (valueEquals(target, evalStep(node->children[i], env))) {
+      return evalStep(node->children[i + 1], env);
     }
   }
   return Value::nil();
@@ -480,7 +498,7 @@ Value VM::evalCase(const AstPtr& node, const std::shared_ptr<Env>& env) {
 Value VM::evalDo(const AstPtr& node, const std::shared_ptr<Env>& env) {
   Value result = Value::nil();
   for (std::size_t i = 1; i < node->children.size(); ++i) {
-    result = eval(node->children[i], env);
+    result = evalStep(node->children[i], env);
   }
   return result;
 }
@@ -493,7 +511,7 @@ Value VM::evalFor(const AstPtr& node, const std::shared_ptr<Env>& env) {
   }
 
   const StringId itemName = node->children[1]->children[0]->id;
-  const Value collection = eval(node->children[1]->children[1], env);
+  const Value collection = evalStep(node->children[1]->children[1], env);
   if (collection.kind != ValueKind::Vector) {
     throw RuntimeError("for collection must be a vector");
   }
@@ -506,7 +524,7 @@ Value VM::evalFor(const AstPtr& node, const std::shared_ptr<Env>& env) {
     local->define(itemName, item);
     Value result = Value::nil();
     for (std::size_t i = 2; i < node->children.size(); ++i) {
-      result = eval(node->children[i], local);
+      result = evalStep(node->children[i], local);
     }
     releaseScope(local);
     results.push_back(std::move(result));
@@ -517,7 +535,7 @@ Value VM::evalFor(const AstPtr& node, const std::shared_ptr<Env>& env) {
 Value VM::evalAnd(const AstPtr& node, const std::shared_ptr<Env>& env) {
   Value result = Value::booleanValue(true);
   for (std::size_t i = 1; i < node->children.size(); ++i) {
-    result = eval(node->children[i], env);
+    result = evalStep(node->children[i], env);
     if (!isTruthy(result)) {
       return result;
     }
@@ -527,7 +545,7 @@ Value VM::evalAnd(const AstPtr& node, const std::shared_ptr<Env>& env) {
 
 Value VM::evalOr(const AstPtr& node, const std::shared_ptr<Env>& env) {
   for (std::size_t i = 1; i < node->children.size(); ++i) {
-    Value result = eval(node->children[i], env);
+    Value result = evalStep(node->children[i], env);
     if (isTruthy(result)) {
       return result;
     }
@@ -558,7 +576,7 @@ Value VM::evalGame(const AstPtr& node, const std::shared_ptr<Env>& env) {
       metadata[key->id] =
           Value::keywordValue(interner_.intern(":" + std::string(interner_.resolve(valueNode->id))));
     } else {
-      metadata[key->id] = eval(valueNode, env);
+      metadata[key->id] = evalStep(valueNode, env);
     }
   }
 
@@ -609,7 +627,6 @@ Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
 
     if (calls_ >= limits.calls) throw RuntimeError("script call depth limit exceeded");
     ++calls_;
-    struct Return { unsigned& calls; ~Return() { --calls; } } onReturn{calls_};
     auto local = acquireScope(function.closure);
     for (std::size_t i = 0; i < args.size(); ++i) {
       local->define(function.code->params[i], args[i]);
@@ -617,8 +634,9 @@ Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
 
     Value result = Value::nil();
     for (const auto& expr : function.code->body) {
-      result = eval(expr, local);
+      result = evalStep(expr, local);
     }
+    --calls_;
     releaseScope(local);
     return result;
   }

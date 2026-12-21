@@ -163,6 +163,26 @@ void testResourceLimits() {
   reject("(map (range 4) (fn [x] (+ x 1)))", "step limit");
 }
 
+void testReentrantBudgetRecovery() {
+  using namespace glyph::script;
+  VM vm;
+  vm.limits.calls = 6;
+  vm.limits.depth = 20;
+  vm.defineGlobal("recover", Value::nativeValue(0, [](VM& nested, const std::vector<Value>& args) {
+    for (int i = 0; i < 10; ++i) {
+      try {
+        nested.call(args[0], {});
+        require(false, "recursive script exceeded its budget");
+      } catch (const RuntimeError& error) {
+        require(std::string(error.what()).find("depth limit") != std::string::npos, error.what());
+      }
+    }
+    return nested.call(args[1], {});
+  }, 2, 2));
+  requireNumber(vm.evalSource("(defn loop [] (loop)) (recover loop (fn [] 42))"), 42,
+                "a native can resume with the original call and evaluation depths");
+}
+
 void testLocalFunctionLifetime() {
   std::weak_ptr<glyph::script::Env> root;
   {
@@ -546,6 +566,7 @@ int main() {
     testSpecialForms();
     testClosuresForAndKeywordAccess();
     testResourceLimits();
+    testReentrantBudgetRecovery();
     testLocalFunctionLifetime();
     testRepeatedClosureLifetime();
     testDescendantCaptureLifetime();
