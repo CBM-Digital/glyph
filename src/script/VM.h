@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace glyph::input {
@@ -146,6 +147,7 @@ private:
   std::shared_ptr<Env> globals_;
   DispatchMode dispatchMode_ = DispatchMode::Legacy;
   std::unordered_map<StringId, Value> nativeFallbacks_;
+  std::unordered_set<StringId> warnedFallbacks_;
   const glyph::input::InputSystem* input_ = nullptr;
   glyph::audio::AudioSystem* audio_ = nullptr;
   glyph::game::NavigationSystem* navigation_ = nullptr;

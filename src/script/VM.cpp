@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iostream>
 #include <unordered_set>
 #include <sstream>
 #include <cstdlib>
@@ -36,6 +37,7 @@ VM& VM::operator=(VM&& other) noexcept {
   globals_=std::move(other.globals_);
   dispatchMode_ = other.dispatchMode_;
   nativeFallbacks_=std::move(other.nativeFallbacks_);
+  warnedFallbacks_ = std::move(other.warnedFallbacks_);
   input_=other.input_; audio_=other.audio_; navigation_=other.navigation_;
   return *this;
 }
@@ -290,6 +292,15 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
       callee.function()->code->params.size() != args.size()) {
     auto fallback = nativeFallbacks_.find(head->id);
     if (fallback != nativeFallbacks_.end()) {
+      if (warnedFallbacks_.insert(head->id).second) {
+        const auto name = interner_.resolve(head->id);
+        std::ostringstream warning;
+        warning << *head->span.file << ':' << head->span.line
+                << ": legacy dispatch retried native " << name << " after an argument count mismatch. ";
+        if (name == "update") warning << "Use core/update for map updates.";
+        else warning << "Rename the script binding or alias the native before shadowing it.";
+        std::cerr << warning.str() + '\n';
+      }
       callee = fallback->second;
     }
   }

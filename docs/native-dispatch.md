@@ -24,4 +24,4 @@ git grep -nE '\(defn? +update ' -- '*.glyph'
 git grep -nE '\(update[[:space:]]' -- '*.glyph' '*.cpp' '*.h' '*.py' '*.cmake' 'README.md'
 ```
 
-These searches are a starting point for review. A helper may receive the function as a value, and included sources can place a call and a definition in different files. The retry in [VM.cpp](../src/script/VM.cpp) uses the symbol at the call site. Copying a game callback into a differently named local does not copy the native fallback with it.
+These searches are a starting point for review. A helper may receive the function as a value, and included sources can place a call and a definition in different files. In [legacy mode](../USAGE.md#checking-function-dispatch), the retry in [VM.cpp](../src/script/VM.cpp) uses the symbol at the call site. Strict mode does not retry. Copying a game callback into a differently named local does not copy the native fallback with it.

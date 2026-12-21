@@ -112,7 +112,22 @@ When your game defines `(defn update [dt state] ...)`, use `core/update` for the
 
 You can also pass `core/update` as a value or bind it locally with `(let [change core/update] (change state :x + 1))`. The operation calls the supplied function with the current field value and any extra arguments, then returns a new map.
 
-**Compatibility.** This release still accepts the short call inside a game callback. When a named script function receives the wrong number of arguments, Glyph can retry the native registered under that name. An alias of the game callback does not inherit that fallback. Use the explicit spelling wherever the two names collide. Unshadowed `update` calls can stay as written. The plan keeps legacy dispatch as the default until a separately announced breaking release. See the [migration inventory](docs/native-dispatch.md) for affected examples and tests.
+### Checking function dispatch
+
+**Strict mode** calls the function a name resolves to. Direct calls, local aliases and functions passed as arguments follow the same arity rules. Calling a two-argument game callback with four arguments raises an error. An unshadowed `update` still calls the map operation.
+
+Set `GLYPH_STRICT_DISPATCH=1` before starting the process to opt in. Try both your tests and the game itself, since a test may leave some code paths unvisited.
+
+```sh
+GLYPH_STRICT_DISPATCH=1 build/glyph test examples/moving-rect
+GLYPH_STRICT_DISPATCH=1 build/glyph --run examples/moving-rect/game.glyph --frames 60
+```
+
+Embedding applications can call `vm.setDispatchMode(glyph::script::DispatchMode::Strict)` before evaluation. Use the host’s VM initializer to apply the choice to every new scene and reload.
+
+**Legacy mode** remains the default until a separately announced breaking release. When a named script function receives the wrong number of arguments, Glyph can retry the native registered under that name. A differently named alias of the game callback does not inherit that fallback. Glyph warns on stderr once per retried name per VM, with the first call’s file and line. Reloading a game creates a fresh VM.
+
+If you see the warning for `update`, change the map call to `core/update`. For another shadowed native, rename the script binding or save the native under a fresh name before defining the script function. See the [migration inventory](docs/native-dispatch.md) for examples.
 
 ### Haptics
 

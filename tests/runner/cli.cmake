@@ -55,4 +55,26 @@ endif()
 check(1 "test ran no assertions")
 file(WRITE "${suite}" "(test \"broken\"")
 check(1 "example.test.glyph")
+
+# A legacy game can still call the map operation under its game callback's name.
+# Exercise VM installation in GameHost and repeated fallback from one call site.
+file(WRITE "${project}/game.glyph" [=[
+(game legacy :title "Legacy" :size [32 32] :initial initial :update update :view view)
+(def initial {:x 0})
+(defn update [dt state] (update state :x + 1))
+(defn view [state] empty)
+]=])
+file(WRITE "${suite}" [=[
+(test "legacy" (fn [] (test/play [[:wait 10]]) (test/eq (test/state) {:x 10})))
+]=])
+unset(ENV{GLYPH_STRICT_DISPATCH})
+execute_process(COMMAND "${GLYPH}" test WORKING_DIRECTORY "${project}"
+                RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE err)
+string(REGEX MATCHALL "core/update" warnings "${err}")
+list(LENGTH warnings warning_count)
+if(NOT status EQUAL 0 OR NOT warning_count EQUAL 1 OR NOT err MATCHES "game.glyph:3")
+  message(FATAL_ERROR "Expected one legacy dispatch warning, got ${status}\n${out}${err}")
+endif()
+set(ENV{GLYPH_STRICT_DISPATCH} 1)
+check(1 "function received the wrong number of arguments")
 file(REMOVE_RECURSE "${project}")
