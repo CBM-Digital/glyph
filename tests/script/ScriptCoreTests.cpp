@@ -155,6 +155,37 @@ void testRepeatedClosureLifetime() {
   requireNumber(vm.call(reader, {depth}), 52, "live reader survives temporary closures");
 }
 
+void testClosureUnwindAndReuse() {
+  using namespace glyph::script;
+  VM vm;
+  const auto exercise = vm.evalSource(R"(
+    (fn [x fail]
+      (let [read-x (fn [] x) alias read-x]
+        (let [x (+ x 1)]
+          (if fail (+ (alias) (missing-on-purpose)) (+ x (alias))))))
+  )");
+  auto reader = vm.evalSource("(let [x 42 read-x (fn [] x)] read-x)");
+  const std::weak_ptr<Env> captured = reader.function()->closure;
+  const std::weak_ptr<Env> root = vm.globals();
+  const auto owners = root.use_count();
+  for (int i = 0; i < 64; ++i) {
+    const auto x = Value::numberValue(i);
+    try {
+      vm.call(exercise, {x, Value::booleanValue(true)});
+      require(false, "closure test must reach the deliberate error");
+    } catch (const RuntimeError& error) {
+      require(std::string(error.what()).find("missing-on-purpose") != std::string::npos,
+              "only the deliberate error may interrupt the call");
+    }
+    require(root.use_count() == owners, "unwinding releases nested closure frames");
+    requireNumber(vm.call(exercise, {x, Value::booleanValue(false)}), 2 * i + 1,
+                  "reused scopes distinguish local and captured x");
+  }
+  requireNumber(vm.call(reader, {}), 42, "prior reader survives scope reuse and failures");
+  reader = Value::nil();
+  require(captured.expired(), "last reader releases its captured scope while the VM lives");
+}
+
 void testLiteralCollections() {
   glyph::script::VM vm;
   auto result = vm.evalSource(R"(
@@ -366,6 +397,7 @@ int main() {
     testClosuresForAndKeywordAccess();
     testLocalFunctionLifetime();
     testRepeatedClosureLifetime();
+    testClosureUnwindAndReuse();
     testLiteralCollections();
     testParsedPrograms();
     testStdLibAcceptance();
