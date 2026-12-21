@@ -49,7 +49,7 @@ static void testControllerRouting(platform::SDLState& sdl, runtime::RuntimeShell
   send(SDL_CONTROLLERBUTTONDOWN, other, SDL_CONTROLLER_BUTTON_A);
   send(SDL_CONTROLLERBUTTONDOWN, other, SDL_CONTROLLER_BUTTON_START);
   send(SDL_CONTROLLERDEVICEREMOVED, other);
-  if (shell.paused() || shell.input().axis(axis) || shell.input().held(confirm) || sdl.controllerId != active)
+  if (shell.paused() || shell.input().axis(axis) || shell.input().held(confirm) || sdl.input.controllerId != active)
     throw std::runtime_error("inactive controller changed gameplay");
   send(SDL_CONTROLLERAXISMOTION, active);
   send(SDL_CONTROLLERBUTTONDOWN, active, SDL_CONTROLLER_BUTTON_A);
@@ -71,7 +71,7 @@ static void testHaptics() {
   };
   play(); // No controller attached.
 #if !SDL_VERSION_ATLEAST(2, 24, 0)
-  sdl.controllerId = 42;
+  sdl.input.controllerId = 42;
   testControllerRouting(sdl, shell, 42, 43);
 #endif
 #if SDL_VERSION_ATLEAST(2, 24, 0)
@@ -85,17 +85,17 @@ static void testHaptics() {
   desc.userdata = &motors;
   desc.Rumble = recordRumble;
   const int index = SDL_JoystickAttachVirtualEx(&desc);
-  if (platform::openController(sdl, -1) || sdl.controller || sdl.controllerId != -1)
+  if (platform::openController(sdl, -1) || sdl.input.controller || sdl.input.controllerId != -1)
     throw std::runtime_error("invalid device must leave selection empty");
   if (index < 0 || !platform::openController(sdl, index))
     throw std::runtime_error(SDL_GetError());
-  if (sdl.controllerId != SDL_JoystickGetDeviceInstanceID(index) || platform::openController(sdl, index))
+  if (sdl.input.controllerId != SDL_JoystickGetDeviceInstanceID(index) || platform::openController(sdl, index))
     throw std::runtime_error("controller selection must retain one instance");
   std::pair<Uint16, Uint16> otherMotors{};
   desc.userdata = &otherMotors;
   const int otherIndex = SDL_JoystickAttachVirtualEx(&desc);
   if (otherIndex < 0) throw std::runtime_error(SDL_GetError());
-  testControllerRouting(sdl, shell, sdl.controllerId, SDL_JoystickGetDeviceInstanceID(otherIndex));
+  testControllerRouting(sdl, shell, sdl.input.controllerId, SDL_JoystickGetDeviceInstanceID(otherIndex));
   play();
   if (otherMotors.first || otherMotors.second) throw std::runtime_error("inactive controller rumbled");
   if (motors.first != 32768 || motors.second != 32768) throw std::runtime_error("controller strength");
@@ -122,13 +122,13 @@ static void testHaptics() {
       event.cdevice.which = which;
       platform::consumeEvent(sdl, shell, event, running);
     };
-    const auto first = sdl.controllerId;
+    const auto first = sdl.input.controllerId;
     const auto second = SDL_JoystickGetDeviceInstanceID(otherIndex);
     testControllerRouting(sdl, shell, first, second);
     play();
     if (SDL_JoystickDetachVirtual(index) < 0) throw std::runtime_error(SDL_GetError());
     deviceEvent(SDL_CONTROLLERDEVICEREMOVED, first);
-    if (!shell.paused() || sdl.controllerId != second || sdl.controllerX ||
+    if (!shell.paused() || sdl.input.controllerId != second || sdl.input.controllerX ||
         shell.input().axis(vm.interner().intern(":move-x")) ||
         sdl.hapticTarget != platform::HapticTarget::None)
       throw std::runtime_error("disconnect should clear input, pause and select the remaining controller");
@@ -140,11 +140,11 @@ static void testHaptics() {
     // Removing index zero shifted the second controller to index zero.
     if (SDL_JoystickDetachVirtual(0) < 0) throw std::runtime_error(SDL_GetError());
     deviceEvent(SDL_CONTROLLERDEVICEREMOVED, second);
-    if (sdl.controller || sdl.controllerId != -1) throw std::runtime_error("stale controller selection");
+    if (sdl.input.controller || sdl.input.controllerId != -1) throw std::runtime_error("stale controller selection");
     int reconnected = SDL_JoystickAttachVirtualEx(&desc);
     if (reconnected < 0) throw std::runtime_error(SDL_GetError());
     deviceEvent(SDL_CONTROLLERDEVICEADDED, reconnected);
-    if (!sdl.controller || sdl.controllerId != SDL_JoystickGetDeviceInstanceID(reconnected) || !shell.paused())
+    if (!sdl.input.controller || sdl.input.controllerId != SDL_JoystickGetDeviceInstanceID(reconnected) || !shell.paused())
       throw std::runtime_error("reconnect must select the new instance without resuming");
     platform::closeController(sdl);
     SDL_JoystickDetachVirtual(reconnected);
@@ -243,10 +243,10 @@ static void testWindowFocus() {
   send(SDL_KEYDOWN, SDLK_SPACE);
   send(SDL_KEYDOWN, SDLK_LEFT);
   blur();
-  check(!shell.paused() && sdl.lifecycle.focusMuted && sdl.keys.empty() &&
+  check(!shell.paused() && sdl.lifecycle.focusMuted && sdl.input.keys.empty() &&
         shell.input().axis(vm.interner().intern(":move-x")) == 0, "opt-in clears held controls");
   send(SDL_KEYDOWN, SDLK_ESCAPE);
-  sdl.controllerId = 42;
+  sdl.input.controllerId = 42;
   send(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_A);
   send(SDL_FINGERDOWN);
   send(SDL_MOUSEBUTTONDOWN);
@@ -632,7 +632,7 @@ static void testTouchCancellation(platform::SDLState& sdl, runtime::RuntimeShell
   if (!input.pointerHeld()) throw std::runtime_error("unrelated finger cancelled drag");
   send(SDL_FINGERUP, .5f, 1);
   input.beginTick();
-  if (input.pointerReleased() || input.pointerHeld() || input.released(tap) || sdl.activeFinger)
+  if (input.pointerReleased() || input.pointerHeld() || input.released(tap) || sdl.input.activeFinger)
     throw std::runtime_error("outside release committed contact");
   send(SDL_FINGERDOWN, .4f, .4f);
   send(SDL_FINGERUP, .4f, .4f);
@@ -790,7 +790,7 @@ static void testSimulationClock(SDL_Window* window, SDL_Renderer* renderer) {
   frame(0);
   if (shell.host().state().number != 0) throw std::runtime_error("zero-time resume advanced");
   frame(game::GameHost::fixedDt);
-  if (shell.host().state().number != 1 || !sdl.keys.empty())
+  if (shell.host().state().number != 1 || !sdl.input.keys.empty())
     throw std::runtime_error("first foreground tick must receive suspend without stale controls");
   frame(2 * game::GameHost::fixedDt);
   if (shell.host().state().number != 1) throw std::runtime_error("repeated suspend during catch-up");
@@ -840,7 +840,7 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
   sdl.hapticTarget = platform::HapticTarget::Device;
   send(SDLK_F5);
   check(state() == 0 && shell.statusError().empty(), "F5 resets unchanged source without migration");
-  check(sdl.keys.empty() && sdl.hapticTarget == platform::HapticTarget::None, "clear stale input and feedback");
+  check(sdl.input.keys.empty() && sdl.hapticTarget == platform::HapticTarget::None, "clear stale input and feedback");
   int w, h;
   SDL_RenderGetLogicalSize(renderer, &w, &h);
   check(w == 160 && h == 120 && std::string(SDL_GetWindowTitle(window)) == "Counter [dev]",
@@ -914,7 +914,7 @@ int main(int argc, char** argv){try {
  platform::consumeEvent(sdl,shell,focus,running);check(shell.paused(),"losing focus pauses");
  focus.window.event=SDL_WINDOWEVENT_FOCUS_GAINED;platform::consumeEvent(sdl,shell,focus,running);
  key(SDLK_RETURN,true);check(!shell.paused(),"regaining focus permits deliberate resume");
- sdl.controllerId = 42;
+ sdl.input.controllerId = 42;
  SDL_Event controller{};controller.caxis.which=42;controller.type=SDL_CONTROLLERAXISMOTION;controller.caxis.axis=SDL_CONTROLLER_AXIS_LEFTX;controller.caxis.value=2000;
  platform::consumeEvent(sdl,shell,controller,running);check(axis()==0,"controller dead zone prevents drift");
  controller.caxis.value=32767;platform::consumeEvent(sdl,shell,controller,running);check(axis()==1,"controller stick drives action axis");
@@ -970,7 +970,7 @@ int main(int argc, char** argv){try {
  touch(SDL_FINGERUP,3,400,270);
  check(ski.input().axis(ski.host().vm().interner().intern(":move-x"))==1,"releasing jump preserves steering");
  platform::setLifecyclePaused(sdl,ski,true);
- check(ski.input().axis(ski.host().vm().interner().intern(":move-x"))==0 && !sdl.steeringFinger,"background cancels touch contacts");
+ check(ski.input().axis(ski.host().vm().interner().intern(":move-x"))==0 && !sdl.input.steeringFinger,"background cancels touch contacts");
  SDL_DestroyRenderer(sdl.renderer);SDL_DestroyWindow(sdl.window);SDL_Quit();
  std::cout<<"SDL input adapter tests passed\n";
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -3,6 +3,7 @@
 // Private to the SDL adapter and its display-free tests. Embedders use SDLSession.h.
 #include "platform/SDLDesktopApp.h"
 #include "platform/SDLLifecycle.h"
+#include "platform/SDLInput.h"
 #include "runtime/RuntimeShell.h"
 
 #include <SDL.h>
@@ -22,7 +23,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -120,10 +120,6 @@ struct SDLState {
   std::unique_ptr<DesktopExport> exporter;
 #endif
   std::shared_ptr<media::Transfer> handoff;
-  std::optional<media::Control> pngDown;
-  std::optional<SDL_FingerID> pngFinger;
-  unsigned pngToken = 0;
-  Uint64 ignorePNGUntil = 0;
   LightingCache lighting;
   SDL_Texture* softwareFrame = nullptr;
   SDL_Window* window = nullptr;
@@ -136,20 +132,10 @@ struct SDLState {
   std::function<void(SDL_AudioDeviceID, int)> pauseDevice = SDL_PauseAudioDevice;
   std::function<void(SDL_AudioDeviceID)> clearQueue = SDL_ClearQueuedAudio;
   SDL_AudioSpec audioSpec {};
-  std::optional<SDL_FingerID> activeFinger;
+  SDLInput input;
   SDLLifecycle lifecycle;
   float musicVolume = 0.2f;
-  SDL_GameController* controller = nullptr;
-  SDL_JoystickID controllerId = -1;
   HapticTarget hapticTarget = HapticTarget::None;
-  std::set<SDL_Keycode> keys;
-  std::set<Uint8> controllerButtons;
-  float controllerX = 0, controllerY = 0;
-  std::optional<SDL_FingerID> steeringFinger;
-  Vec2 steeringOrigin{};
-  float touchX = 0, touchY = 0;
-  bool touchJump = false;
-  bool mouseDown = false;
   std::unordered_map<StringId, TextureAsset> textures;
   std::unordered_map<StringId, FontAsset> fonts;
   std::unordered_map<StringId, AudioAsset> audio;
@@ -172,18 +158,14 @@ void clearLoadedAssets(SDLState& sdl, bool keepPlayingSounds = false);
 void SDLCALL filterOutput(void* data, Uint8* stream, int length);
 #endif
 
-bool openController(SDLState& sdl, int deviceIndex);
-void closeController(SDLState& sdl);
 void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell);
 
 void stopHaptics(SDLState& sdl);
-void clearDeviceControls(SDLState& sdl, runtime::RuntimeShell& shell);
-void clearControls(SDLState& sdl, runtime::RuntimeShell& shell);
-
 void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::ImageStore& images,
                        const SDLAppOptions& options, double dt);
 void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt);
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused = false);
+void beginPNGExport(SDLState& sdl, runtime::RuntimeShell& shell, media::Control hit);
 void publishPNG(SDLState& sdl, runtime::RuntimeShell& shell);
 void bindImages(SDLState& sdl, script::VM& vm, profile::ImageStore& store);
 
