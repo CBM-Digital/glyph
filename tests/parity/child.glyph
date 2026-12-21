@@ -2,6 +2,6 @@
   :assets {:ping "ping.tone"})
 (defn step [dt n]
   (profile/set :trace (conj (profile/get :trace []) [:child (held? :confirm) (rand-int 10000)]))
-  (if (= n 1) (do (sound/play :ping) (navigation/pop)) nil)
+  (if (= n 1) (do (sound/play :ping) (haptic/play :light) (navigation/pop)) nil)
   (+ n 1))
 (defn view [state] empty)

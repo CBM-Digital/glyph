@@ -36,7 +36,22 @@ static void testSimulationParity(const std::filesystem::path& root) {
     shell.endFrame();
   };
   constexpr double dt = game::GameHost::fixedDt;
+  // Starting the pulse must still see the child. Activation cancels it
+  // after audio has been submitted and before the parent updates again.
+  std::vector<std::pair<std::string, Uint32>> effects;
+  sdl.feedback.device = [&](SDL_GameController*, float, Uint32 ms) {
+    effects.emplace_back(shell.currentScenePath(), ms);
+    if (!ms) {
+#if GLYPH_HAS_SDL_MIXER
+      if (Mix_Playing(-1) != 1) throw std::runtime_error("sound missing at feedback cancellation");
+#else
+      if (!SDL_GetQueuedAudioSize(sdl.output.audioDevice))
+        throw std::runtime_error("queued sound missing at feedback cancellation");
+#endif
+    }
+  };
   for (bool batch : {true, false}) {
+    effects.clear();
     shell.setProfile(std::make_shared<profile::ProfileStore>());
     shell.loadGameBundle(root / "game.glyph");
     if (batch) {
@@ -52,6 +67,8 @@ static void testSimulationParity(const std::filesystem::path& root) {
     }
     if (shell.sceneDepth() != 1 || std::string(SDL_GetWindowTitle(sdl.window)) != "Root")
       throw std::runtime_error("third tick did not restore parent");
+    if (effects != std::vector<std::pair<std::string, Uint32>>{{"child.glyph", 25}, {"game.glyph", 0}})
+      throw std::runtime_error("outgoing feedback started late, duplicated or survived the pop");
     frame(dt);
     auto& names = shell.host().vm().interner();
     const auto expected = profile::decode(read("tests/trace.test.snapshots/steps.glyphdata"), names);
@@ -109,13 +126,31 @@ static void testSimulationParity(const std::filesystem::path& root) {
       sdl.textures.empty() || shell.host().state().number != 1)
     throw std::runtime_error("resource retry failed or replayed blocked ticks");
   platform::clearLoadedAssets(sdl);
+  // Shut down with a live pitched sound, including the cached mixer variant.
+  shell.loadGameBundle(root / "child.glyph");
+  for (const auto& asset : shell.host().assets().assets())
+    sdl.output.load(asset, shell.assetPath(asset.path));
+  shell.host().vm().evalSource("(sound/play :ping :pitch 0.75)");
+  sdl.output.process(shell.host());
   sdl.output.setPaused(true);
+#if GLYPH_HAS_SDL_MIXER
+  if (sdl.output.pitched.empty() || !Mix_Paused(-1)) throw std::runtime_error("active sound was not paused");
+#else
+  if (SDL_GetAudioDeviceStatus(sdl.output.audioDevice) != SDL_AUDIO_PAUSED ||
+      !SDL_GetQueuedAudioSize(sdl.output.audioDevice))
+    throw std::runtime_error("queued device was not paused");
+#endif
   sdl.output.setFocusMuted(true);
+#if !GLYPH_HAS_SDL_MIXER
+  if (SDL_GetQueuedAudioSize(sdl.output.audioDevice)) throw std::runtime_error("mute retained queued audio");
+#endif
   sdl.output.close();
+  if (!sdl.output.queuedAssets.empty()) throw std::runtime_error("queued assets survived shutdown");
   if (sdl.output.audioDevice || sdl.output.nativeAudioPaused || sdl.output.focusMuted)
     throw std::runtime_error("audio state survived shutdown");
 #if GLYPH_HAS_SDL_MIXER
-  if (sdl.output.mixerOpen || Mix_QuerySpec(nullptr, nullptr, nullptr))
+  if (!sdl.output.pitched.empty() || !sdl.output.chunks.empty() || !sdl.output.finishingSounds.empty() ||
+      sdl.output.mixerOpen || Mix_QuerySpec(nullptr, nullptr, nullptr))
     throw std::runtime_error("mixer survived shutdown");
 #endif
   SDL_DestroyRenderer(sdl.renderer);
