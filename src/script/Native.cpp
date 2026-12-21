@@ -285,7 +285,8 @@ Value nativeUpdateIn(VM& vm, const std::vector<Value>& args) {
   return path.empty() ? replacement : assocIn(vm, args[0], path, 0, replacement);
 }
 
-Value nativeKeys(VM&, const std::vector<Value>& args) {
+Value nativeKeys(VM& vm, const std::vector<Value>& args) {
+  vm.chargeCollection(mapArg(args[0]).size());
   std::vector<Value> keys;
   for (const auto& [key, _] : mapArg(args[0])) {
     keys.push_back(Value::keywordValue(key));
@@ -293,7 +294,8 @@ Value nativeKeys(VM&, const std::vector<Value>& args) {
   return Value::vectorValue(std::move(keys));
 }
 
-Value nativeValues(VM&, const std::vector<Value>& args) {
+Value nativeValues(VM& vm, const std::vector<Value>& args) {
+  vm.chargeCollection(mapArg(args[0]).size());
   std::vector<Value> values;
   for (const auto& [_, value] : mapArg(args[0])) {
     values.push_back(value);
@@ -306,11 +308,13 @@ Value nativeHas(VM&, const std::vector<Value>& args) {
   return Value::booleanValue(map.find(keywordArg(args[1])) != map.end());
 }
 
-Value nativeMerge(VM&, const std::vector<Value>& args) {
+Value nativeMerge(VM& vm, const std::vector<Value>& args) {
   std::map<StringId, Value> result;
   for (const auto& arg : args) {
+    vm.chargeCollection(mapArg(arg).size());
     for (const auto& [key, value] : mapArg(arg)) {
       result[key] = value;
+      if (result.size() > vm.limits.collection) throw RuntimeError("collection size limit exceeded");
     }
   }
   return Value::mapValue(std::move(result));
@@ -863,6 +867,7 @@ std::map<StringId, Value> renderOptionMap(VM& vm, std::string_view type,
     throw RuntimeError("render function expects keyword/value option pairs");
   }
 
+  vm.chargeCollection(1 + (end - start) / 2);
   std::map<StringId, Value> entries;
   entries[vm.interner().intern(":node")] = Value::keywordValue(vm.interner().intern(type));
   for (std::size_t i = start; i < end; i += 2) {
@@ -883,6 +888,7 @@ Value nativeRenderOptionsOnly(VM& vm, const std::vector<Value>& args, std::strin
 
 Value nativeGroup(VM& vm, const std::vector<Value>& args) {
   auto entries = renderOptionMap(vm, ":group", {}, 0, 0);
+  vm.chargeCollection(args.size());
   entries[vm.interner().intern(":children")] = Value::vectorValue(args);
   return Value::mapValue(std::move(entries));
 }
@@ -894,6 +900,7 @@ Value nativeLayer(VM& vm, const std::vector<Value>& args) {
     entries[keywordArg(args[0])] = args[1];
     childStart = 2;
   }
+  vm.chargeCollection(args.size() - childStart);
   std::vector<Value> children(args.begin() + static_cast<std::ptrdiff_t>(childStart), args.end());
   entries[vm.interner().intern(":children")] = Value::vectorValue(std::move(children));
   return Value::mapValue(std::move(entries));
@@ -912,6 +919,7 @@ Value nativeParentRenderNode(VM& vm, const std::vector<Value>& args, std::string
   }
 
   auto entries = renderOptionMap(vm, type, args, 0, childStart);
+  vm.chargeCollection(args.size() - childStart);
   std::vector<Value> children(args.begin() + static_cast<std::ptrdiff_t>(childStart), args.end());
   entries[vm.interner().intern(":children")] = Value::vectorValue(std::move(children));
   return Value::mapValue(std::move(entries));

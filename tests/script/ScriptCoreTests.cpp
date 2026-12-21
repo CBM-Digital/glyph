@@ -155,7 +155,9 @@ void testResourceLimits() {
   requireNumber(vm.evalSource("(count (range 0.5 3))"), 3, "fractional range");
   vm.limits.collection = 4;
   reject("(conj (range 4) 5)", "collection size");
+  reject("(merge {:a 1 :b 2 :c 3} {:d 4 :e 5})", "collection size");
   vm.limits.slots = 10;
+  reject("(do (def m {:a 1 :b 2 :c 3 :d 4}) (keys m) (values m) (keys m))", "allocation budget");
   reject("(map (range 3) (fn [x] (range 3)))", "allocation budget");
   vm.limits.steps = 8;
   reject("(map (range 4) (fn [x] (+ x 1)))", "step limit");
