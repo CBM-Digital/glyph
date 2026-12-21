@@ -59,6 +59,8 @@ struct CaptureState {
   const char* error = nullptr;
 };
 
+enum class DispatchMode { Legacy, Strict };
+
 class VM {
 public:
   std::shared_ptr<CaptureState> capture = std::make_shared<CaptureState>();
@@ -71,6 +73,7 @@ public:
   VM& operator=(VM&&) noexcept;
   VM(const VM&) = delete;
   VM& operator=(const VM&) = delete;
+  void setDispatchMode(DispatchMode mode) { dispatchMode_ = mode; }
   void setProfile(profile::ProfileStore* value) { profile_ = value; }
   profile::ProfileStore* profile() const { return profile_; }
   void seedRandom(std::uint32_t seed);
@@ -141,6 +144,7 @@ private:
   std::mt19937 random_;
   StringInterner interner_;
   std::shared_ptr<Env> globals_;
+  DispatchMode dispatchMode_ = DispatchMode::Legacy;
   std::unordered_map<StringId, Value> nativeFallbacks_;
   const glyph::input::InputSystem* input_ = nullptr;
   glyph::audio::AudioSystem* audio_ = nullptr;

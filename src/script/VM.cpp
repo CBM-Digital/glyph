@@ -14,6 +14,8 @@
 namespace glyph::script {
 
 VM::VM() : globals_(std::make_shared<Env>()) {
+  const char* strict = std::getenv("GLYPH_STRICT_DISPATCH");
+  if (strict && std::string_view(strict) == "1") dispatchMode_ = DispatchMode::Strict;
   const char* seed = std::getenv("GLYPH_RANDOM_SEED");
   seedRandom(seed ? static_cast<std::uint32_t>(std::strtoul(seed, nullptr, 10)) : std::random_device{}());
   registerCoreNatives(*this);
@@ -32,6 +34,7 @@ VM& VM::operator=(VM&& other) noexcept {
   random_=std::move(other.random_);
   interner_=std::move(other.interner_);
   globals_=std::move(other.globals_);
+  dispatchMode_ = other.dispatchMode_;
   nativeFallbacks_=std::move(other.nativeFallbacks_);
   input_=other.input_; audio_=other.audio_; navigation_=other.navigation_;
   return *this;
@@ -282,7 +285,8 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
     }
   }
 
-  if (head->kind == AstKind::Symbol && callee.kind == ValueKind::Function &&
+  if (dispatchMode_ == DispatchMode::Legacy && head->kind == AstKind::Symbol &&
+      callee.kind == ValueKind::Function &&
       callee.function()->code->params.size() != args.size()) {
     auto fallback = nativeFallbacks_.find(head->id);
     if (fallback != nativeFallbacks_.end()) {

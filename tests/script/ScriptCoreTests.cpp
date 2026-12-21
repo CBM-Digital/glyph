@@ -9,6 +9,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -51,6 +52,42 @@ void testInterpreterAcceptance() {
   const auto value = vm.evalSource("(defn add [a b] (+ a b))\n(add 1 2)");
   require(value.kind == glyph::script::ValueKind::Number, "acceptance result kind");
   require(value.number == 3.0, "acceptance returns 3");
+}
+
+void testStrictDispatch() {
+  using namespace glyph::script;
+  VM candidate;
+  candidate.setDispatchMode(DispatchMode::Strict);
+  candidate.evalSource(R"(
+    (defn update [dt state] (+ dt state))
+    (defn through [operation] (operation {:x 1} :x + 2))
+    (defn count [n acc] (if (= n 0) acc (count (- n 1) (+ acc n))))
+  )");
+  VM vm;
+  vm = std::move(candidate); // GameHost installs a compiled candidate this way.
+  requireNumber(vm.evalSource("(update 1 2)"), 3, "global game callback");
+  requireNumber(vm.evalSource("(let [alias update] (alias 1 2))"), 3, "aliased callback");
+  requireNumber(vm.evalSource("(count 4 0)"), 10, "recursive native shadow");
+  requireNumber(vm.evalSource("(:x (through core/update))"), 3, "explicit native argument");
+  requireNumber(vm.evalSource("(let [sum +] (sum 1 2 3 4))"), 10, "variadic native alias");
+  require(vm.evalSource(R"(
+    (let [update (fn [x] (+ x 1))]
+      (= (map [1 2] update) [2 3]))
+  )").boolean, "higher-order call uses the local binding");
+
+  auto wrongArity = [&](const char* source, const char* message) {
+    try {
+      vm.evalSource(source);
+      require(false, std::string("expected arity error for ") + source);
+    } catch (const RuntimeError& error) {
+      require(std::string(error.what()).ends_with(std::string(": ") + message), source);
+    }
+  };
+  for (auto source : {"(update {:x 1} :x + 2)", "(let [alias update] (alias {:x 1} :x + 2))",
+                      "(through update)", "(let [update (fn [x] x)] (update {:x 1} :x + 2))",
+                      "(count [1 2])", "(let [+ (fn [x] x)] (+ 1 2 3))"})
+    wrongArity(source, "function received the wrong number of arguments");
+  wrongArity("(core/update {})", "native function received the wrong number of arguments");
 }
 
 void testSpecialForms() {
@@ -448,6 +485,7 @@ int main() {
     testLexer();
     testParser();
     testInterpreterAcceptance();
+    testStrictDispatch();
     testSpecialForms();
     testClosuresForAndKeywordAccess();
     testLocalFunctionLifetime();
