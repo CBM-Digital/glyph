@@ -186,6 +186,21 @@ void testClosureUnwindAndReuse() {
   require(captured.expired(), "last reader releases its captured scope while the VM lives");
 }
 
+void testEscapedCollectionReader() {
+  using namespace glyph::script;
+  VM vm;
+  const std::weak_ptr<Env> root = vm.globals();
+  const auto owners = root.use_count();
+  // Follow-up: (let [f (fn [] 1) v [f]] 0) retains one frame per call.
+  // Breaking cycles through local collections must preserve escaping readers.
+  {
+    const auto readers = vm.evalSource("(let [x 42 f (fn [] x)] [f])");
+    require(readers.vector() && readers.vector()->size() == 1, "one returned reader");
+    requireNumber(vm.call(readers.vector()->front(), {}), 42, "vector retains the captured x");
+  }
+  require(root.use_count() == owners, "discarding the returned vector releases its reader");
+}
+
 void testLiteralCollections() {
   glyph::script::VM vm;
   auto result = vm.evalSource(R"(
@@ -398,6 +413,7 @@ int main() {
     testLocalFunctionLifetime();
     testRepeatedClosureLifetime();
     testClosureUnwindAndReuse();
+    testEscapedCollectionReader();
     testLiteralCollections();
     testParsedPrograms();
     testStdLibAcceptance();
