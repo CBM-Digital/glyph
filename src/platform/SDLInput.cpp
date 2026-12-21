@@ -42,10 +42,12 @@ void clearDeviceControls(SDLState& sdl, runtime::RuntimeShell& shell) {
 #ifdef __EMSCRIPTEN__
   EM_ASM({ Module.png?.clear(); });
 #endif
-  sdl.input.keys.clear(); sdl.input.controllerButtons.clear();
-  sdl.input.activeFinger.reset(); sdl.input.steeringFinger.reset();
-  sdl.input.touchX=sdl.input.touchY=sdl.input.controllerX=sdl.input.controllerY=0;
-  sdl.input.touchJump=sdl.input.mouseDown=false;
+  sdl.input.keys.clear();
+  sdl.input.controllerButtons.clear();
+  sdl.input.activeFinger.reset();
+  sdl.input.steeringFinger.reset();
+  sdl.input.touchX = sdl.input.touchY = sdl.input.controllerX = sdl.input.controllerY = 0;
+  sdl.input.touchJump = sdl.input.mouseDown = false;
 }
 
 void clearControls(SDLState& sdl, runtime::RuntimeShell& shell) {
@@ -53,23 +55,30 @@ void clearControls(SDLState& sdl, runtime::RuntimeShell& shell) {
   shell.input().clear();
 }
 static void refreshControls(SDLState& sdl, runtime::RuntimeShell& shell, bool cancelled = false) {
-  const auto key=[&](SDL_Keycode k){ return sdl.input.keys.count(k)>0; };
-  const auto button=[&](Uint8 b){ return sdl.input.controllerButtons.count(b)>0; };
-  const bool left=key(SDLK_a)||key(SDLK_LEFT)||button(SDL_CONTROLLER_BUTTON_DPAD_LEFT);
-  const bool right=key(SDLK_d)||key(SDLK_RIGHT)||button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
-  const bool up=key(SDLK_w)||key(SDLK_UP)||button(SDL_CONTROLLER_BUTTON_DPAD_UP);
-  const bool down=key(SDLK_s)||key(SDLK_DOWN)||button(SDL_CONTROLLER_BUTTON_DPAD_DOWN);
-  shell.setAxis(":move-x",std::clamp(float(right)-float(left)+sdl.input.controllerX+sdl.input.touchX,-1.0f,1.0f));
-  shell.setAxis(":move-y",std::clamp(float(down)-float(up)+sdl.input.controllerY+sdl.input.touchY,-1.0f,1.0f));
-  shell.setActionDown(":left",left); shell.setActionDown(":right",right);
-  shell.setActionDown(":up",up); shell.setActionDown(":down",down);
-  const bool confirm=key(SDLK_SPACE)||key(SDLK_RETURN)||button(SDL_CONTROLLER_BUTTON_A);
-  shell.setActionDown(":confirm",confirm);
-  const bool tap = confirm || sdl.input.mouseDown || sdl.input.touchJump || sdl.input.activeFinger.has_value();
-  if (cancelled && !tap) shell.input().cancelAction(shell.host().vm().interner().intern(":tap"));
-  else shell.setActionDown(":tap", tap);
-  shell.setActionDown(":secondary",key(SDLK_x)||button(SDL_CONTROLLER_BUTTON_X));
-  shell.setActionDown(":cancel",key(SDLK_BACKSPACE)||button(SDL_CONTROLLER_BUTTON_B));
+  const auto key = [&](SDL_Keycode k) { return sdl.input.keys.count(k) > 0; };
+  const auto button = [&](Uint8 b) { return sdl.input.controllerButtons.count(b) > 0; };
+  const bool left = key(SDLK_a) || key(SDLK_LEFT) || button(SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+  const bool right = key(SDLK_d) || key(SDLK_RIGHT) || button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+  const bool up = key(SDLK_w) || key(SDLK_UP) || button(SDL_CONTROLLER_BUTTON_DPAD_UP);
+  const bool down = key(SDLK_s) || key(SDLK_DOWN) || button(SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+  shell.setAxis(":move-x", std::clamp(float(right) - float(left) + sdl.input.controllerX + sdl.input.touchX,
+                                      -1.0f, 1.0f));
+  shell.setAxis(":move-y",
+                std::clamp(float(down) - float(up) + sdl.input.controllerY + sdl.input.touchY, -1.0f, 1.0f));
+  shell.setActionDown(":left", left);
+  shell.setActionDown(":right", right);
+  shell.setActionDown(":up", up);
+  shell.setActionDown(":down", down);
+  const bool confirm = key(SDLK_SPACE) || key(SDLK_RETURN) || button(SDL_CONTROLLER_BUTTON_A);
+  shell.setActionDown(":confirm", confirm);
+  const bool tap =
+      confirm || sdl.input.mouseDown || sdl.input.touchJump || sdl.input.activeFinger.has_value();
+  if (cancelled && !tap)
+    shell.input().cancelAction(shell.host().vm().interner().intern(":tap"));
+  else
+    shell.setActionDown(":tap", tap);
+  shell.setActionDown(":secondary", key(SDLK_x) || button(SDL_CONTROLLER_BUTTON_X));
+  shell.setActionDown(":cancel", key(SDLK_BACKSPACE) || button(SDL_CONTROLLER_BUTTON_B));
 }
 
 static Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y) {
@@ -100,7 +109,8 @@ static bool pngPointer(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
   bool touch = event.type == SDL_FINGERDOWN || event.type == SDL_FINGERUP;
   if (!mouse && !touch) return false;
   if (SDL_GetTicks64() < sdl.input.ignorePNGUntil) return true;
-  if (mouse && (event.button.button != SDL_BUTTON_LEFT || event.button.which == SDL_TOUCH_MOUSEID)) return false;
+  if (mouse && (event.button.button != SDL_BUTTON_LEFT || event.button.which == SDL_TOUCH_MOUSEID))
+    return false;
   auto& png = shell.host().vm().capture->png;
   Vec2 pos = mouse ? Vec2{float(event.button.x), float(event.button.y)}
                    : normalizedTouchToLogical(sdl, event.tfinger.x, event.tfinger.y);
@@ -165,9 +175,9 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
   switch (event.type) {
   case SDL_KEYDOWN:
   case SDL_KEYUP: {
-    const bool down=event.type==SDL_KEYDOWN;
-    const auto key=event.key.keysym.sym;
-    if(down && event.key.repeat) break;
+    const bool down = event.type == SDL_KEYDOWN;
+    const auto key = event.key.keysym.sym;
+    if (down && event.key.repeat) break;
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__IPHONEOS__)
     if (key == SDLK_F5 && sdl.reload) {
       // Apply once after polling, before the next simulation step, even while paused.
@@ -175,18 +185,28 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
       break;
     }
 #endif
-    if(key==SDLK_ESCAPE || key==SDLK_AC_BACK) {
-      if(down) requestPause(sdl,shell);
+    if (key == SDLK_ESCAPE || key == SDLK_AC_BACK) {
+      if (down) requestPause(sdl, shell);
       break;
     }
-    if(sdl.lifecycle.userPaused && down) {
-      if(key==SDLK_RETURN || key==SDLK_SPACE) { sdl.lifecycle.userPaused=false; updatePause(sdl,shell); }
-      if(key==SDLK_BACKSPACE && shell.sceneDepth()>1) { shell.host().navigation().pop(); sdl.lifecycle.userPaused=false; updatePause(sdl,shell); }
-      if(key==SDLK_q) running=false;
+    if (sdl.lifecycle.userPaused && down) {
+      if (key == SDLK_RETURN || key == SDLK_SPACE) {
+        sdl.lifecycle.userPaused = false;
+        updatePause(sdl, shell);
+      }
+      if (key == SDLK_BACKSPACE && shell.sceneDepth() > 1) {
+        shell.host().navigation().pop();
+        sdl.lifecycle.userPaused = false;
+        updatePause(sdl, shell);
+      }
+      if (key == SDLK_q) running = false;
       break;
     }
-    if(down) sdl.input.keys.insert(key); else sdl.input.keys.erase(key);
-    refreshControls(sdl,shell);
+    if (down)
+      sdl.input.keys.insert(key);
+    else
+      sdl.input.keys.erase(key);
+    refreshControls(sdl, shell);
     break;
   }
   case SDL_CONTROLLERDEVICEADDED:
@@ -196,54 +216,75 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
     if (sdl.input.controller && event.cdevice.which == sdl.input.controllerId) {
       stopHaptics(sdl);
       closeController(sdl);
-      requestPause(sdl,shell,true);
+      requestPause(sdl, shell, true);
       selectController(sdl);
     }
     break;
   case SDL_CONTROLLERAXISMOTION: {
     if (sdl.input.controllerId < 0 || event.caxis.which != sdl.input.controllerId) break;
-    float value=event.caxis.value/32767.0f;
-    value=std::abs(value)<0.18f?0.0f:std::copysign((std::abs(value)-0.18f)/0.82f,value);
-    if(event.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX) sdl.input.controllerX=value;
-    if(event.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY) sdl.input.controllerY=value;
-    refreshControls(sdl,shell); break;
+    float value = event.caxis.value / 32767.0f;
+    value = std::abs(value) < 0.18f ? 0.0f : std::copysign((std::abs(value) - 0.18f) / 0.82f, value);
+    if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) sdl.input.controllerX = value;
+    if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) sdl.input.controllerY = value;
+    refreshControls(sdl, shell);
+    break;
   }
   case SDL_CONTROLLERBUTTONDOWN:
   case SDL_CONTROLLERBUTTONUP: {
     if (sdl.input.controllerId < 0 || event.cbutton.which != sdl.input.controllerId) break;
-    const bool down=event.type==SDL_CONTROLLERBUTTONDOWN;
-    const auto button=event.cbutton.button;
-    if(button==SDL_CONTROLLER_BUTTON_START) {
-      if(down) requestPause(sdl,shell);
+    const bool down = event.type == SDL_CONTROLLERBUTTONDOWN;
+    const auto button = event.cbutton.button;
+    if (button == SDL_CONTROLLER_BUTTON_START) {
+      if (down) requestPause(sdl, shell);
       break;
     }
-    if(sdl.lifecycle.userPaused && down) {
-      if(button==SDL_CONTROLLER_BUTTON_A) { sdl.lifecycle.userPaused=false; updatePause(sdl,shell); }
-      if(button==SDL_CONTROLLER_BUTTON_B && shell.sceneDepth()>1) { shell.host().navigation().pop(); sdl.lifecycle.userPaused=false; updatePause(sdl,shell); }
-      if(button==SDL_CONTROLLER_BUTTON_Y) running=false;
+    if (sdl.lifecycle.userPaused && down) {
+      if (button == SDL_CONTROLLER_BUTTON_A) {
+        sdl.lifecycle.userPaused = false;
+        updatePause(sdl, shell);
+      }
+      if (button == SDL_CONTROLLER_BUTTON_B && shell.sceneDepth() > 1) {
+        shell.host().navigation().pop();
+        sdl.lifecycle.userPaused = false;
+        updatePause(sdl, shell);
+      }
+      if (button == SDL_CONTROLLER_BUTTON_Y) running = false;
       break;
     }
-    if(down) sdl.input.controllerButtons.insert(button); else sdl.input.controllerButtons.erase(button);
-    refreshControls(sdl,shell); break;
+    if (down)
+      sdl.input.controllerButtons.insert(button);
+    else
+      sdl.input.controllerButtons.erase(button);
+    refreshControls(sdl, shell);
+    break;
   }
   case SDL_MOUSEBUTTONDOWN:
     if (event.button.which == SDL_TOUCH_MOUSEID) {
       break;
     }
-    sdl.input.mouseDown=true; refreshControls(sdl,shell);
+    sdl.input.mouseDown = true;
+    refreshControls(sdl, shell);
     shell.setPointerDown(true, Vec2{static_cast<float>(event.button.x), static_cast<float>(event.button.y)});
     break;
   case SDL_MOUSEBUTTONUP: {
     if (event.button.which == SDL_TOUCH_MOUSEID) {
       break;
     }
-    sdl.input.mouseDown=false; refreshControls(sdl,shell);
+    sdl.input.mouseDown = false;
+    refreshControls(sdl, shell);
     const Vec2 pos{static_cast<float>(event.button.x), static_cast<float>(event.button.y)};
-    if(sdl.lifecycle.userPaused) {
-      if(pos.y>=150 && pos.y<192) { sdl.lifecycle.userPaused=false; updatePause(sdl,shell); }
-      else if(pos.y>=192 && pos.y<234 && shell.sceneDepth()>1) { shell.host().navigation().pop(); sdl.lifecycle.userPaused=false; updatePause(sdl,shell); }
-      else if(pos.y>=234 && pos.y<276) running=false;
-      shell.input().clear(); break;
+    if (sdl.lifecycle.userPaused) {
+      if (pos.y >= 150 && pos.y < 192) {
+        sdl.lifecycle.userPaused = false;
+        updatePause(sdl, shell);
+      } else if (pos.y >= 192 && pos.y < 234 && shell.sceneDepth() > 1) {
+        shell.host().navigation().pop();
+        sdl.lifecycle.userPaused = false;
+        updatePause(sdl, shell);
+      } else if (pos.y >= 234 && pos.y < 276)
+        running = false;
+      shell.input().clear();
+      break;
     }
     shell.setPointerDown(false, pos);
     setSwipeFromPointerRelease(shell, pos);
@@ -256,44 +297,68 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
     shell.setPointerPosition(Vec2{static_cast<float>(event.motion.x), static_cast<float>(event.motion.y)});
     break;
   case SDL_FINGERDOWN: {
-    const Vec2 pos=normalizedTouchToLogical(sdl,event.tfinger.x,event.tfinger.y);
-    const auto& state=shell.host().state();
-    const auto phaseId=shell.host().vm().interner().intern(":phase");
-    const auto playId=shell.host().vm().interner().intern(":play");
-    const bool skiing=shell.host().vm().interner().resolve(shell.host().definition().id)==":alpine-rush" &&
-      state.kind==script::ValueKind::Map && state.map()->contains(phaseId) &&
-      state.map()->at(phaseId).kind==script::ValueKind::Keyword && state.map()->at(phaseId).id==playId;
-    if(skiing && !sdl.lifecycle.userPaused && pos.y>90) {
-      if(pos.x<320 && !sdl.input.steeringFinger) { sdl.input.steeringFinger=event.tfinger.fingerId; sdl.input.steeringOrigin=pos; }
-      else if(!sdl.input.activeFinger) { sdl.input.activeFinger=event.tfinger.fingerId; sdl.input.touchJump=true; }
-      refreshControls(sdl,shell); break;
+    const Vec2 pos = normalizedTouchToLogical(sdl, event.tfinger.x, event.tfinger.y);
+    const auto& state = shell.host().state();
+    const auto phaseId = shell.host().vm().interner().intern(":phase");
+    const auto playId = shell.host().vm().interner().intern(":play");
+    const bool skiing =
+        shell.host().vm().interner().resolve(shell.host().definition().id) == ":alpine-rush" &&
+        state.kind == script::ValueKind::Map && state.map()->contains(phaseId) &&
+        state.map()->at(phaseId).kind == script::ValueKind::Keyword && state.map()->at(phaseId).id == playId;
+    if (skiing && !sdl.lifecycle.userPaused && pos.y > 90) {
+      if (pos.x < 320 && !sdl.input.steeringFinger) {
+        sdl.input.steeringFinger = event.tfinger.fingerId;
+        sdl.input.steeringOrigin = pos;
+      } else if (!sdl.input.activeFinger) {
+        sdl.input.activeFinger = event.tfinger.fingerId;
+        sdl.input.touchJump = true;
+      }
+      refreshControls(sdl, shell);
+      break;
     }
-    if(sdl.input.activeFinger) break;
-    sdl.input.activeFinger=event.tfinger.fingerId;
-    shell.setPointerDown(true,pos); refreshControls(sdl,shell); break;
+    if (sdl.input.activeFinger) break;
+    sdl.input.activeFinger = event.tfinger.fingerId;
+    shell.setPointerDown(true, pos);
+    refreshControls(sdl, shell);
+    break;
   }
   case SDL_FINGERUP: {
-    const Vec2 pos=normalizedTouchToLogical(sdl,event.tfinger.x,event.tfinger.y);
-    if(sdl.input.steeringFinger==event.tfinger.fingerId) {
-      sdl.input.steeringFinger.reset(); sdl.input.touchX=sdl.input.touchY=0; refreshControls(sdl,shell); break;
+    const Vec2 pos = normalizedTouchToLogical(sdl, event.tfinger.x, event.tfinger.y);
+    if (sdl.input.steeringFinger == event.tfinger.fingerId) {
+      sdl.input.steeringFinger.reset();
+      sdl.input.touchX = sdl.input.touchY = 0;
+      refreshControls(sdl, shell);
+      break;
     }
-    if(sdl.input.activeFinger!=event.tfinger.fingerId) break;
-    sdl.input.activeFinger.reset(); sdl.input.touchJump=false;
-    if(sdl.lifecycle.userPaused) {
-      if(pos.y>=150 && pos.y<192) { sdl.lifecycle.userPaused=false; updatePause(sdl,shell); }
-      else if(pos.y>=192 && pos.y<234 && shell.sceneDepth()>1) { shell.host().navigation().pop(); sdl.lifecycle.userPaused=false; updatePause(sdl,shell); }
-      else if(pos.y>=234 && pos.y<276) running=false;
-      shell.input().clear(); break;
+    if (sdl.input.activeFinger != event.tfinger.fingerId) break;
+    sdl.input.activeFinger.reset();
+    sdl.input.touchJump = false;
+    if (sdl.lifecycle.userPaused) {
+      if (pos.y >= 150 && pos.y < 192) {
+        sdl.lifecycle.userPaused = false;
+        updatePause(sdl, shell);
+      } else if (pos.y >= 192 && pos.y < 234 && shell.sceneDepth() > 1) {
+        shell.host().navigation().pop();
+        sdl.lifecycle.userPaused = false;
+        updatePause(sdl, shell);
+      } else if (pos.y >= 234 && pos.y < 276)
+        running = false;
+      shell.input().clear();
+      break;
     }
-    shell.setPointerDown(false,pos); setSwipeFromPointerRelease(shell,pos); refreshControls(sdl,shell); break;
+    shell.setPointerDown(false, pos);
+    setSwipeFromPointerRelease(shell, pos);
+    refreshControls(sdl, shell);
+    break;
   }
   case SDL_FINGERMOTION: {
-    const Vec2 pos=normalizedTouchToLogical(sdl,event.tfinger.x,event.tfinger.y);
-    if(sdl.input.steeringFinger==event.tfinger.fingerId) {
-      sdl.input.touchX=std::clamp((pos.x-sdl.input.steeringOrigin.x)/50.0f,-1.0f,1.0f);
-      sdl.input.touchY=std::clamp((pos.y-sdl.input.steeringOrigin.y)/65.0f,-1.0f,1.0f);
-      refreshControls(sdl,shell);
-    } else if(sdl.input.activeFinger==event.tfinger.fingerId) shell.setPointerPosition(pos);
+    const Vec2 pos = normalizedTouchToLogical(sdl, event.tfinger.x, event.tfinger.y);
+    if (sdl.input.steeringFinger == event.tfinger.fingerId) {
+      sdl.input.touchX = std::clamp((pos.x - sdl.input.steeringOrigin.x) / 50.0f, -1.0f, 1.0f);
+      sdl.input.touchY = std::clamp((pos.y - sdl.input.steeringOrigin.y) / 65.0f, -1.0f, 1.0f);
+      refreshControls(sdl, shell);
+    } else if (sdl.input.activeFinger == event.tfinger.fingerId)
+      shell.setPointerPosition(pos);
     break;
   }
   default:
