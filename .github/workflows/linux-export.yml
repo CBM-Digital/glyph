@@ -1,0 +1,17 @@
+name: Linux PNG export
+
+on: [push, pull_request]
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        variant: [full, no-parent, no-gio, no-sdl]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev \
+            libglib2.0-dev libwayland-dev wayland-protocols dbus python3-dbus python3-gi python3-pil xdotool xvfb xauth
+      - run: /usr/bin/python3 tests/platform/linux_build.py ${{ matrix.variant }} build
