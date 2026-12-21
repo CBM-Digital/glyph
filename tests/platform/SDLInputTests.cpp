@@ -773,6 +773,27 @@ static void testSimulationClock(SDL_Window* window, SDL_Renderer* renderer) {
   platform::requestPause(sdl, shell);
   frame(1);
   if (shell.host().state().number != 15) throw std::runtime_error("catch-up must cap at 250 ms");
+
+  shell.host().loadSource(R"(
+    (game counter :title "Clock" :size [32 32] :pause :game :initial 0 :update step :view view)
+    (defn step [dt n]
+      (+ n (if (pressed? :suspend) 1 0) (if (held? :confirm) 100 0)))
+    (defn view [n] empty))");
+  bool running = true;
+  SDL_Event key{};
+  key.type = SDL_KEYDOWN;
+  key.key.keysym.sym = SDLK_RETURN;
+  platform::consumeEvent(sdl, shell, key, running);
+  platform::setLifecyclePaused(sdl, shell, true);
+  frame(1);
+  platform::setLifecyclePaused(sdl, shell, false);
+  frame(0);
+  if (shell.host().state().number != 0) throw std::runtime_error("zero-time resume advanced");
+  frame(game::GameHost::fixedDt);
+  if (shell.host().state().number != 1 || !sdl.keys.empty())
+    throw std::runtime_error("first foreground tick must receive suspend without stale controls");
+  frame(2 * game::GameHost::fixedDt);
+  if (shell.host().state().number != 1) throw std::runtime_error("repeated suspend during catch-up");
 }
 
 static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
