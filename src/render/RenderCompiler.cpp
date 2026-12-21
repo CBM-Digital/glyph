@@ -333,12 +333,7 @@ const script::Value* RenderCompiler::get(const script::Value& map, std::string_v
   if (map.kind != script::ValueKind::Map) {
     return nullptr;
   }
-  const auto id = interner_.intern(key);
-  auto found = map.map()->find(id);
-  if (found == map.map()->end()) {
-    return nullptr;
-  }
-  return &found->second;
+  return map.field(interner_.intern(key));
 }
 
 double RenderCompiler::numberField(const script::Value& map, std::string_view key) const {

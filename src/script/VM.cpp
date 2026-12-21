@@ -313,9 +313,9 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
   if (head->kind == AstKind::Keyword && node->children.size() == 2) {
     const auto& argument = node->children[1];
     auto lookup = [&](const Value& target) {
-      if (!target.map()) throw RuntimeError("keyword call expects a map and optional fallback");
-      auto found = target.map()->find(head->id);
-      return found == target.map()->end() ? Value::nil() : found->second;
+      if (target.kind != ValueKind::Map) throw RuntimeError("keyword call expects a map and optional fallback");
+      const auto* found = target.field(head->id);
+      return found ? *found : Value::nil();
     };
     if (argument->kind == AstKind::Symbol) return lookup(resolveSymbol(argument->id, *env));
     return lookup(evalStep(argument, env));
@@ -603,10 +603,7 @@ Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
     if (args.empty() || args.size() > 2 || args[0].kind != ValueKind::Map) {
       throw RuntimeError("keyword call expects a map and optional fallback");
     }
-    auto found = args[0].map()->find(callee.id);
-    if (found != args[0].map()->end()) {
-      return found->second;
-    }
+    if (const auto* found = args[0].field(callee.id)) return *found;
     return args.size() == 2 ? args[1] : Value::nil();
   }
 

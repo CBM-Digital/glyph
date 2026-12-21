@@ -4,6 +4,7 @@
 
 #include <unordered_map>
 #include <cmath>
+#include <mutex>
 #include <sstream>
 
 namespace glyph::script {
@@ -65,6 +66,63 @@ Value Value::mapValue(std::map<StringId, Value> values) {
   }
   out.object_ = std::make_shared<std::map<StringId, Value>>(std::move(values));
   return out;
+}
+
+namespace {
+// Most render maps are only read by the compiler. Keep small records flat
+// until script code asks for ordered iteration or a persistent edit.
+struct RenderFields {
+  std::vector<std::pair<StringId, Value>> fields;
+  std::once_flag initialized;
+  Value::Map ordered;
+};
+} // namespace
+
+Value Value::renderMap(StringId tag, StringId type, const Vector& options) {
+  if (options.size() % 2) throw RuntimeError("render function expects keyword/value option pairs");
+  bool compact = options.size() <= 24;
+  for (std::size_t i = 0; i < options.size(); i += 2) {
+    if (options[i].kind != ValueKind::Keyword) throw RuntimeError("expected keyword");
+    // Closure rebinding and cycle accounting require a single owning graph.
+    if (options[i + 1].hasFunction_) compact = false;
+  }
+  if (!compact) {
+    Map entries;
+    entries.emplace(tag, keywordValue(type));
+    for (std::size_t i = 0; i < options.size(); i += 2)
+      entries.insert_or_assign(options[i].id, options[i + 1]);
+    return mapValue(std::move(entries));
+  }
+  auto record = std::make_shared<RenderFields>();
+  record->fields.reserve(1 + options.size() / 2);
+  record->fields.emplace_back(tag, keywordValue(type));
+  for (std::size_t i = 0; i < options.size(); i += 2)
+    record->fields.emplace_back(options[i].id, options[i + 1]);
+  Value out;
+  out.kind = ValueKind::Map;
+  out.compact_ = true;
+  out.object_ = std::move(record);
+  return out;
+}
+
+const Value::Map* Value::materializeMap() const {
+  auto& record = *static_cast<RenderFields*>(object_.get());
+  std::call_once(record.initialized, [&] {
+    for (const auto& [key, value] : record.fields) record.ordered.insert_or_assign(key, value);
+  });
+  return &record.ordered;
+}
+
+const Value* Value::field(StringId key) const {
+  if (compact_) {
+    const auto& fields = static_cast<const RenderFields*>(object_.get())->fields;
+    // Last option wins, including an explicit :node override.
+    for (auto it = fields.rbegin(); it != fields.rend(); ++it)
+      if (it->first == key) return &it->second;
+  } else if (const auto* entries = map()) {
+    if (auto it = entries->find(key); it != entries->end()) return &it->second;
+  }
+  return nullptr;
 }
 
 Value Value::functionValue(std::vector<StringId> params, std::vector<AstPtr> body,

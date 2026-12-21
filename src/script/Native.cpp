@@ -897,7 +897,10 @@ Value nativeClear(VM& vm, const std::vector<Value>& args) {
 }
 
 Value nativeRenderOptionsOnly(VM& vm, const std::vector<Value>& args, std::string_view type) {
-  return Value::mapValue(renderOptionMap(vm, type, args, 0, args.size()));
+  if (args.size() % 2) throw RuntimeError("render function expects keyword/value option pairs");
+  vm.chargeCollection(1 + args.size() / 2);
+  const auto tag = vm.interner().intern(":node");
+  return Value::renderMap(tag, vm.interner().intern(type), args);
 }
 
 Value nativeGroup(VM& vm, const std::vector<Value>& args) {

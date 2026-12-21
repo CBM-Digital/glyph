@@ -21,6 +21,28 @@ void requireNumber(double actual, double expected, const std::string& message) {
   require(std::fabs(actual - expected) < 0.000001, message);
 }
 
+void testRenderMapSemantics() {
+  using namespace glyph::script;
+  VM vm;
+  glyph::render::RenderCompiler compiler(vm.interner());
+  auto rect = vm.evalSource(R"(
+    (def r (rect :x 1 :y 2 :x 9 :w 3 :h 4 :color "#fff"))
+  )");
+  require(compiler.compile(rect).front().x == 9, "last duplicate option wins");
+  require(vm.evalSource(R"(
+    (and (= (:x r) 9) (= (count r) 6)
+         (= r {:node :rect :x 9 :y 2 :w 3 :h 4 :color "#fff"})
+         (= (:x (assoc r :x 5)) 5) (= (:x r) 9))
+  )").boolean, "render records retain map semantics");
+  auto copy = vm.evalSource("r");
+  require(copy.map() == rect.map(), "aliases share one materialized map");
+  require(compiler.compile(copy).front().x == 9, "materialization does not change rendering");
+  const auto owners = vm.globals().use_count();
+  require(vm.evalSource("(let [x 42 r (rect :reader (fn [] x))] ((:reader r)))").number == 42,
+          "render fields can still capture lexical bindings");
+  require(vm.globals().use_count() == owners, "render fields release local functions");
+}
+
 void testRenderLimits() {
   using glyph::script::Value;
   glyph::script::VM vm;
@@ -184,6 +206,7 @@ void testNamedGridAtlasSource() {
 
 int main() {
   try {
+    testRenderMapSemantics();
     testRenderLimits();
     testCaptureBoundary();
     testMilestoneAcceptance();

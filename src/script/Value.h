@@ -55,8 +55,9 @@ struct Value {
   bool boolean = false;
 private:
   // Aggregate flags let ordinary data bypass closure rebinding entirely.
-  bool hasFunction_ = false;
-  bool hasUnbound_ = false;
+  bool hasFunction_ : 1 = false;
+  bool hasUnbound_ : 1 = false;
+  bool compact_ : 1 = false;
 public:
   StringId id = 0;
   double number = 0.0;
@@ -65,7 +66,9 @@ public:
   using Vector = std::vector<Value>;
   using Map = std::map<StringId, Value>;
   const Vector* vector() const { return get<Vector>(ValueKind::Vector); }
-  const Map* map() const { return get<Map>(ValueKind::Map); }
+  const Map* map() const { return compact_ ? materializeMap() : get<Map>(ValueKind::Map); }
+  const Value* field(StringId key) const;
+  static Value renderMap(StringId tag, StringId type, const Vector& options);
   const FunctionObject* function() const { return get<FunctionObject>(ValueKind::Function); }
   const NativeFunctionObject* native() const { return get<NativeFunctionObject>(ValueKind::NativeFunction); }
   std::shared_ptr<ImageHandle> image() const {
@@ -87,6 +90,7 @@ public:
 private:
   friend struct Env;
   friend class VM;
+  const Map* materializeMap() const;
   Value rebind(const Env* from, const std::shared_ptr<Env>& to) const;
   Value withClosure(std::shared_ptr<Env> closure) const;
   // Exactly one heap object can be active. Factories pair its type with
