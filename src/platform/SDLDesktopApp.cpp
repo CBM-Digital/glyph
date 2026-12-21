@@ -9,9 +9,6 @@
 #include <emscripten.h>
 #include <emscripten/html5.h>
 #endif
-#if GLYPH_HAS_SDL_IMAGE
-#include <SDL_image.h>
-#endif
 
 #include <algorithm>
 #include <array>
@@ -101,164 +98,8 @@ static void applySceneWindow(SDLState& sdl, const game::GameHost& host) {
   SDL_RenderSetLogicalSize(sdl.renderer, width, height);
 }
 
-static std::optional<std::vector<Uint32>> loadPPM(const std::filesystem::path& path, int& width, int& height) {
-  std::ifstream input(path);
-  if (!input) {
-    return std::nullopt;
-  }
-
-  std::string magic;
-  input >> magic;
-  if (magic != "P3") {
-    return std::nullopt;
-  }
-
-  input >> width >> height;
-  int maxValue = 255;
-  input >> maxValue;
-  if (width <= 0 || height <= 0 || maxValue <= 0) {
-    return std::nullopt;
-  }
-
-  std::vector<Uint32> pixels(static_cast<std::size_t>(width * height));
-  for (int i = 0; i < width * height; ++i) {
-    int r = 0;
-    int g = 0;
-    int b = 0;
-    input >> r >> g >> b;
-    r = std::clamp(r * 255 / maxValue, 0, 255);
-    g = std::clamp(g * 255 / maxValue, 0, 255);
-    b = std::clamp(b * 255 / maxValue, 0, 255);
-    pixels[static_cast<std::size_t>(i)] =
-        0xff000000u | (static_cast<Uint32>(r) << 16u) | (static_cast<Uint32>(g) << 8u) |
-        static_cast<Uint32>(b);
-  }
-  return pixels;
-}
-
-TextureAsset textureFromPixels(SDL_Renderer* renderer, std::vector<Uint32> pixels, int width, int height) {
-  auto* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, width, height);
-  if (!texture || SDL_UpdateTexture(texture, nullptr, pixels.data(), width * sizeof(Uint32)) < 0) {
-    SDL_DestroyTexture(texture);
-    throw script::RuntimeError(std::string("unable to upload sprite texture: ") + SDL_GetError());
-  }
-  SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-  return TextureAsset{texture, width, height, std::move(pixels)};
-}
-
-static TextureAsset makeFallbackTexture(SDL_Renderer* renderer, StringId name) {
-  constexpr int size = 32;
-  std::vector<Uint32> pixels(size * size);
-  const Uint8 r = static_cast<Uint8>(80 + (name * 53) % 160);
-  const Uint8 g = static_cast<Uint8>(80 + (name * 97) % 160);
-  const Uint8 b = static_cast<Uint8>(80 + (name * 31) % 160);
-  for (int y = 0; y < size; ++y) {
-    for (int x = 0; x < size; ++x) {
-      const bool border = x < 2 || y < 2 || x >= size - 2 || y >= size - 2;
-      const bool checker = ((x / 8) + (y / 8)) % 2 == 0;
-      const Uint8 shade = static_cast<Uint8>(border ? 255 : (checker ? 210 : 140));
-      pixels[static_cast<std::size_t>(y * size + x)] =
-          0xff000000u | (static_cast<Uint32>((r * shade) / 255) << 16u) |
-          (static_cast<Uint32>((g * shade) / 255) << 8u) | static_cast<Uint32>((b * shade) / 255);
-    }
-  }
-  return textureFromPixels(renderer, pixels, size, size);
-}
-
-TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& path, StringId name) {
-  int w = 0;
-  int h = 0;
-#if GLYPH_HAS_SDL_IMAGE
-  SDL_Surface* surface = IMG_Load(path.string().c_str());
-#else
-  SDL_Surface* surface = nullptr;
-#endif
-  if (!surface) {
-    if (auto ppm = loadPPM(path, w, h))
-      return textureFromPixels(renderer, std::move(*ppm), w, h);
-    surface = SDL_LoadBMP(path.string().c_str());
-  }
-  if (surface) {
-    SDL_Surface* argb = SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_ARGB8888, 0);
-    SDL_FreeSurface(surface);
-    if (argb) {
-      w = argb->w;
-      h = argb->h;
-      std::vector<Uint32> pixels(static_cast<std::size_t>(w) * h);
-      for (int y = 0; y < h; ++y)
-        std::memcpy(pixels.data() + static_cast<std::size_t>(y) * w,
-                    static_cast<Uint8*>(argb->pixels) + static_cast<std::size_t>(y) * argb->pitch,
-                    w * sizeof(Uint32));
-      SDL_FreeSurface(argb);
-      return textureFromPixels(renderer, std::move(pixels), w, h);
-    }
-  }
-
-  std::cerr << "warning: using fallback texture for " << path << '\n';
-  return makeFallbackTexture(renderer, name);
-}
-
-static FontAsset loadFont(const std::filesystem::path& path, SDLState& sdl) {
-  FontAsset font;
-#if GLYPH_HAS_SDL_TTF
-  font.path = path.string();
-#else
-  (void)path;
-#endif
-  (void)sdl;
-  return font;
-}
-
-static void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
-  for (const auto& asset : shell.host().assets().assets()) {
-    const auto path = shell.assetPath(asset.path);
-    switch (asset.type) {
-    case assets::AssetType::Texture:
-      sdl.textures[asset.name] = loadTexture(sdl.renderer, path, asset.name);
-      break;
-    case assets::AssetType::Font:
-      sdl.fonts[asset.name] = loadFont(path, sdl);
-      break;
-    case assets::AssetType::Sound:
-    case assets::AssetType::Music:
-      sdl.output.load(asset, path);
-      break;
-    case assets::AssetType::Script:
-    case assets::AssetType::Unknown:
-      break;
-    }
-  }
-}
-
-void clearLoadedAssets(SDLState& sdl, bool keepPlayingSounds) {
-  for (auto& [_, texture] : sdl.textures) {
-    SDL_DestroyTexture(texture.filtered);
-    if (texture.texture) {
-      SDL_DestroyTexture(texture.texture);
-    }
-  }
-  sdl.textures.clear();
-  for (auto& [_, font] : sdl.fonts) {
-    for (auto& [__, glyph] : font.glyphs) {
-      if (glyph.texture) {
-        SDL_DestroyTexture(glyph.texture);
-      }
-    }
-#if GLYPH_HAS_SDL_TTF
-    for (auto& [__, ttf] : font.fonts) {
-      if (ttf) {
-        TTF_CloseFont(ttf);
-      }
-    }
-#endif
-  }
-  sdl.fonts.clear();
-  sdl.output.clearAssets(keepPlayingSounds);
-}
-
 static void activateScene(SDLState& sdl, runtime::RuntimeShell& shell) {
-  clearLoadedAssets(sdl, true);
-  loadSDLAssets(sdl, shell);
+  loadSceneAssets(sdl, shell, true);
   applySceneWindow(sdl, shell.host());
   enqueueSceneMusic(shell.host());
 }
@@ -272,6 +113,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     sdl.lighting.ambient.clear();
     break;
   case SDL_RENDER_DEVICE_RESET:
+    sdl.resources.invalidateTextures();
     cancelPNG(sdl, shell);
     sdl.capture.reset();
     SDL_DestroyTexture(sdl.softwareFrame);
@@ -340,12 +182,7 @@ static void cleanup(SDLState& sdl) {
   closeController(sdl);
   clearLoadedAssets(sdl);
   sdl.output.close();
-#if GLYPH_HAS_SDL_TTF
-  TTF_Quit();
-#endif
-#if GLYPH_HAS_SDL_IMAGE
-  IMG_Quit();
-#endif
+  closeGraphicsLibraries();
   if (sdl.renderer) {
     SDL_DestroyRenderer(sdl.renderer);
   }
@@ -400,18 +237,7 @@ void SDLSession::Impl::initialize() {
   }
 
   selectController(sdl);
-#if GLYPH_HAS_SDL_IMAGE
-  const int imageFlags = IMG_INIT_PNG | IMG_INIT_JPG;
-  if ((IMG_Init(imageFlags) & IMG_INIT_PNG) == 0) {
-    std::cerr << "warning: SDL_image PNG initialization failed: " << IMG_GetError() << '\n';
-  }
-#endif
-#if GLYPH_HAS_SDL_TTF
-  if (TTF_Init() != 0) {
-    std::cerr << "warning: SDL_ttf initialization failed; using built-in bitmap text: " << TTF_GetError()
-              << '\n';
-  }
-#endif
+  initializeGraphicsLibraries();
   startFocusWatch(sdl);
   const auto& initialHost = shell.host();
   images = std::make_unique<profile::ImageStore>(shell.profile().path(),
@@ -439,7 +265,7 @@ void SDLSession::Impl::initialize() {
 
   sdl.output.open(options.lowLatencyAudio);
   initializeWindowFocus(sdl, shell);
-  loadSDLAssets(sdl, shell);
+  loadSceneAssets(sdl, shell);
   if (options.resizableWindow && !options.fullscreen)
     resize.emplace(sdl, [this] {
       if (!presentation.commands.empty()) presentation.present(sdl, shell, options.blackLetterbox);
@@ -465,8 +291,7 @@ void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt) {
       cancelPNG(sdl, shell);
     }
     shell.clearStatusError();
-    clearLoadedAssets(sdl);
-    loadSDLAssets(sdl, shell);
+    loadSceneAssets(sdl, shell);
     SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + reload.titleSuffix).c_str());
     SDL_RenderSetLogicalSize(sdl.renderer, static_cast<int>(shell.host().definition().logicalSize.x),
                              static_cast<int>(shell.host().definition().logicalSize.y));

@@ -16,8 +16,8 @@ struct FrameScene {
         const Uint32 alpha = (x + y) % 7 == 0 ? 0 : (x ^ y) % 3 ? 160 : 255;
         pixels.push_back((alpha << 24) | (x << 19) | (y << 11) | 192);
       }
-    sdl.textures[tile] = platform::textureFromPixels(sdl.renderer, pixels, 32, 32);
-    if (!sdl.textures[tile].texture) throw std::runtime_error(SDL_GetError());
+    sdl.resources.textures[tile] = platform::textureFromPixels(sdl.renderer, pixels, 32, 32);
+    if (!sdl.resources.textures[tile].texture) throw std::runtime_error(SDL_GetError());
     commands.push_back({.type = Type::BeginLighting,
                         .pixelAligned = true,
                         .filter = render::ColorFilter::fromOptions("#7090bc", 0, 1, 0),
@@ -87,6 +87,7 @@ void benchmarkFrames(bool logical) {
       std::cout << scale << "x " << (moving ? "moving" : "stationary") << " median "
                 << (samples[59] + samples[60]) / 2 << " p95 " << samples[113] << std::endl;
     }
+    sdl.resources.release();
     SDL_DestroyRenderer(sdl.renderer);
     SDL_DestroyWindow(sdl.window);
   }
@@ -148,7 +149,7 @@ void testCapture(platform::SDLState& sdl) {
     if (w == 320) {
       require(frozen[90 * w + 160] != frozen[90 * w + 8], "missing light");
       auto icon = vm.interner().intern(":icon");
-      sdl.textures[icon] = platform::textureFromPixels(renderer, std::vector<Uint32>(64, 0xff00ff00), 8, 8);
+      sdl.resources.textures[icon] = platform::textureFromPixels(renderer, std::vector<Uint32>(64, 0xff00ff00), 8, 8);
       auto photo = shell.host().state().map()->at(vm.interner().intern(":photo"));
       vm.defineGlobal("photo", photo);
       auto controls = present(R"((group (draw-image photo)
@@ -311,6 +312,7 @@ void testFrames(const std::string& driver) {
   testCapture(sdl);
   testPrivateImages(sdl);
   testImagePreviews(sdl);
+  sdl.resources.release();
   SDL_DestroyRenderer(renderer);
   SDL_DestroyWindow(sdl.window);
   SDL_Quit();

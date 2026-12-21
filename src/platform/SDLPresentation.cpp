@@ -187,25 +187,6 @@ static Transform translateScaleRotate(float x, float y, float scale, float rotat
   return Transform{cs, sn, -sn, cs, x, y};
 }
 
-static SDL_Texture* filteredTexture(SDL_Renderer* renderer, TextureAsset& asset, const render::ColorFilter& filter) {
-  if (filter.isTint()) {
-    const auto rgb = filter.apply(255, 255, 255);
-    SDL_SetTextureColorMod(asset.texture, rgb[0], rgb[1], rgb[2]);
-    return asset.texture;
-  }
-  if (asset.filtered && asset.cachedFilter == filter) return asset.filtered;
-  std::vector<Uint32> shifted(asset.pixels.size());
-  std::transform(asset.pixels.begin(), asset.pixels.end(), shifted.begin(), [&](Uint32 pixel) {
-    const auto rgb = filter.apply((pixel >> 16) & 255, (pixel >> 8) & 255, pixel & 255);
-    return (pixel & 0xff000000u) | (Uint32(rgb[0]) << 16) | (Uint32(rgb[1]) << 8) | rgb[2];
-  });
-  auto variant = textureFromPixels(renderer, std::move(shifted), asset.w, asset.h);
-  SDL_DestroyTexture(asset.filtered);
-  asset.filtered = variant.texture;
-  asset.cachedFilter = filter;
-  return asset.filtered;
-}
-
 static std::string overlayText(std::string value) {
   constexpr std::size_t maxLength = 36;
   if (value.size() > maxLength) {
@@ -324,32 +305,15 @@ static void drawText(SDL_Renderer* renderer, const Transform& transform, const r
 }
 
 #if GLYPH_HAS_SDL_TTF
-static TTF_Font* ttfFont(FontAsset& font, int size) {
-  if (font.path.empty()) {
-    return nullptr;
-  }
-  size = std::max(8, size);
-  auto found = font.fonts.find(size);
-  if (found != font.fonts.end()) {
-    return found->second;
-  }
-  // Android assets live inside the APK, so filesystem::exists is not a valid check.
-  SDL_RWops* stream = SDL_RWFromFile(font.path.c_str(), "rb");
-  TTF_Font* loaded = stream ? TTF_OpenFontRW(stream, 1, size) : nullptr;
-  if (!loaded) std::cerr << "warning: could not load font " << font.path << ": " << TTF_GetError() << '\n';
-  font.fonts[size] = loaded;
-  return loaded;
-}
-
 static bool drawTTFText(SDLState& sdl, const Transform& transform, const render::DrawCommand& command) {
-  auto found = sdl.fonts.find(command.font);
-  if (found == sdl.fonts.end()) {
+  auto found = sdl.resources.fonts.find(command.font);
+  if (found == sdl.resources.fonts.end()) {
     return false;
   }
 
   const Color color = filteredColor(command.color.empty() ? "#fff" : command.color, command.filter);
   const int size = static_cast<int>(std::max(8.0, command.scale));
-  TTF_Font* font = ttfFont(found->second, size);
+  TTF_Font* font = found->second.atSize(size);
   if (!font) {
     return false;
   }
@@ -627,8 +591,8 @@ static void renderCommands(SDLState& sdl, const StringInterner& interner,
       break;
     }
     case render::DrawCommandType::Sprite: {
-      auto found = sdl.textures.find(command.image);
-      if (found != sdl.textures.end() && found->second.texture) {
+      auto found = sdl.resources.textures.find(command.image);
+      if (found != sdl.resources.textures.end()) {
         const SDL_FPoint p = apply(current, static_cast<float>(command.x), static_cast<float>(command.y));
         const float scale = static_cast<float>(command.scale);
         SDL_Rect src{0, 0, found->second.w, found->second.h};
@@ -670,7 +634,7 @@ static void renderCommands(SDLState& sdl, const StringInterner& interner,
         if (command.flipY) {
           flip = static_cast<SDL_RendererFlip>(flip | SDL_FLIP_VERTICAL);
         }
-        auto* texture = filteredTexture(sdl.renderer, found->second, command.filter);
+        auto* texture = found->second.forFilter(sdl.renderer, command.filter);
         SDL_RenderCopyExF(sdl.renderer, texture, &src, &dst, command.rotation, &pivot,
                           flip);
       }

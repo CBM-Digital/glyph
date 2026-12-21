@@ -201,7 +201,7 @@ static void testSimulationParity(const std::filesystem::path& root) {
     throw std::runtime_error("failed resource activation did not block updates");
   frame(dt);
   if (sdl.lifecycle.activationPending || shell.paused() || !shell.statusError().empty() ||
-      sdl.textures.empty() || shell.host().state().number != 1)
+      sdl.resources.textures.empty() || shell.host().state().number != 1)
     throw std::runtime_error("resource retry failed or replayed blocked ticks");
   platform::clearLoadedAssets(sdl);
   // Shut down with a live pitched sound, including the cached mixer variant.

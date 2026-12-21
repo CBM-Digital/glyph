@@ -10,7 +10,7 @@ void testImagePreviews(platform::SDLState& sdl) {
   auto& names = vm.interner();
   auto* renderer = sdl.renderer;
   auto icon = names.intern(":pin");
-  sdl.textures[icon] = platform::loadTexture(renderer, root / "pin.ppm", icon);
+  sdl.resources.textures[icon] = platform::loadTexture(renderer, root / "pin.ppm", icon);
   profile::ImageStore store(dir / "save", "contact-sheet");
   platform::bindImages(sdl, vm, store);
   auto require = [](bool ok, const char* text) { if (!ok) throw std::runtime_error(text); };

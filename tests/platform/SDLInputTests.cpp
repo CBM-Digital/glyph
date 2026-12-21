@@ -441,7 +441,7 @@ static void testSceneLighting(platform::SDLState& sdl) {
   const auto sample = vm.evalSource("(color/sample :daylight 48.9 -10)");
   if (sample.text != "#eae0fe") throw std::runtime_error("map coordinates round down and clamp");
   const auto image = vm.interner().intern(":pine");
-  sdl.textures[image] = platform::textureFromPixels(sdl.renderer, {0xffffffff, 0x00ffffff}, 2, 1);
+  sdl.resources.textures[image] = platform::textureFromPixels(sdl.renderer, {0xffffffff, 0x00ffffff}, 2, 1);
   const auto tree = vm.evalSource(R"(
     (group
       (clear "#000")
@@ -497,6 +497,22 @@ static void testSceneLighting(platform::SDLState& sdl) {
       (point-light :x 40 :y 30 :radius 24 :intensity 0)))"));
   platform::renderCommands(sdl, vm.interner(), off);
   if (pixel(40) != 0x333333) throw std::runtime_error("stale light after switch-off");
+  // A device reset invalidates both the original texture and the cached filter.
+  SDL_Event reset{};
+  reset.type = SDL_RENDER_DEVICE_RESET;
+  bool running = true;
+  for (int cycle = 0; cycle < 2; ++cycle) {
+    platform::consumeEvent(sdl, shell, reset, running);
+    const auto& sprite = sdl.resources.textures.at(image);
+    if (sprite.texture || sprite.filtered || sprite.pixels.empty())
+      throw std::runtime_error("device reset must discard uploads and retain sprite pixels");
+    platform::renderCommands(sdl, vm.interner(), compiler.compile(tree));
+    std::array<Uint32, 11> restored{};
+    if (!sprite.texture || !sprite.filtered ||
+        SDL_RenderReadPixels(sdl.renderer, &area, SDL_PIXELFORMAT_ARGB8888, restored.data(), sizeof(restored)) ||
+        restored != pixels)
+      throw std::runtime_error("device reset changed filtered sprite pixels");
+  }
   platform::clearLoadedAssets(sdl);
 }
 
@@ -873,14 +889,14 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
   SDL_RenderGetLogicalSize(renderer, &w, &h);
   check(w == 160 && h == 120 && std::string(SDL_GetWindowTitle(window)) == "Counter [dev]",
         "reset updates logical size and window title");
-  check(sdl.textures.size() == 1 && sdl.textures.begin()->second.w == 1, "reset loads sprite");
+  check(sdl.resources.textures.size() == 1 && sdl.resources.textures.begin()->second.w == 1, "reset loads sprite");
 
   shell.tick(game::GameHost::fixedDt);
   send(SDLK_ESCAPE);
   check(shell.paused() && state() == 1, "pause before reset");
   std::ofstream(file) << "(game broken";
   send(SDLK_F5);
-  check(!shell.statusError().empty() && state() == 1 && sdl.textures.size() == 1,
+  check(!shell.statusError().empty() && state() == 1 && sdl.resources.textures.size() == 1,
         "rejected reset preserves state and assets");
   const auto brokenTime = fs::last_write_time(file);
   std::ofstream(file) << source;

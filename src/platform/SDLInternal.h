@@ -8,12 +8,10 @@
 #include "platform/SDLFeedback.h"
 #include "platform/SDLCapture.h"
 #include "platform/SDLPresentation.h"
+#include "platform/SDLResources.h"
 #include "runtime/RuntimeShell.h"
 
 #include <SDL.h>
-#if GLYPH_HAS_SDL_TTF
-#include <SDL_ttf.h>
-#endif
 
 #include <array>
 #include <filesystem>
@@ -33,32 +31,6 @@ struct Color {
   Uint8 g = 255;
   Uint8 b = 255;
   Uint8 a = 255;
-};
-
-struct TextureAsset {
-  SDL_Texture* texture = nullptr;
-  int w = 0;
-  int h = 0;
-  std::vector<Uint32> pixels;
-  SDL_Texture* filtered = nullptr;
-  render::ColorFilter cachedFilter;
-};
-
-struct GlyphTexture {
-  SDL_Texture* texture = nullptr;
-  int w = 0;
-  int h = 0;
-  int bearingX = 0;
-  int bearingY = 0;
-  long advance = 0;
-};
-
-struct FontAsset {
-#if GLYPH_HAS_SDL_TTF
-  std::string path;
-  std::map<int, TTF_Font*> fonts;
-#endif
-  std::map<std::pair<int, char>, GlyphTexture> glyphs;
 };
 
 struct Light {
@@ -132,16 +104,11 @@ struct SDLState {
   SDLInput input;
   SDLLifecycle lifecycle;
   SDLFeedback feedback;
-  std::unordered_map<StringId, TextureAsset> textures;
-  std::unordered_map<StringId, FontAsset> fonts;
+  SDLResources resources;
 };
 
 int fitWindowScale(int width, int height, int requested, SDL_Rect usable);
 SDL_Window* createSceneWindow(const game::GameDefinition& scene, const SDLAppOptions& options);
-
-TextureAsset textureFromPixels(SDL_Renderer* renderer, std::vector<Uint32> pixels, int width, int height);
-TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& path, StringId name);
-void clearLoadedAssets(SDLState& sdl, bool keepPlayingSounds = false);
 
 void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::ImageStore& images,
                        const SDLAppOptions& options, double dt);
