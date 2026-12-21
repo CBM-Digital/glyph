@@ -1,5 +1,6 @@
 #include "game/GameHost.h"
 #include "profile/ProfileStore.h"
+#include <chrono>
 #include <cmath>
 #include <algorithm>
 #include <filesystem>
@@ -116,6 +117,31 @@ void testProfileSizeLimits(const std::filesystem::path& root) {
   }
 }
 
+void testProfileReplacementFailure(const std::filesystem::path& root) {
+  const auto path = root / "rename";
+  const auto backup = path.string() + ".bak";
+  StringInterner names;
+  int writes = 0;
+  {
+    profile::ProfileStore store(path, [&] { ++writes; });
+    require(store.set(":balance", Value::numberValue(9), names), "seed rename test");
+    const auto original = profileBytes(path);
+    // Allow the temporary write but prevent its rename over the destination.
+    std::filesystem::remove(path);
+    std::filesystem::create_directory(path);
+    require(!store.set(":balance", Value::numberValue(6), names) &&
+            !store.error().empty() && writes == 1 && store.get(":balance", Value::nil(), names).number == 9,
+            "failed primary replacement is not a debit");
+    require(profileBytes(path.string() + ".tmp") != original && profileBytes(backup) == original,
+            "staged data cannot replace the last recovery copy");
+    std::filesystem::remove(path);
+  }
+  profile::ProfileStore reopened(path);
+  require(reopened.status() == profile::Status::Recovered &&
+          reopened.get(":balance", Value::nil(), names).number == 9,
+          "restart ignores unpublished temporary file");
+}
+
 void testProfileTransactions(const std::filesystem::path& root) {
   const auto path = root / "purchases.glyphdata";
   const auto temp = path.string() + ".tmp";
@@ -146,14 +172,21 @@ void testProfileTransactions(const std::filesystem::path& root) {
     require(store.set(":balance", Value::numberValue(4), names), "backup failure allows primary commit");
     require(balance(store) == 4 && writes == 2 && profileBytes(previous) == committed,
             "primary commit notifies once and advances history despite backup failure");
+    require(!store.error().empty() && profileBytes(path.string() + ".bak") == committed,
+            "backup publication failure reports a diagnostic and preserves the stale recovery copy");
     std::filesystem::remove(backupTemp);
   }
   profile::ProfileStore restarted(path, {}, profile::History::KeepPrevious);
+  require(restarted.status() == profile::Status::Ready && balance(restarted) == 4,
+          "restart uses committed primary despite stale backup");
+  require(restarted.set(":balance", Value::numberValue(3), names) &&
+          profileBytes(path.string() + ".bak") == profileBytes(path) && restarted.error().empty(),
+          "a subsequent purchase refreshes the backup");
   require(!restarted.set(":oversized", Value::stringValue(std::string(1024 * 1024, 'x')), names),
           "history store reports oversized transactions as rejected");
   require(restarted.get(":oversized", Value::nil(), names).kind == script::ValueKind::Nil,
           "failed insertion leaves no entry");
-  require(balance(restarted) == 4, "restart retains the purchase despite a stale backup");
+  require(balance(restarted) == 3, "failed insertion preserves the balance");
 }
 void testProfileWriteValidation(const std::filesystem::path& root) {
   script::VM vm;
@@ -239,9 +272,10 @@ void testSchemaRecovery(const std::filesystem::path& root) {
           "two damaged copies cannot be overwritten");
 }
 void testProfile(){
- auto root=std::filesystem::temp_directory_path()/"glyph-expedition-profile-tests";
- std::filesystem::create_directories(root);auto path=root/"profile.glyphdata";
- std::filesystem::remove(path);std::filesystem::remove(path.string()+".bak");
+ const auto root = std::filesystem::temp_directory_path() /
+     ("glyph-expedition-profile-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+ require(std::filesystem::create_directory(root), "create private profile test directory");
+ const auto path = root / "profile.glyphdata";
  script::VM vm;auto data=vm.evalSource(R"({:message "line\nquote\"slash\\" :nested [0.123456789012345 0.00000000001 1e+24 :fish true nil]})");
  require(script::valueEquals(data,profile::decode(profile::encode(data,vm.interner()),vm.interner())),"profile round trips plain data precisely");
  {profile::ProfileStore store(path);require(store.set(":test",data,vm.interner()),"profile saves");}
@@ -257,6 +291,7 @@ void testProfile(){
  require(number(records.get(":comet-record",Value::nil(),vm.interner()),vm,":score")==500,"lower scores do not replace best");
  testGeneratedProfileValues();
  testProfileSizeLimits(root);
+ testProfileReplacementFailure(root);
  testProfileTransactions(root);
  testProfileWriteValidation(root);
  testSchemaRecovery(root);
