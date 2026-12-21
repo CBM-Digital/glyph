@@ -403,33 +403,21 @@ Value nativeMap(VM& vm, const std::vector<Value>& args) {
   return Value::vectorValue(std::move(results));
 }
 
-Value nativeFilter(VM& vm, const std::vector<Value>& args) {
+template<bool keepTruthy>
+Value selectItems(VM& vm, const std::vector<Value>& args) {
   const auto& values = vectorArg(args[0]);
   vm.chargeCollection(values.size());
   std::vector<Value> results;
-  results.reserve(values.size());
   std::vector<Value> argument(1);
   for (const auto& value : values) {
     argument.front() = value;
-    if (isTruthy(vm.call(args[1], argument))) {
+    if (isTruthy(vm.call(args[1], argument)) == keepTruthy) {
+      // Avoid retaining the entire input capacity for a sparse selection.
+      if (results.empty() && values.size() <= 256) results.reserve(values.size());
       results.push_back(value);
     }
   }
-  return Value::vectorValue(std::move(results));
-}
-
-Value nativeRemove(VM& vm, const std::vector<Value>& args) {
-  const auto& values = vectorArg(args[0]);
-  vm.chargeCollection(values.size());
-  std::vector<Value> results;
-  results.reserve(values.size());
-  std::vector<Value> argument(1);
-  for (const auto& value : values) {
-    argument.front() = value;
-    if (!isTruthy(vm.call(args[1], argument))) {
-      results.push_back(value);
-    }
-  }
+  if (results.size() < results.capacity() / 4) results.shrink_to_fit();
   return Value::vectorValue(std::move(results));
 }
 
@@ -1093,8 +1081,8 @@ void registerCoreNatives(VM& vm) {
   define(vm, "pop", nativePop, 1, 1);
   define(vm, "slice", nativeSlice, 3, 3);
   define(vm, "map", nativeMap, 2, 2);
-  define(vm, "filter", nativeFilter, 2, 2);
-  define(vm, "remove", nativeRemove, 2, 2);
+  define(vm, "filter", selectItems<true>, 2, 2);
+  define(vm, "remove", selectItems<false>, 2, 2);
   define(vm, "any", nativeAny, 2, 2);
   define(vm, "all", nativeAll, 2, 2);
   define(vm, "find", nativeFind, 2, 2);

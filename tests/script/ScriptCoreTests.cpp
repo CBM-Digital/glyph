@@ -472,6 +472,11 @@ void testMapStdLib() {
 
 void testVectorStdLib() {
   glyph::script::VM vm;
+  auto sparse = vm.evalSource("(filter (range 4096) (fn [x] (= x 5)))");
+  require(sparse.vector()->size() == 1 && sparse.vector()->capacity() < 64,
+          "sparse filters do not retain the full input capacity");
+  auto empty = vm.evalSource("(remove (range 180) (fn [x] true))");
+  require(empty.vector()->capacity() == 0, "empty selection skips result storage");
   const auto value = vm.evalSource(R"(
     [(count [1 2 3])
      (empty? [])
