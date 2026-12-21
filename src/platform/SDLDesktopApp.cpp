@@ -1,4 +1,5 @@
 #include "platform/SDLSession.h"
+#include "platform/SDLInternal.h"
 #include "platform/DeviceHaptics.h"
 
 #include "audio/AudioSystem.h"
@@ -6,22 +7,12 @@
 #include "runtime/RuntimeShell.h"
 #include "script/Error.h"
 
-#include <SDL.h>
-#ifdef GLYPH_DESKTOP_EXPORT
-#include "platform/DesktopExport.h"
-#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <emscripten/html5.h>
 #endif
 #if GLYPH_HAS_SDL_IMAGE
 #include <SDL_image.h>
-#endif
-#if GLYPH_HAS_SDL_TTF
-#include <SDL_ttf.h>
-#endif
-#if GLYPH_HAS_SDL_MIXER
-#include <SDL_mixer.h>
 #endif
 
 #include <algorithm>
@@ -56,16 +47,7 @@ void androidPoll(media::Transfer&);
 #ifdef __MACOSX__
 int SDLCALL recordMacFocus(void*, SDL_Event*);
 #endif
-namespace {
-
 constexpr float pi = 3.14159265358979323846f;
-
-struct Color {
-  Uint8 r = 255;
-  Uint8 g = 255;
-  Uint8 b = 255;
-  Uint8 a = 255;
-};
 
 struct Transform {
   float a = 1.0f;
@@ -76,239 +58,121 @@ struct Transform {
   float ty = 0.0f;
 };
 
-struct TextureAsset {
-  SDL_Texture* texture = nullptr;
-  int w = 0;
-  int h = 0;
-  std::vector<Uint32> pixels;
-  SDL_Texture* filtered = nullptr;
-  render::ColorFilter cachedFilter;
-};
+static Color parseColor(const std::string& value);
 
-struct GlyphTexture {
-  SDL_Texture* texture = nullptr;
-  int w = 0;
-  int h = 0;
-  int bearingX = 0;
-  int bearingY = 0;
-  long advance = 0;
-};
-
-struct FontAsset {
-#if GLYPH_HAS_SDL_TTF
-  std::string path;
-  std::map<int, TTF_Font*> fonts;
-#endif
-  std::map<std::pair<int, char>, GlyphTexture> glyphs;
-};
-
-struct AudioAsset {
-  std::vector<float> samples;
-};
-
-Color parseColor(const std::string& value);
-
-struct Light {
-  float x, y, radius;
-  Uint8 red, green, blue, alpha;
-  bool operator==(const Light&) const = default;
-};
-
-struct LightingCache {
-  SDL_Texture* radial = nullptr;
-  SDL_Texture* map = nullptr;
-  int width = 0, height = 0;
-  bool fallback = false;
-  bool alignedMap = false;
-  // At most eight reusable white masks. Colour, intensity and position can
-  // animate without regenerating or uploading a texture.
-  struct Mask { int size = 0; SDL_Texture* texture = nullptr; };
-  std::array<Mask, 8> masks{};
-  size_t nextMask = 0;
-  std::string ambient;
-  std::vector<Light> lights;
-
-  bool prepare(SDL_Renderer* renderer, int w, int h, bool aligned = false) {
-    if (!radial) {
-      std::array<Uint32, 64 * 64> pixels{};
-      for (int y = 0; y < 64; ++y) {
-        for (int x = 0; x < 64; ++x) {
-          const double t = std::max(0., 1 - std::hypot(x - 31.5, y - 31.5) / 31.5);
-          pixels[y * 64 + x] = (Uint32(255 * t * t) << 24) | 0xffffff;
-        }
-      }
-      radial = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 64, 64);
-      if (!radial || SDL_UpdateTexture(radial, nullptr, pixels.data(), 64 * sizeof(Uint32)) < 0) {
-        SDL_DestroyTexture(radial);
-        radial = nullptr;
-        return false;
-      }
-      SDL_RendererInfo info{};
-      fallback = SDL_GetRendererInfo(renderer, &info) < 0 || !(info.flags & SDL_RENDERER_ACCELERATED)
-                 || !SDL_RenderTargetSupported(renderer);
-      if (SDL_SetTextureBlendMode(radial, SDL_BLENDMODE_ADD) < 0) {
-        SDL_SetTextureBlendMode(radial, SDL_BLENDMODE_BLEND);
-        fallback = true;
+bool LightingCache::prepare(SDL_Renderer* renderer, int w, int h, bool aligned) {
+  if (!radial) {
+    std::array<Uint32, 64 * 64> pixels{};
+    for (int y = 0; y < 64; ++y) {
+      for (int x = 0; x < 64; ++x) {
+        const double t = std::max(0., 1 - std::hypot(x - 31.5, y - 31.5) / 31.5);
+        pixels[y * 64 + x] = (Uint32(255 * t * t) << 24) | 0xffffff;
       }
     }
-    if (fallback || w <= 0 || h <= 0) return false;
-    if (map && width == w && height == h && alignedMap == aligned) return true;
-    SDL_DestroyTexture(map);
-    alignedMap = aligned;
-    width = w;
-    height = h;
-    ambient.clear();
-    map = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
-                            aligned ? w : (w + 1) / 2, aligned ? h : (h + 1) / 2);
-    if (!map || SDL_SetTextureBlendMode(map, SDL_BLENDMODE_MOD) < 0 ||
-        SDL_SetTextureScaleMode(map, aligned ? SDL_ScaleModeNearest : SDL_ScaleModeLinear) < 0) fallback = true;
-    return !fallback;
-  }
-
-  SDL_Texture* pixelMask(SDL_Renderer* renderer, int size) {
-    for (const auto& mask : masks)
-      if (mask.size == size) return mask.texture;
-    std::vector<Uint32> pixels(size * size);
-    for (int y = 0; y < size; ++y) {
-      for (int x = 0; x < size; ++x) {
-        const double t = std::max(0., 1 - std::hypot(2.0 * x + 1 - size, 2.0 * y + 1 - size) / size);
-        pixels[y * size + x] = (Uint32(255 * t * t) << 24) | 0xffffff;
-      }
+    radial = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 64, 64);
+    if (!radial || SDL_UpdateTexture(radial, nullptr, pixels.data(), 64 * sizeof(Uint32)) < 0) {
+      SDL_DestroyTexture(radial);
+      radial = nullptr;
+      return false;
     }
-    SDL_BlendMode blend;
-    auto* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, size, size);
-    if (!texture || SDL_UpdateTexture(texture, nullptr, pixels.data(), size * sizeof(Uint32)) < 0 ||
-        SDL_GetTextureBlendMode(radial, &blend) < 0 || SDL_SetTextureBlendMode(texture, blend) < 0 ||
-        SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest) < 0) {
-      SDL_DestroyTexture(texture);
-      return nullptr;
+    SDL_RendererInfo info{};
+    fallback = SDL_GetRendererInfo(renderer, &info) < 0 || !(info.flags & SDL_RENDERER_ACCELERATED)
+               || !SDL_RenderTargetSupported(renderer);
+    if (SDL_SetTextureBlendMode(radial, SDL_BLENDMODE_ADD) < 0) {
+      SDL_SetTextureBlendMode(radial, SDL_BLENDMODE_BLEND);
+      fallback = true;
     }
-    auto& slot = masks[nextMask++ % masks.size()];
-    SDL_DestroyTexture(slot.texture);
-    slot = {size, texture};
-    return texture;
   }
+  if (fallback || w <= 0 || h <= 0) return false;
+  if (map && width == w && height == h && alignedMap == aligned) return true;
+  SDL_DestroyTexture(map);
+  alignedMap = aligned;
+  width = w;
+  height = h;
+  ambient.clear();
+  map = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
+                          aligned ? w : (w + 1) / 2, aligned ? h : (h + 1) / 2);
+  if (!map || SDL_SetTextureBlendMode(map, SDL_BLENDMODE_MOD) < 0 ||
+      SDL_SetTextureScaleMode(map, aligned ? SDL_ScaleModeNearest : SDL_ScaleModeLinear) < 0) fallback = true;
+  return !fallback;
+}
 
-  bool draw(SDL_Renderer* renderer, const Light& light, float sx, float sy, float gain, bool aligned = false) {
-    if (!radial) return false;
-    SDL_FRect dst{(light.x - light.radius) * sx, (light.y - light.radius) * sy,
-                  2 * light.radius * sx, 2 * light.radius * sy};
-    auto* texture = radial;
-    if (aligned) {
-      // Integral logical bounds and an integral number of logical pixels per
-      // texel keep every nearest-neighbour sample on the presentation grid.
-      if (!std::isfinite(light.radius) || light.radius <= 0) return true;
-      const double diameter = std::max(1., std::round(2.0 * light.radius));
-      const double step = std::ceil(diameter / 128.);
-      const int size = int(std::round(diameter / step));
-      texture = pixelMask(renderer, size);
-      if (!texture) return false;
-      dst.w = dst.h = float(size * step);
-      dst.x = std::round(light.x - dst.w / 2);
-      dst.y = std::round(light.y - dst.h / 2);
+SDL_Texture* LightingCache::pixelMask(SDL_Renderer* renderer, int size) {
+  for (const auto& mask : masks)
+    if (mask.size == size) return mask.texture;
+  std::vector<Uint32> pixels(size * size);
+  for (int y = 0; y < size; ++y) {
+    for (int x = 0; x < size; ++x) {
+      const double t = std::max(0., 1 - std::hypot(2.0 * x + 1 - size, 2.0 * y + 1 - size) / size);
+      pixels[y * size + x] = (Uint32(255 * t * t) << 24) | 0xffffff;
     }
-    return SDL_SetTextureColorMod(texture, light.red, light.green, light.blue) == 0 &&
-           SDL_SetTextureAlphaMod(texture, Uint8(light.alpha * gain)) == 0 &&
-           SDL_RenderCopyF(renderer, texture, nullptr, &dst) == 0;
   }
-
-  bool composite(SDL_Renderer* renderer, const std::string& tint, const std::vector<Light>& points) {
-    if (ambient != tint || lights != points) {
-      auto* previous = SDL_GetRenderTarget(renderer);
-      if (SDL_SetRenderTarget(renderer, map) < 0) return false;
-      const auto color = parseColor(tint);
-      bool ok = SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255) == 0 &&
-                SDL_RenderClear(renderer) == 0;
-      const float sx = alignedMap ? 1.f : ((width + 1) / 2) / float(width);
-      const float sy = alignedMap ? 1.f : ((height + 1) / 2) / float(height);
-      for (const auto& light : points) ok = ok && draw(renderer, light, sx, sy, 1);
-      if (SDL_SetRenderTarget(renderer, previous) < 0 || !ok) return false;
-      ambient = tint;
-      lights = points;
-    }
-    return SDL_RenderCopy(renderer, map, nullptr, nullptr) == 0;
+  SDL_BlendMode blend;
+  auto* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, size, size);
+  if (!texture || SDL_UpdateTexture(texture, nullptr, pixels.data(), size * sizeof(Uint32)) < 0 ||
+      SDL_GetTextureBlendMode(radial, &blend) < 0 || SDL_SetTextureBlendMode(texture, blend) < 0 ||
+      SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest) < 0) {
+    SDL_DestroyTexture(texture);
+    return nullptr;
   }
-};
+  auto& slot = masks[nextMask++ % masks.size()];
+  SDL_DestroyTexture(slot.texture);
+  slot = {size, texture};
+  return texture;
+}
 
-struct CaptureTargets {
-  std::shared_ptr<script::CaptureState> owner;
-  SDL_Texture* slots[2]{};
-  std::map<std::shared_ptr<script::ImageHandle>, SDL_Texture*> uploaded;
-  Color margins[2]{};
-
-  void reset() {
-    if (owner) {
-      *owner = {};
-      owner->unavailable = owner->error = ":context-lost";
-    }
-    for (auto& entry : uploaded) SDL_DestroyTexture(entry.second);
-    for (auto* slot : slots) if (slot) SDL_DestroyTexture(slot);
-    *this = {};
+bool LightingCache::draw(SDL_Renderer* renderer, const Light& light, float sx, float sy, float gain, bool aligned) {
+  if (!radial) return false;
+  SDL_FRect dst{(light.x - light.radius) * sx, (light.y - light.radius) * sy,
+                2 * light.radius * sx, 2 * light.radius * sy};
+  auto* texture = radial;
+  if (aligned) {
+    // Integral logical bounds and an integral number of logical pixels per
+    // texel keep every nearest-neighbour sample on the presentation grid.
+    if (!std::isfinite(light.radius) || light.radius <= 0) return true;
+    const double diameter = std::max(1., std::round(2.0 * light.radius));
+    const double step = std::ceil(diameter / 128.);
+    const int size = int(std::round(diameter / step));
+    texture = pixelMask(renderer, size);
+    if (!texture) return false;
+    dst.w = dst.h = float(size * step);
+    dst.x = std::round(light.x - dst.w / 2);
+    dst.y = std::round(light.y - dst.h / 2);
   }
-};
+  return SDL_SetTextureColorMod(texture, light.red, light.green, light.blue) == 0 &&
+         SDL_SetTextureAlphaMod(texture, Uint8(light.alpha * gain)) == 0 &&
+         SDL_RenderCopyF(renderer, texture, nullptr, &dst) == 0;
+}
 
-enum class HapticTarget { None, Controller, Device };
+bool LightingCache::composite(SDL_Renderer* renderer, const std::string& tint, const std::vector<Light>& points) {
+  if (ambient != tint || lights != points) {
+    auto* previous = SDL_GetRenderTarget(renderer);
+    if (SDL_SetRenderTarget(renderer, map) < 0) return false;
+    const auto color = parseColor(tint);
+    bool ok = SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255) == 0 &&
+              SDL_RenderClear(renderer) == 0;
+    const float sx = alignedMap ? 1.f : ((width + 1) / 2) / float(width);
+    const float sy = alignedMap ? 1.f : ((height + 1) / 2) / float(height);
+    for (const auto& light : points) ok = ok && draw(renderer, light, sx, sy, 1);
+    if (SDL_SetRenderTarget(renderer, previous) < 0 || !ok) return false;
+    ambient = tint;
+    lights = points;
+  }
+  return SDL_RenderCopy(renderer, map, nullptr, nullptr) == 0;
+}
 
-struct SDLState {
-  CaptureTargets capture;
-#ifdef GLYPH_DESKTOP_EXPORT
-  std::unique_ptr<DesktopExport> exporter;
-#endif
-  std::shared_ptr<media::Transfer> handoff;
-  std::optional<media::Control> pngDown;
-  std::optional<SDL_FingerID> pngFinger;
-  unsigned pngToken = 0;
-  Uint64 ignorePNGUntil = 0;
-  LightingCache lighting;
-  SDL_Texture* softwareFrame = nullptr;
-  SDL_Window* window = nullptr;
-  SDL_Renderer* renderer = nullptr;
-#ifdef __EMSCRIPTEN__
-  bool softwareSurface = false;
-#endif
-  Color clearColor{0, 0, 0, 255};
-  SDL_AudioDeviceID audioDevice = 0;
-  SDL_AudioSpec audioSpec {};
-  std::optional<SDL_FingerID> activeFinger;
-  bool backgrounded = false;
-  bool blurred = false;
-  bool hidden = false;
-  bool minimized = false;
-  bool suspended = false;
-  std::optional<std::deque<bool>> nativeFocusClicks;
-  bool guardFocusClick = false;
-  Uint32 focusTime = 0;
-  std::atomic<bool> focusMuted{false};
-  int presentationFps = 0;
-  double nextPresent = 0;
-  bool userPaused = false;
-  bool pendingSuspend = false;
-  float musicVolume = 0.2f;
-  SDL_GameController* controller = nullptr;
-  SDL_JoystickID controllerId = -1;
-  HapticTarget hapticTarget = HapticTarget::None;
-  std::set<SDL_Keycode> keys;
-  std::set<Uint8> controllerButtons;
-  float controllerX = 0, controllerY = 0;
-  std::optional<SDL_FingerID> steeringFinger;
-  Vec2 steeringOrigin{};
-  float touchX = 0, touchY = 0;
-  bool touchJump = false;
-  bool mouseDown = false;
-  bool nativeAudioPaused = false;
-  std::unordered_map<StringId, TextureAsset> textures;
-  std::unordered_map<StringId, FontAsset> fonts;
-  std::unordered_map<StringId, AudioAsset> audio;
-#if GLYPH_HAS_SDL_MIXER
-  bool mixerOpen = false;
-  std::unordered_map<StringId, Mix_Chunk*> chunks;
-  std::unordered_map<StringId, Mix_Music*> music;
-  std::map<std::pair<StringId,int>, Mix_Chunk*> pitched;
-#endif
-};
+void CaptureTargets::reset() {
+  if (owner) {
+    *owner = {};
+    owner->unavailable = owner->error = ":context-lost";
+  }
+  for (auto& entry : uploaded) SDL_DestroyTexture(entry.second);
+  for (auto* slot : slots) if (slot) SDL_DestroyTexture(slot);
+  *this = {};
+}
 
 #ifdef __EMSCRIPTEN__
-void fitWebSurface(SDLState& sdl, int logicalWidth, int logicalHeight) {
+static void fitWebSurface(SDLState& sdl, int logicalWidth, int logicalHeight) {
   // The host page controls the displayed size. Render directly into its device
   // pixels so a sprite drawn at half scale can retain its original texels.
   double cssWidth = 0, cssHeight = 0;
@@ -362,7 +226,7 @@ SDL_Window* createSceneWindow(const game::GameDefinition& scene, const SDLAppOpt
   return window;
 }
 
-void applySceneWindow(SDLState& sdl, const game::GameHost& host) {
+static void applySceneWindow(SDLState& sdl, const game::GameHost& host) {
   const int width = static_cast<int>(host.definition().logicalSize.x);
   const int height = static_cast<int>(host.definition().logicalSize.y);
   SDL_SetWindowTitle(sdl.window, host.definition().title.c_str());
@@ -373,7 +237,7 @@ void applySceneWindow(SDLState& sdl, const game::GameHost& host) {
   SDL_RenderSetLogicalSize(sdl.renderer, width, height);
 }
 
-int hexValue(char c) {
+static int hexValue(char c) {
   if (c >= '0' && c <= '9') {
     return c - '0';
   }
@@ -386,7 +250,7 @@ int hexValue(char c) {
   return 0;
 }
 
-Color parseColor(const std::string& value) {
+static Color parseColor(const std::string& value) {
   if (value.size() == 4 && value[0] == '#') {
     return Color{static_cast<Uint8>(hexValue(value[1]) * 17),
                  static_cast<Uint8>(hexValue(value[2]) * 17),
@@ -400,22 +264,22 @@ Color parseColor(const std::string& value) {
   return Color{};
 }
 
-Color filteredColor(const std::string& value, const render::ColorFilter& filter) {
+static Color filteredColor(const std::string& value, const render::ColorFilter& filter) {
   Color color = parseColor(value);
   auto rgb = filter.apply(color.r, color.g, color.b);
   return Color{rgb[0], rgb[1], rgb[2], color.a};
 }
 
-void setColor(SDL_Renderer* renderer, const std::string& value, const render::ColorFilter& filter) {
+static void setColor(SDL_Renderer* renderer, const std::string& value, const render::ColorFilter& filter) {
   const Color color = filteredColor(value, filter);
   SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
 }
 
-SDL_FPoint apply(const Transform& t, float x, float y) {
+static SDL_FPoint apply(const Transform& t, float x, float y) {
   return SDL_FPoint{t.a * x + t.c * y + t.tx, t.b * x + t.d * y + t.ty};
 }
 
-Transform multiply(const Transform& lhs, const Transform& rhs) {
+static Transform multiply(const Transform& lhs, const Transform& rhs) {
   Transform out;
   out.a = lhs.a * rhs.a + lhs.c * rhs.b;
   out.b = lhs.b * rhs.a + lhs.d * rhs.b;
@@ -426,14 +290,14 @@ Transform multiply(const Transform& lhs, const Transform& rhs) {
   return out;
 }
 
-Transform translateScaleRotate(float x, float y, float scale, float rotationDegrees) {
+static Transform translateScaleRotate(float x, float y, float scale, float rotationDegrees) {
   const float radians = rotationDegrees * pi / 180.0f;
   const float cs = std::cos(radians) * scale;
   const float sn = std::sin(radians) * scale;
   return Transform{cs, sn, -sn, cs, x, y};
 }
 
-std::optional<std::vector<Uint32>> loadPPM(const std::filesystem::path& path, int& width, int& height) {
+static std::optional<std::vector<Uint32>> loadPPM(const std::filesystem::path& path, int& width, int& height) {
   std::ifstream input(path);
   if (!input) {
     return std::nullopt;
@@ -478,7 +342,7 @@ TextureAsset textureFromPixels(SDL_Renderer* renderer, std::vector<Uint32> pixel
   return TextureAsset{texture, width, height, std::move(pixels)};
 }
 
-SDL_Texture* filteredTexture(SDL_Renderer* renderer, TextureAsset& asset, const render::ColorFilter& filter) {
+static SDL_Texture* filteredTexture(SDL_Renderer* renderer, TextureAsset& asset, const render::ColorFilter& filter) {
   if (filter.isTint()) {
     const auto rgb = filter.apply(255, 255, 255);
     SDL_SetTextureColorMod(asset.texture, rgb[0], rgb[1], rgb[2]);
@@ -497,7 +361,7 @@ SDL_Texture* filteredTexture(SDL_Renderer* renderer, TextureAsset& asset, const 
   return asset.filtered;
 }
 
-TextureAsset makeFallbackTexture(SDL_Renderer* renderer, StringId name) {
+static TextureAsset makeFallbackTexture(SDL_Renderer* renderer, StringId name) {
   constexpr int size = 32;
   std::vector<Uint32> pixels(size * size);
   const Uint8 r = static_cast<Uint8>(80 + (name * 53) % 160);
@@ -549,7 +413,7 @@ TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& pa
   return makeFallbackTexture(renderer, name);
 }
 
-FontAsset loadFont(const std::filesystem::path& path, SDLState& sdl) {
+static FontAsset loadFont(const std::filesystem::path& path, SDLState& sdl) {
   FontAsset font;
 #if GLYPH_HAS_SDL_TTF
   font.path = path.string();
@@ -560,7 +424,7 @@ FontAsset loadFont(const std::filesystem::path& path, SDLState& sdl) {
   return font;
 }
 
-AudioAsset makeTone(float frequency, float seconds, float volume, int sampleRate) {
+static AudioAsset makeTone(float frequency, float seconds, float volume, int sampleRate) {
   const int frames = std::max(1, static_cast<int>(seconds * sampleRate));
   AudioAsset asset;
   asset.samples.resize(static_cast<std::size_t>(frames * 2));
@@ -574,7 +438,7 @@ AudioAsset makeTone(float frequency, float seconds, float volume, int sampleRate
   return asset;
 }
 
-AudioAsset loadTone(const std::filesystem::path& path, int sampleRate, bool music) {
+static AudioAsset loadTone(const std::filesystem::path& path, int sampleRate, bool music) {
   std::ifstream input(path);
   float frequency = music ? 220.0f : 660.0f;
   float seconds = music ? 1.5f : 0.18f;
@@ -585,7 +449,7 @@ AudioAsset loadTone(const std::filesystem::path& path, int sampleRate, bool musi
   return makeTone(frequency, seconds, volume, sampleRate);
 }
 
-AudioAsset loadWav(const std::filesystem::path& path, const SDL_AudioSpec& targetSpec) {
+static AudioAsset loadWav(const std::filesystem::path& path, const SDL_AudioSpec& targetSpec) {
   SDL_AudioSpec sourceSpec {};
   Uint8* sourceData = nullptr;
   Uint32 sourceBytes = 0;
@@ -616,7 +480,7 @@ AudioAsset loadWav(const std::filesystem::path& path, const SDL_AudioSpec& targe
   return asset;
 }
 
-void queueAudio(SDL_AudioDeviceID device, const AudioAsset& asset, float volume, float pitch = 1.0f) {
+static void queueAudio(SDL_AudioDeviceID device, const AudioAsset& asset, float volume, float pitch = 1.0f) {
   if (device == 0 || asset.samples.empty()) {
     return;
   }
@@ -638,7 +502,7 @@ void queueAudio(SDL_AudioDeviceID device, const AudioAsset& asset, float volume,
 
 #if GLYPH_HAS_SDL_MIXER
 // The mixer uses signed 16-bit stereo at the synthesis rate.
-Mix_Chunk* mixerSamples(const AudioAsset& asset) {
+static Mix_Chunk* mixerSamples(const AudioAsset& asset) {
   const auto bytes = asset.samples.size() * sizeof(Sint16);
   auto* pcm = static_cast<Sint16*>(SDL_malloc(bytes));
   if (!pcm) throw std::bad_alloc();
@@ -652,7 +516,7 @@ Mix_Chunk* mixerSamples(const AudioAsset& asset) {
 }
 #endif
 
-void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
+static void loadSDLAssets(SDLState& sdl, runtime::RuntimeShell& shell) {
   for (const auto& asset : shell.host().assets().assets()) {
     const auto path = shell.assetPath(asset.path);
     switch (asset.type) {
@@ -759,7 +623,7 @@ void clearLoadedAssets(SDLState& sdl) {
 }
 
 #if GLYPH_HAS_SDL_MIXER
-Mix_Chunk* pitchedChunk(SDLState& sdl, StringId asset, Mix_Chunk* source, float pitch) {
+static Mix_Chunk* pitchedChunk(SDLState& sdl, StringId asset, Mix_Chunk* source, float pitch) {
   const int key=static_cast<int>(std::round(std::clamp(pitch,0.25f,4.0f)*100));
   if(key==100) return source;
   const auto cacheKey=std::make_pair(asset,key);
@@ -808,7 +672,7 @@ bool openController(SDLState& sdl, int deviceIndex) {
   return true;
 }
 
-void selectController(SDLState& sdl) {
+static void selectController(SDLState& sdl) {
   for (int i = 0, count = SDL_NumJoysticks(); i < count; ++i)
     if (openController(sdl, i)) break;
 }
@@ -819,7 +683,7 @@ void closeController(SDLState& sdl) {
   sdl.controllerId = -1;
 }
 
-void stopHaptics(SDLState& sdl) {
+static void stopHaptics(SDLState& sdl) {
 #if SDL_VERSION_ATLEAST(2, 0, 9)
   if (sdl.hapticTarget == HapticTarget::Controller) SDL_GameControllerRumble(sdl.controller, 0, 0, 0);
 #endif
@@ -851,7 +715,7 @@ void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell) {
   sdl.hapticTarget = HapticTarget::Device;
 }
 
-void processAudio(SDLState& sdl, game::GameHost& host) {
+static void processAudio(SDLState& sdl, game::GameHost& host) {
   const auto mute=host.vm().profile()?host.vm().profile()->get(":muted",script::Value::booleanValue(false),host.vm().interner()):script::Value::booleanValue(false);
   const bool muted=mute.kind==script::ValueKind::Bool && mute.boolean;
 #if GLYPH_HAS_SDL_MIXER
@@ -912,7 +776,7 @@ void processAudio(SDLState& sdl, game::GameHost& host) {
   host.audio().flush();
 }
 
-void activateScene(SDLState& sdl, runtime::RuntimeShell& shell) {
+static void activateScene(SDLState& sdl, runtime::RuntimeShell& shell) {
   clearLoadedAssets(sdl);
   loadSDLAssets(sdl, shell);
   applySceneWindow(sdl, shell.host());
@@ -925,7 +789,7 @@ void activateScene(SDLState& sdl, runtime::RuntimeShell& shell) {
   }
 }
 
-void setNativeAudioPaused(SDLState& sdl, bool paused) {
+static void setNativeAudioPaused(SDLState& sdl, bool paused) {
   if (sdl.nativeAudioPaused == paused) {
     return;
   }
@@ -965,7 +829,7 @@ void clearControls(SDLState& sdl, runtime::RuntimeShell& shell) {
   sdl.touchJump=sdl.mouseDown=false;
   shell.input().clear();
 }
-void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
+static void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
   sdl.backgrounded=paused;
   if(paused) {
     clearControls(sdl,shell);
@@ -982,7 +846,7 @@ void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
 }
 // Keep each reason independent. In particular, gaining focus is neither a
 // restore event nor permission to resume after a system suspension.
-void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview = false) {
+void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview) {
   if (sdl.blurred) stopHaptics(sdl);
   shell.input().setWindowFocused(!sdl.blurred);
   const auto policy = shell.host().vm().unfocusedPolicy;
@@ -1002,12 +866,12 @@ void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview = fals
   if (blocked != sdl.backgrounded) applySuspension(sdl, shell, blocked);
 }
 
-void setLifecyclePaused(SDLState& sdl, runtime::RuntimeShell& shell, bool paused, bool preview = false) {
+void setLifecyclePaused(SDLState& sdl, runtime::RuntimeShell& shell, bool paused, bool preview) {
   sdl.suspended = paused;
   syncWindow(sdl, shell, preview);
 }
 
-[[maybe_unused]] void mobileWindowEvent(SDLState& sdl, runtime::RuntimeShell& shell, Uint8 event) {
+void mobileWindowEvent(SDLState& sdl, runtime::RuntimeShell& shell, Uint8 event) {
   switch (event) {
   case SDL_WINDOWEVENT_FOCUS_LOST:
   case SDL_WINDOWEVENT_HIDDEN:
@@ -1027,7 +891,7 @@ bool presentationDue(SDLState& sdl, double now) {
   return true;
 }
 
-void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected=false) {
+void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected) {
   clearControls(sdl,shell);
   if(shell.host().definition().gameHandlesPause) {
     if(disconnected) sdl.pendingSuspend=true;
@@ -1049,7 +913,7 @@ void deliverPendingSuspend(SDLState& sdl, runtime::RuntimeShell& shell) {
     shell.setActionDown(":suspend",false);
   }
 }
-void refreshControls(SDLState& sdl, runtime::RuntimeShell& shell, bool cancelled = false) {
+static void refreshControls(SDLState& sdl, runtime::RuntimeShell& shell, bool cancelled = false) {
   const auto key=[&](SDL_Keycode k){ return sdl.keys.count(k)>0; };
   const auto button=[&](Uint8 b){ return sdl.controllerButtons.count(b)>0; };
   const bool left=key(SDLK_a)||key(SDLK_LEFT)||button(SDL_CONTROLLER_BUTTON_DPAD_LEFT);
@@ -1069,7 +933,7 @@ void refreshControls(SDLState& sdl, runtime::RuntimeShell& shell, bool cancelled
   shell.setActionDown(":cancel",key(SDLK_BACKSPACE)||button(SDL_CONTROLLER_BUTTON_B));
 }
 
-std::string overlayText(std::string value) {
+static std::string overlayText(std::string value) {
   constexpr std::size_t maxLength = 36;
   if (value.size() > maxLength) {
     value.resize(maxLength);
@@ -1083,7 +947,7 @@ std::string overlayText(std::string value) {
   return value;
 }
 
-std::array<std::string_view, 7> glyphFor(char c) {
+static std::array<std::string_view, 7> glyphFor(char c) {
   switch (c) {
   case '0':
     return {"111", "101", "101", "101", "101", "101", "111"};
@@ -1162,7 +1026,7 @@ std::array<std::string_view, 7> glyphFor(char c) {
   }
 }
 
-void drawText(SDL_Renderer* renderer, const Transform& transform, const render::DrawCommand& command) {
+static void drawText(SDL_Renderer* renderer, const Transform& transform, const render::DrawCommand& command) {
   setColor(renderer, command.color.empty() ? "#fff" : command.color, command.filter);
   const float pixel = std::max(1.0f, static_cast<float>(command.scale) / 8.0f);
   float cursor = static_cast<float>(command.x);
@@ -1187,7 +1051,7 @@ void drawText(SDL_Renderer* renderer, const Transform& transform, const render::
 }
 
 #if GLYPH_HAS_SDL_TTF
-TTF_Font* ttfFont(FontAsset& font, int size) {
+static TTF_Font* ttfFont(FontAsset& font, int size) {
   if (font.path.empty()) {
     return nullptr;
   }
@@ -1204,7 +1068,7 @@ TTF_Font* ttfFont(FontAsset& font, int size) {
   return loaded;
 }
 
-bool drawTTFText(SDLState& sdl, const Transform& transform, const render::DrawCommand& command) {
+static bool drawTTFText(SDLState& sdl, const Transform& transform, const render::DrawCommand& command) {
   auto found = sdl.fonts.find(command.font);
   if (found == sdl.fonts.end()) {
     return false;
@@ -1235,7 +1099,7 @@ bool drawTTFText(SDLState& sdl, const Transform& transform, const render::DrawCo
 }
 #endif
 
-void drawReloadErrorOverlay(SDL_Renderer* renderer, int width, const std::string& error) {
+static void drawReloadErrorOverlay(SDL_Renderer* renderer, int width, const std::string& error) {
   if (error.empty()) {
     return;
   }
@@ -1266,7 +1130,7 @@ void drawReloadErrorOverlay(SDL_Renderer* renderer, int width, const std::string
   drawText(renderer, Transform{}, detail);
 }
 
-void drawCircle(SDL_Renderer* renderer, const Transform& transform, const render::DrawCommand& command) {
+static void drawCircle(SDL_Renderer* renderer, const Transform& transform, const render::DrawCommand& command) {
   setColor(renderer, command.color.empty() ? "#fff" : command.color, command.filter);
   const SDL_FPoint center = apply(transform, static_cast<float>(command.x), static_cast<float>(command.y));
   const int radius = static_cast<int>(std::abs(command.r * transform.a));
@@ -1279,7 +1143,7 @@ void drawCircle(SDL_Renderer* renderer, const Transform& transform, const render
   }
 }
 
-void drawLine(SDL_Renderer* renderer, const SDL_FPoint& a, const SDL_FPoint& b, float width) {
+static void drawLine(SDL_Renderer* renderer, const SDL_FPoint& a, const SDL_FPoint& b, float width) {
   width = std::max(1.0f, width);
   const float dx = b.x - a.x;
   const float dy = b.y - a.y;
@@ -1300,7 +1164,7 @@ void drawLine(SDL_Renderer* renderer, const SDL_FPoint& a, const SDL_FPoint& b, 
   }
 }
 
-int frameIndex(const StringInterner& interner, StringId frame) {
+static int frameIndex(const StringInterner& interner, StringId frame) {
   if (frame == 0) {
     return 0;
   }
@@ -1400,7 +1264,7 @@ static SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::Im
   return texture;
 }
 
-void renderCommands(SDLState& sdl, const StringInterner& interner,
+static void renderCommands(SDLState& sdl, const StringInterner& interner,
                     std::span<const render::DrawCommand> commands, const SceneViewport& viewport) {
   auto* destination = SDL_GetRenderTarget(sdl.renderer);
   std::vector<Transform> stack;
@@ -1690,7 +1554,7 @@ bool drawFrame(SDLState& sdl, bool logical, bool blackBars,
   return ok || direct();
 }
 
-Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y) {
+static Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y) {
   // SDL's logical renderer already remaps finger events into the normalized
   // viewport before SDL_PollEvent. Applying the window transform again moves
   // off-center touches whenever the display and scene have different aspects.
@@ -1699,7 +1563,7 @@ Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y) {
   return Vec2{x * width, y * height};
 }
 
-void setSwipeFromPointerRelease(runtime::RuntimeShell& shell, Vec2 pos) {
+static void setSwipeFromPointerRelease(runtime::RuntimeShell& shell, Vec2 pos) {
   const Vec2 start = shell.input().pointerStartPosition();
   const float dx = pos.x - start.x;
   const float dy = pos.y - start.y;
@@ -1712,7 +1576,7 @@ void setSwipeFromPointerRelease(runtime::RuntimeShell& shell, Vec2 pos) {
   }
 }
 
-media::Control normalizedControl(SDLState& sdl, media::Control c) {
+static media::Control normalizedControl(SDLState& sdl, media::Control c) {
   int w, h, width, height;
   SDL_RenderGetLogicalSize(sdl.renderer, &w, &h);
   if (!w || !h || SDL_GetRendererOutputSize(sdl.renderer, &width, &height) || !width || !height)
@@ -1722,7 +1586,7 @@ media::Control normalizedControl(SDLState& sdl, media::Control c) {
           c.w * fit.w / w / width, c.h * fit.h / h / height};
 }
 
-void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
+static void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
   using namespace media;
   auto& png = shell.host().vm().capture->png;
 #ifdef __EMSCRIPTEN__
@@ -1795,7 +1659,7 @@ void publishPNG(SDLState& sdl, runtime::RuntimeShell& shell) {
 }
 
 #ifndef __EMSCRIPTEN__
-bool pngPointer(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event) {
+static bool pngPointer(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event) {
   bool mouse = event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP;
   bool touch = event.type == SDL_FINGERDOWN || event.type == SDL_FINGERUP;
   if (!mouse && !touch) return false;
@@ -1837,7 +1701,7 @@ bool pngPointer(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& ev
 }
 #endif
 
-void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused = false) {
+void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused) {
   const bool input = (event.type >= SDL_KEYDOWN && event.type <= SDL_KEYUP) ||
                      (event.type >= SDL_MOUSEMOTION && event.type <= SDL_MOUSEWHEEL) ||
                      (event.type >= SDL_CONTROLLERAXISMOTION && event.type <= SDL_CONTROLLERBUTTONUP) ||
@@ -2110,7 +1974,7 @@ public:
   void presented() { SDL_GetRendererOutputSize(sdl.renderer, &width, &height); }
 };
 
-void cleanup(SDLState& sdl) {
+static void cleanup(SDLState& sdl) {
 #ifdef __MACOSX__
   if (sdl.nativeFocusClicks) SDL_DelEventWatch(recordMacFocus, &*sdl.nativeFocusClicks);
 #endif
@@ -2144,8 +2008,6 @@ void cleanup(SDLState& sdl) {
   }
   SDL_Quit();
 }
-
-} // namespace
 
 // Read only on a save request, before the game can release or reuse the slot.
 void bindImages(SDLState& sdl, script::VM& vm, profile::ImageStore& store) {
