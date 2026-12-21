@@ -156,6 +156,21 @@ void testFixedStepClocks() {
   require(shell.host().state().number == 0, "explicit reset clears shell time");
 }
 
+void testSceneLimit() {
+  auto root = runtimeTestRoot();
+  writeRuntimeFixture(root);
+  glyph::runtime::RuntimeShell shell(root / "index.glyph");
+  for (int i = 1; i < 32; ++i) {
+    shell.host().navigation().push("index.glyph");
+    require(shell.processNavigation(), "push within scene budget");
+  }
+  shell.host().navigation().push("index.glyph");
+  require(!shell.processNavigation() && shell.sceneDepth() == 32 &&
+          shell.statusError().find("depth limit") != std::string::npos, "reject excess push");
+  shell.host().navigation().pop();
+  require(shell.processNavigation() && shell.sceneDepth() == 31, "pop after rejected push");
+}
+
 void testNavigationRequests() {
   using namespace glyph;
   auto root = runtimeTestRoot();
@@ -595,6 +610,7 @@ void testRuntimeShellKeepsScenePausedAcrossNavigation() {
 int main() {
   try {
     testFixedStepClocks();
+    testSceneLimit();
     testNavigationRequests();
     testNavigationBoundaries();
     testFixedStepTrace();

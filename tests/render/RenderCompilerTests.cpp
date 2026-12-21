@@ -21,6 +21,25 @@ void requireNumber(double actual, double expected, const std::string& message) {
   require(std::fabs(actual - expected) < 0.000001, message);
 }
 
+void testRenderLimits() {
+  using glyph::script::Value;
+  glyph::script::VM vm;
+  glyph::render::RenderCompiler compiler(vm.interner());
+  for (bool deep : {true, false}) {
+    auto tree = Value::nil();
+    for (int i = 0; i < (deep ? 130 : 15); ++i)
+      tree = deep ? Value::vectorValue({tree}) : Value::vectorValue({tree, tree});
+    try {
+      compiler.compile(tree);
+      require(false, "expected render bound");
+    } catch (const glyph::script::RuntimeError& error) {
+      require(std::string(error.what()).find(deep ? "depth limit" : "node limit") != std::string::npos,
+              error.what());
+    }
+    require(compiler.compile(Value::nil()).empty(), "render budget resets after failure");
+  }
+}
+
 void testCaptureBoundary() {
   glyph::script::VM vm;
   glyph::render::RenderCompiler compiler(vm.interner());
@@ -159,6 +178,7 @@ void testNamedGridAtlasSource() {
 
 int main() {
   try {
+    testRenderLimits();
     testCaptureBoundary();
     testMilestoneAcceptance();
     testGroupAndPrimitiveCommands();

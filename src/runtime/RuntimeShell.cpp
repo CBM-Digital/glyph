@@ -229,6 +229,10 @@ bool RuntimeShell::processNavigation() {
   navigation.clear();
 
   if (command.type == game::NavigationCommandType::Push) {
+    if (scenes_.size() >= 32) {
+      navigationError_ = "Scene depth limit reached (32). Pop a scene before pushing another.";
+      return false;
+    }
     std::string error;
     const auto target = resolveScenePath(*assetSource_, currentScenePath(), command.target, error);
     std::unique_ptr<Scene> next;

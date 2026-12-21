@@ -20,7 +20,8 @@ RenderCompiler::RenderCompiler(StringInterner& interner, const assets::AssetMana
 
 std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) const {
   std::vector<DrawCommand> commands;
-  compileNode(root, commands);
+  Traversal traversal;
+  compileNode(root, commands, traversal, 0, false);
   using Type = DrawCommandType;
   bool boundary = false, cleared = false;
   int depth = 0;
@@ -36,23 +37,28 @@ std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) cons
   return commands;
 }
 
-void RenderCompiler::compileNode(const script::Value& node, std::vector<DrawCommand>& commands, bool inLighting) const {
+void RenderCompiler::compileNode(const script::Value& node, std::vector<DrawCommand>& commands,
+                                 Traversal& traversal, unsigned depth, bool inLighting) const {
+  if (depth >= 128) fail("render depth limit exceeded");
+  if (!traversal.remaining) fail("render node limit exceeded");
+  --traversal.remaining;
   if (node.kind == script::ValueKind::Nil) {
     return;
   }
   if (node.kind == script::ValueKind::Vector) {
     for (const auto& child : *node.vector()) {
-      compileNode(child, commands, inLighting);
+      compileNode(child, commands, traversal, depth + 1, inLighting);
     }
     return;
   }
   if (node.kind != script::ValueKind::Map) {
     fail("render node must be nil, vector, or map");
   }
-  compileNodeMap(node, commands, inLighting);
+  compileNodeMap(node, commands, traversal, depth, inLighting);
 }
 
-void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawCommand>& commands, bool inLighting) const {
+void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawCommand>& commands,
+                                 Traversal& traversal, unsigned depth, bool inLighting) const {
   const auto* tag = get(node, ":node");
   if (!tag || tag->kind != script::ValueKind::Keyword) fail("unknown render node type");
   const auto type = interner_.resolve(tag->id);
@@ -81,7 +87,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
     begin.color = stringField(node, ":ambient", "#555");
     begin.filter = ColorFilter::fromOptions(begin.color, 0, 1, 0);
     commands.push_back(begin);
-    for (const auto& child : childrenField(node)) compileNode(child, commands, true);
+    for (const auto& child : childrenField(node)) compileNode(child, commands, traversal, depth + 1, true);
     commands.push_back(DrawCommand{.type = DrawCommandType::EndLighting});
     return;
   }
@@ -108,14 +114,14 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
         numberField(node, ":hue", 0), numberField(node, ":contrast", 1),
         numberField(node, ":brightness", 0));
     const auto first = commands.size();
-    for (const auto& child : childrenField(node)) compileNode(child, commands, inLighting);
+    for (const auto& child : childrenField(node)) compileNode(child, commands, traversal, depth + 1, inLighting);
     for (auto i = first; i < commands.size(); ++i)
       commands[i].filter = filter.after(commands[i].filter);
     return;
   }
   if (type == ":group" || type == ":layer") {
     for (const auto& child : childrenField(node)) {
-      compileNode(child, commands, inLighting);
+      compileNode(child, commands, traversal, depth + 1, inLighting);
     }
     return;
   }
@@ -146,7 +152,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
   if (type == ":camera") {
     commands.push_back(compileCamera(node));
     for (const auto& child : childrenField(node)) {
-      compileNode(child, commands, inLighting);
+      compileNode(child, commands, traversal, depth + 1, inLighting);
     }
     commands.push_back(DrawCommand{.type = DrawCommandType::PopCamera});
     return;
@@ -154,7 +160,7 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
   if (type == ":transform") {
     commands.push_back(compileTransform(node));
     for (const auto& child : childrenField(node)) {
-      compileNode(child, commands, inLighting);
+      compileNode(child, commands, traversal, depth + 1, inLighting);
     }
     commands.push_back(DrawCommand{.type = DrawCommandType::PopTransform});
     return;

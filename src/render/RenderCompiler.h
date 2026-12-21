@@ -18,8 +18,11 @@ public:
   std::vector<DrawCommand> compile(const script::Value& root) const;
 
 private:
-  void compileNode(const script::Value& node, std::vector<DrawCommand>& commands, bool inLighting = false) const;
-  void compileNodeMap(const script::Value& node, std::vector<DrawCommand>& commands, bool inLighting = false) const;
+  struct Traversal {
+    std::size_t remaining = 16384;
+  };
+  void compileNode(const script::Value& node, std::vector<DrawCommand>& commands, Traversal& traversal, unsigned depth, bool inLighting) const;
+  void compileNodeMap(const script::Value& node, std::vector<DrawCommand>& commands, Traversal& traversal, unsigned depth, bool inLighting) const;
   DrawCommand compileClear(const script::Value& node) const;
   DrawCommand compileRect(const script::Value& node) const;
   DrawCommand compileCircle(const script::Value& node) const;
