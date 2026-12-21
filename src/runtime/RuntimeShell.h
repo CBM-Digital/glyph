@@ -42,7 +42,6 @@ public:
   const profile::ProfileStore& profile() const { return *profile_; }
   void beginFrame();
   void advance(double deltaSeconds, const StepHooks& hooks = {});
-  // Compatibility for SDL callers still activating scenes explicitly at frame end.
   void tick(double deltaSeconds);
   std::vector<render::DrawCommand> renderView();
   void endFrame();
@@ -93,7 +92,6 @@ private:
   };
 
   game::ReloadResult loadSources(Scene& scene, std::optional<game::ReloadMode> reload) const;
-  void runSteps(double deltaSeconds, const StepHooks* hooks);
   void transition(const StepHooks& hooks);
   Scene& currentScene();
   const Scene& currentScene() const;

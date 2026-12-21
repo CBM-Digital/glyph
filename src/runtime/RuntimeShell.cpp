@@ -158,12 +158,25 @@ void RuntimeShell::setProfile(std::shared_ptr<profile::ProfileStore> profile) {
 
 void RuntimeShell::beginFrame() { host().input().beginFrame(); }
 
-void RuntimeShell::tick(double deltaSeconds) { runSteps(deltaSeconds, nullptr); }
+void RuntimeShell::tick(double deltaSeconds) { advance(deltaSeconds); }
 
 void RuntimeShell::advance(double deltaSeconds, const StepHooks& hooks) {
   // Menu navigation can be requested while paused or before a full step accrues.
   transition(hooks);
-  runSteps(deltaSeconds, &hooks);
+  if (paused_) return;
+  constexpr double dt = game::GameHost::fixedDt;
+  accumulator_ += deltaSeconds;
+  while (accumulator_ >= dt) {
+    host().fixedUpdate();
+    accumulator_ -= dt;
+    if (hooks.afterUpdate) hooks.afterUpdate();
+    transition(hooks);
+    if (paused_) {
+      // Do not replay paused ticks on resume. Keep only the fractional carry.
+      accumulator_ = std::fmod(accumulator_, dt);
+      break;
+    }
+  }
 }
 
 void RuntimeShell::transition(const StepHooks& hooks) {
@@ -172,25 +185,6 @@ void RuntimeShell::transition(const StepHooks& hooks) {
   if (!navigationError_.empty() && hooks.onNavigationDiagnostic)
     hooks.onNavigationDiagnostic(navigationError_);
   if (changed && hooks.onSceneActivated) hooks.onSceneActivated();
-}
-
-void RuntimeShell::runSteps(double deltaSeconds, const StepHooks* hooks) {
-  if (paused_) return;
-  constexpr double dt = game::GameHost::fixedDt;
-  accumulator_ += deltaSeconds;
-  while (accumulator_ >= dt) {
-    host().fixedUpdate();
-    accumulator_ -= dt;
-    if (hooks) {
-      if (hooks->afterUpdate) hooks->afterUpdate();
-      transition(*hooks);
-    }
-    if (paused_) {
-      // Do not replay paused ticks on resume. Keep only the fractional carry.
-      accumulator_ = std::fmod(accumulator_, dt);
-      break;
-    }
-  }
 }
 
 std::vector<render::DrawCommand> RuntimeShell::renderView() { return host().renderView(); }

@@ -416,7 +416,7 @@ void testRuntimeShellLoadsFramesInputAndNavigation() {
   shell.setPointerDown(true, glyph::Vec2{42.0f, 5.0f});
   shell.setActionDown(":tap", true);
   shell.tick(glyph::game::GameHost::fixedDt);
-  require(shell.processNavigation(), "tap-driven navigation activates next scene");
+  require(shell.sceneDepth() == 2, "tap-driven navigation activates next scene");
   shell.endFrame();
 
   require(shell.sceneDepth() == 2, "scene stack pushes");
@@ -480,7 +480,7 @@ void testRuntimeShellLoadsFromAbstractAssetSource() {
   shell.beginFrame();
   shell.setActionDown(":tap", true);
   shell.tick(glyph::game::GameHost::fixedDt);
-  require(shell.processNavigation(), "abstract source navigation works");
+  require(shell.sceneDepth() == 2, "abstract source navigation works");
   shell.endFrame();
 
   require(shell.currentScenePath() == "next.glyph", "abstract source switches scene path");
@@ -567,10 +567,10 @@ void testRuntimeShellKeepsScenePausedAcrossNavigation() {
   glyph::runtime::RuntimeShell shell(root / "index.glyph");
 
   shell.beginFrame();
-  shell.setActionDown(":tap", true);
-  shell.tick(glyph::game::GameHost::fixedDt);
   shell.pause();
-  require(shell.processNavigation(), "queued navigation can activate while paused");
+  shell.host().navigation().push("next.glyph");
+  shell.tick(0);
+  require(shell.sceneDepth() == 2, "queued navigation can activate while paused");
   shell.endFrame();
 
   require(shell.paused(), "runtime stays paused after navigation");
