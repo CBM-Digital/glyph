@@ -374,6 +374,24 @@ An entry path is relative to the project root. Starting at the suite's directory
 | `[:cancel]` | Cancel a pointer contact. |
 | `[:frame [:press :jump] [:axis :move-x 1]]` | Apply several single-tick events before the same update. |
 
+## Profiling frames
+
+Press **F3** in the SDL player to toggle the profiler, or launch with `GLYPH_PROFILER=1`. Embedded hosts can call `SDLSession::setProfilerEnabled(true)`. After starting a browser player, call `mod.ccall("glyph_profiler", null, ["number"], [1])` on its Emscripten module. Pass zero to disable it.
+
+The panel shows the previous completed frame. The graph tracks up to 120 intervals between presentations, newest on the right, with a 16.67 ms reference line. P95 is the 95th percentile of those intervals. Intervals include time spent waiting and drawing the panel. Stage timings are elapsed milliseconds on the CPU. Draw covers SDL submission and game overlays. Present can include vsync waits. Neither measures GPU execution directly.
+
+Update sums fixed ticks. View measures script construction of the render tree. Compile converts that tree into draw commands. Steps and slots show VM evaluation and collection budget consumption across update and view. Slots count logical work and cannot be converted directly to heap bytes.
+
+Text shows per-frame SDL_ttf cache hits and misses plus estimated resident KiB. Moving a label reuses its texture. A different string, font, pixel size or filtered color requires a matching entry. Each renderer keeps up to 128 labels within a 4 MiB budget for RGBA pixels and text keys. Actual driver memory may differ. Resource release and texture resets empty the cache.
+
+For CSV output without a window, run
+
+```bash
+build/glyph --profile tests/benchmarks/dots/game.glyph --frames 600 > dots.csv
+```
+
+This runs one fixed step per frame without sleeping or polling input. It includes the first frame and defaults to 600 frames. CSV rows include update, view and compile times, ticks, VM work, command count and scene depth. Use the live panel for rendering and presentation costs. See the [benchmark guide](tests/benchmarks/README.md) for allocation and browser comparisons.
+
 ## Headless Mode
 
 Use `--run` when you want a deterministic command-line summary instead of a window. `--frames` controls how many fixed `1/60` update steps execute.
