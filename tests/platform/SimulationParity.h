@@ -1,5 +1,60 @@
 // Included by SDLInputTests.cpp. The CLI writes reference data into a private
 // copy of tests/parity before invoking this display-free SDL path.
+// Run against the same hidden renderer and disposable bundle as the parity cases.
+static void testCaptureNavigation(platform::SDLState& sdl, const std::filesystem::path& root) {
+  runtime::RuntimeShell shell(root / "game.glyph");
+  profile::ImageStore images({}, ":root");
+  const auto advance = [&] { platform::advanceSimulation(sdl, shell, images, {}, 0); };
+  const auto present = [&](const char* world) {
+    auto& vm = shell.host().vm();
+    auto commands = render::RenderCompiler(vm.interner()).compile(vm.evalSource(world));
+    platform::presentScene(sdl, vm, commands, false, false, [] {});
+  };
+  SDL_RenderSetLogicalSize(sdl.renderer, 32, 32);
+  advance();
+  present(R"((group (clear "#bb2244") (capture-boundary)))");
+  auto& parent = shell.host().vm();
+  auto photo = parent.evalSource("(capture-frame)").image();
+  if (!photo) throw std::runtime_error("missing parent capture");
+  const auto pixels = parent.capture->read(photo);
+  auto& png = parent.capture->png;
+  const auto token = png.prepare(pixels, 1);
+  png.step();
+  png.routes = media::Share;
+  const media::Control button{media::Share, 0, 0, 16, 16};
+  if (!png.arm(token, button)) throw std::runtime_error("cannot arm parent export");
+  platform::publishPNG(sdl, shell);
+  auto transfer = sdl.png.handoff = png.begin(button);
+  if (!transfer) throw std::runtime_error("cannot start parent export");
+
+  shell.host().navigation().push("child.glyph");
+  advance();
+  present(R"((group (clear "#113355") (capture-boundary)))");
+  auto& child = shell.host().vm();
+  auto& other = child.capture->png;
+  if (other.prepare(pixels, 1) != token) throw std::runtime_error("expected same token across scenes");
+  other.step();
+  other.routes = media::Share;
+  other.arm(token, button);
+  shell.setActionDown(":confirm", true);
+  transfer->result = media::Result::Unsupported;
+  advance();
+  if (sdl.png.handoff || other.status(token) != media::Result::Ready || other.controls.empty() ||
+      !shell.input().held(child.interner().intern(":confirm")))
+    throw std::runtime_error("late parent export disturbed child controls");
+
+  shell.host().navigation().pop();
+  advance();
+  if (png.status(token) != media::Result::Unsupported || parent.capture->live != photo ||
+      pixels.rgba.empty() || parent.capture->read(photo).rgba != pixels.rgba)
+    throw std::runtime_error("lost pinned frame or export result on return to parent");
+  parent.defineGlobal("photo", script::Value::imageValue(photo));
+  if (!parent.evalSource("(image-release! photo)").boolean || !parent.capture->read(photo).rgba.empty())
+    throw std::runtime_error("released capture remained readable");
+  sdl.capture.reset();
+  platform::clearLoadedAssets(sdl);
+}
+
 static void testSimulationParity(const std::filesystem::path& root) {
   SDL_SetMainReady();
   SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
@@ -15,6 +70,7 @@ static void testSimulationParity(const std::filesystem::path& root) {
 #else
   if (!sdl.output.audioDevice) throw std::runtime_error(SDL_GetError());
 #endif
+  testCaptureNavigation(sdl, root);
   const auto read = [&](const char* path) {
     std::ifstream input(root / path);
     if (!input) throw std::runtime_error(path);

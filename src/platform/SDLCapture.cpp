@@ -70,9 +70,12 @@ void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
     if (png.transfer == sdl.png.handoff && sdl.png.handoff->result == Result::Unsupported)
       png.routes &= ~unsigned(png.lastRoute);
 #endif
-    clearControls(sdl, shell);
+    // Equal numeric tokens in different VMs do not identify the same export.
+    if (png.transfer == sdl.png.handoff) {
+      clearControls(sdl, shell);
+      sdl.png.ignoreUntil = SDL_GetTicks64() + 350;
+    }
     sdl.png.handoff.reset();
-    sdl.png.ignoreUntil = SDL_GetTicks64() + 350;
   }
 #ifdef __EMSCRIPTEN__
   if (png.routes && !sdl.png.handoff)

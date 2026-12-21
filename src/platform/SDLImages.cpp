@@ -1,0 +1,112 @@
+#include "platform/SDLInternal.h"
+
+#include <algorithm>
+#include <stdexcept>
+#include <utility>
+
+namespace glyph::platform {
+
+void CaptureTargets::releaseTextures() {
+  for (auto& entry : uploaded) SDL_DestroyTexture(entry.second);
+  uploaded.clear();
+  for (auto& slot : slots)
+    if (slot) SDL_DestroyTexture(std::exchange(slot, nullptr));
+}
+
+void CaptureTargets::activate(const std::shared_ptr<script::CaptureState>& scene) {
+  if (owner == scene) return;
+  if (owner) {
+    // A stacked scene may resume before it renders again. Keep just its live
+    // target. Loaded images and previews can be uploaded again from CPU pixels.
+    if (owner->live && owner->pinned >= 0) {
+      const auto i = owner->pinned;
+      suspended.push_back({owner, {slots[i], SDL_DestroyTexture}, margins[i]});
+      slots[i] = nullptr;
+    }
+    owner->presented = -1;
+    owner->read = {};
+    owner->store = nullptr;
+    releaseTextures();
+  }
+  owner = scene;
+  std::erase_if(suspended, [&](auto& frame) {
+    auto previous = frame.scene.lock();
+    if (!previous || !previous->live) return true;
+    if (previous != scene) return false;
+    slots[scene->pinned] = frame.texture.release();
+    margins[scene->pinned] = frame.margin;
+    return true;
+  });
+}
+
+void CaptureTargets::reset() {
+  const auto invalidate = [](const std::shared_ptr<script::CaptureState>& scene) {
+    if (!scene) return;
+    *scene = {};
+    scene->unavailable = scene->error = ":context-lost";
+  };
+  invalidate(owner);
+  for (auto& frame : suspended) invalidate(frame.scene.lock());
+  suspended.clear();
+  releaseTextures();
+  owner.reset();
+}
+
+void CaptureTargets::releaseUnusedImages() {
+  const auto& state = *owner;
+  std::erase_if(uploaded, [&](const auto& entry) {
+    if (entry.first == state.loaded || state.previews.contains(entry.first)) return false;
+    SDL_DestroyTexture(entry.second);
+    return true;
+  });
+}
+
+SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::ImageHandle>& handle) {
+  auto& targets = sdl.capture;
+  auto& state = *targets.owner;
+  if (handle && handle == state.live) return targets.slots[state.pinned];
+  auto preview = state.previews.find(handle);
+  if (!handle || (handle != state.loaded && preview == state.previews.end())) {
+    state.error = ":invalid-image";
+    return nullptr;
+  }
+  if (auto found = targets.uploaded.find(handle); found != targets.uploaded.end()) return found->second;
+  const auto& pixels = handle == state.loaded ? state.pixels : preview->second;
+  auto* texture = SDL_CreateTexture(sdl.renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
+                                    pixels.width, pixels.height);
+  if (texture && (SDL_UpdateTexture(texture, nullptr, pixels.rgba.data(), pixels.width * 4) ||
+                  SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE) ||
+                  SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest))) {
+    SDL_DestroyTexture(texture);
+    texture = nullptr;
+  }
+  if (texture) targets.uploaded.emplace(handle, texture);
+  else state.error = ":unavailable";
+  return texture;
+}
+
+// Read only on a save request, before the game can release or reuse the slot.
+void bindImages(SDLState& sdl, script::VM& vm, profile::ImageStore& store) {
+  sdl.capture.activate(vm.capture);
+  auto& state = *vm.capture;
+  state.supported = SDL_RenderTargetSupported(sdl.renderer);
+  state.store = &store;
+  state.read = [&sdl, &state](const std::shared_ptr<script::ImageHandle>& handle) -> profile::Pixels {
+    if (!handle) return {};
+    if (handle == state.loaded) return state.pixels;
+    if (handle != state.live || state.pinned < 0 || sdl.capture.owner.get() != &state) return {};
+    auto* texture = sdl.capture.slots[state.pinned];
+    profile::Pixels image;
+    if (!texture || SDL_QueryTexture(texture, nullptr, nullptr, &image.width, &image.height))
+      throw std::runtime_error(SDL_GetError());
+    image.rgba.resize(size_t(image.width) * image.height * 4);
+    auto* previous = SDL_GetRenderTarget(sdl.renderer);
+    if (SDL_SetRenderTarget(sdl.renderer, texture)) throw std::runtime_error(SDL_GetError());
+    int status = SDL_RenderReadPixels(sdl.renderer, nullptr, SDL_PIXELFORMAT_RGBA32,
+                                      image.rgba.data(), image.width * 4);
+    if (SDL_SetRenderTarget(sdl.renderer, previous) || status) throw std::runtime_error(SDL_GetError());
+    return image;
+  };
+}
+
+} // namespace glyph::platform

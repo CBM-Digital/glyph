@@ -6,10 +6,10 @@
 #include "platform/SDLInput.h"
 #include "platform/SDLAudio.h"
 #include "platform/SDLFeedback.h"
+#include "platform/SDLCapture.h"
 #include "runtime/RuntimeShell.h"
 
 #include <SDL.h>
-#include "platform/SDLCapture.h"
 #if GLYPH_HAS_SDL_TTF
 #include <SDL_ttf.h>
 #endif
@@ -95,7 +95,18 @@ struct CaptureTargets {
   std::map<std::shared_ptr<script::ImageHandle>, SDL_Texture*> uploaded;
   Color margins[2]{};
 
+  void activate(const std::shared_ptr<script::CaptureState>& scene);
+  void releaseUnusedImages();
   void reset();
+
+private:
+  struct PinnedFrame {
+    std::weak_ptr<script::CaptureState> scene;
+    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture;
+    Color margin;
+  };
+  std::vector<PinnedFrame> suspended;
+  void releaseTextures();
 };
 
 struct LiveReload {
@@ -135,6 +146,7 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
                        const SDLAppOptions& options, double dt);
 void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt);
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused = false);
+SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::ImageHandle>& handle);
 void bindImages(SDLState& sdl, script::VM& vm, profile::ImageStore& store);
 
 SDL_Rect fittedViewport(int width, int height, int logicalW, int logicalH, bool integerScale);
