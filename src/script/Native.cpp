@@ -1026,6 +1026,7 @@ void registerCoreNatives(VM& vm) {
   define(vm, "assoc", nativeAssoc, 3, -1);
   define(vm, "assoc-in", nativeAssocIn, 3, 3);
   define(vm, "update", nativeUpdate, 3, -1);
+  define(vm, "core/update", nativeUpdate, 3, -1);
   define(vm, "update-in", nativeUpdateIn, 3, -1);
   define(vm, "keys", nativeKeys, 1, 1);
   define(vm, "values", nativeValues, 1, 1);

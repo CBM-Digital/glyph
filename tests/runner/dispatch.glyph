@@ -1,0 +1,10 @@
+(game dispatch :title "Dispatch" :size [100 100] :initial initial :update update :view view)
+(def initial {:direct 1 :alias 2 :legacy 3})
+
+(defn update [dt state]
+  (let [change core/update
+        a (core/update state :direct + 10)
+        b (change a :alias (fn [x] (* 2 x)))]
+    (update b :legacy + 1)))
+
+(defn view [state] empty)
