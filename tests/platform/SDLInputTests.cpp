@@ -890,6 +890,14 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
   send(SDLK_F5);
   shell.tick(game::GameHost::fixedDt);
   check(shell.paused() && sdl.lifecycle.userPaused && state() == 0, "F5 resets without unpausing");
+
+  send(SDLK_ESCAPE);
+  shell.host().vm().evalSource("(haptic/play :heavy)");
+  platform::processHaptics(sdl, shell);
+  fs::last_write_time(file, brokenTime + std::chrono::seconds(4));
+  platform::pollReload(sdl, shell, 0.25);
+  check(state() == 10 && feedback == std::vector<Uint32>{25, 0, 100, 0},
+        "preserving live reload must also stop the outgoing pulse");
   platform::clearLoadedAssets(sdl);
   fs::remove_all(root);
 }
