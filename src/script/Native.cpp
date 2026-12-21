@@ -395,8 +395,10 @@ Value nativeMap(VM& vm, const std::vector<Value>& args) {
   vm.chargeCollection(values.size());
   std::vector<Value> results;
   results.reserve(values.size());
+  std::vector<Value> argument(1);
   for (const auto& value : values) {
-    results.push_back(callFunction(vm, args[1], {value}));
+    argument.front() = value;
+    results.push_back(vm.call(args[1], argument));
   }
   return Value::vectorValue(std::move(results));
 }
@@ -405,8 +407,11 @@ Value nativeFilter(VM& vm, const std::vector<Value>& args) {
   const auto& values = vectorArg(args[0]);
   vm.chargeCollection(values.size());
   std::vector<Value> results;
+  results.reserve(values.size());
+  std::vector<Value> argument(1);
   for (const auto& value : values) {
-    if (isTruthy(callFunction(vm, args[1], {value}))) {
+    argument.front() = value;
+    if (isTruthy(vm.call(args[1], argument))) {
       results.push_back(value);
     }
   }
@@ -417,8 +422,11 @@ Value nativeRemove(VM& vm, const std::vector<Value>& args) {
   const auto& values = vectorArg(args[0]);
   vm.chargeCollection(values.size());
   std::vector<Value> results;
+  results.reserve(values.size());
+  std::vector<Value> argument(1);
   for (const auto& value : values) {
-    if (!isTruthy(callFunction(vm, args[1], {value}))) {
+    argument.front() = value;
+    if (!isTruthy(vm.call(args[1], argument))) {
       results.push_back(value);
     }
   }
@@ -426,8 +434,10 @@ Value nativeRemove(VM& vm, const std::vector<Value>& args) {
 }
 
 Value nativeAny(VM& vm, const std::vector<Value>& args) {
+  std::vector<Value> argument(1);
   for (const auto& value : vectorArg(args[0])) {
-    if (isTruthy(callFunction(vm, args[1], {value}))) {
+    argument.front() = value;
+    if (isTruthy(vm.call(args[1], argument))) {
       return Value::booleanValue(true);
     }
   }
@@ -435,8 +445,10 @@ Value nativeAny(VM& vm, const std::vector<Value>& args) {
 }
 
 Value nativeAll(VM& vm, const std::vector<Value>& args) {
+  std::vector<Value> argument(1);
   for (const auto& value : vectorArg(args[0])) {
-    if (!isTruthy(callFunction(vm, args[1], {value}))) {
+    argument.front() = value;
+    if (!isTruthy(vm.call(args[1], argument))) {
       return Value::booleanValue(false);
     }
   }
@@ -444,8 +456,10 @@ Value nativeAll(VM& vm, const std::vector<Value>& args) {
 }
 
 Value nativeFind(VM& vm, const std::vector<Value>& args) {
+  std::vector<Value> argument(1);
   for (const auto& value : vectorArg(args[0])) {
-    if (isTruthy(callFunction(vm, args[1], {value}))) {
+    argument.front() = value;
+    if (isTruthy(vm.call(args[1], argument))) {
       return value;
     }
   }
