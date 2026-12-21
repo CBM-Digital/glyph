@@ -18,7 +18,7 @@ void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell) {
   if (!pending) return;
   const auto pulse = *pending;
   pending.reset();
-  if (!pulse.milliseconds || shell.paused() || sdl.lifecycle.backgrounded || sdl.lifecycle.blurred || sdl.handoff) {
+  if (!pulse.milliseconds || shell.paused() || sdl.lifecycle.backgrounded || sdl.lifecycle.blurred || sdl.png.handoff) {
     stopHaptics(sdl);
     return;
   }

@@ -2,9 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-#endif
 
 namespace glyph::platform {
 
@@ -39,11 +36,7 @@ void closeController(SDLState& sdl) {
 void clearDeviceControls(SDLState& sdl, runtime::RuntimeShell& shell) {
   stopHaptics(sdl);
   shell.host().vm().pendingHaptic.reset();
-  sdl.input.pngDown.reset();
-  shell.host().vm().capture->png.disarm();
-#ifdef __EMSCRIPTEN__
-  EM_ASM({ Module.png?.clear(); });
-#endif
+  cancelPNG(sdl, shell);
   sdl.input.keys.clear();
   sdl.input.controllerButtons.clear();
   sdl.input.activeFinger.reset();
@@ -83,7 +76,7 @@ static void refreshControls(SDLState& sdl, runtime::RuntimeShell& shell, bool ca
   shell.setActionDown(":cancel", key(SDLK_BACKSPACE) || button(SDL_CONTROLLER_BUTTON_B));
 }
 
-static Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y) {
+Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y) {
   // SDL's logical renderer already remaps finger events into the normalized
   // viewport before SDL_PollEvent. Applying the window transform again moves
   // off-center touches whenever the display and scene have different aspects.
@@ -105,36 +98,6 @@ static void setSwipeFromPointerRelease(runtime::RuntimeShell& shell, Vec2 pos) {
   }
 }
 
-#ifndef __EMSCRIPTEN__
-static bool pngPointer(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event) {
-  bool mouse = event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP;
-  bool touch = event.type == SDL_FINGERDOWN || event.type == SDL_FINGERUP;
-  if (!mouse && !touch) return false;
-  if (SDL_GetTicks64() < sdl.input.ignorePNGUntil) return true;
-  if (mouse && (event.button.button != SDL_BUTTON_LEFT || event.button.which == SDL_TOUCH_MOUSEID))
-    return false;
-  auto& png = shell.host().vm().capture->png;
-  Vec2 pos = mouse ? Vec2{float(event.button.x), float(event.button.y)}
-                   : normalizedTouchToLogical(sdl, event.tfinger.x, event.tfinger.y);
-  auto hit = png.hit(pos.x, pos.y);
-  const auto finger = mouse ? std::optional<SDL_FingerID>{} : std::optional{event.tfinger.fingerId};
-  if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_FINGERDOWN) {
-    if (sdl.input.pngDown) return true;
-    if (!hit || sdl.lifecycle.userPaused || sdl.input.mouseDown || sdl.input.activeFinger) return false;
-    sdl.input.pngDown = hit;
-    sdl.input.pngToken = png.token;
-    sdl.input.pngFinger = finger;
-    return true;
-  }
-  if (!sdl.input.pngDown) return false;
-  if (sdl.input.pngFinger != finger) return true;
-  auto pressed = sdl.input.pngDown;
-  sdl.input.pngDown.reset();
-  if (pressed == hit && png.token == sdl.input.pngToken) beginPNGExport(sdl, shell, *hit);
-  return true;
-}
-#endif
-
 static void pauseMenuPointer(SDLState& sdl, runtime::RuntimeShell& shell, float y, bool& running) {
   if (y >= 150 && y < 192)
     resumeFromMenu(sdl, shell);
@@ -150,7 +113,7 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
                      (event.type >= SDL_MOUSEMOTION && event.type <= SDL_MOUSEWHEEL) ||
                      (event.type >= SDL_CONTROLLERAXISMOTION && event.type <= SDL_CONTROLLERBUTTONUP) ||
                      (event.type >= SDL_FINGERDOWN && event.type <= SDL_FINGERMOTION);
-  if (input && (sdl.lifecycle.blurred || sdl.lifecycle.backgrounded || sdl.handoff)) return;
+  if (input && (sdl.lifecycle.blurred || sdl.lifecycle.backgrounded || sdl.png.handoff)) return;
   if (consumeFocusClick(sdl, shell, event)) return;
 #ifndef __EMSCRIPTEN__
   if (input && pngPointer(sdl, shell, event)) return;

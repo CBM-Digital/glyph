@@ -35,13 +35,6 @@
 #include <vector>
 
 namespace glyph::platform {
-#if defined(__MACOSX__) || defined(__IPHONEOS__)
-void appleExport(SDL_Window*, media::Control, const profile::Bytes&, std::shared_ptr<media::Transfer>);
-#elif defined(__ANDROID__)
-bool androidCanShare();
-void androidShare(const profile::Bytes&, media::Transfer&);
-void androidPoll(media::Transfer&);
-#endif
 constexpr float pi = 3.14159265358979323846f;
 
 struct Transform {
@@ -1101,108 +1094,6 @@ bool drawFrame(SDLState& sdl, bool logical, bool blackBars,
   return drawFrameImpl(sdl, logical, blackBars, commands, std::ref(draw));
 }
 
-static media::Control normalizedControl(SDLState& sdl, media::Control c) {
-  int w, h, width, height;
-  SDL_RenderGetLogicalSize(sdl.renderer, &w, &h);
-  if (!w || !h || SDL_GetRendererOutputSize(sdl.renderer, &width, &height) || !width || !height)
-    return {};
-  auto fit = fittedViewport(width, height, w, h, SDL_RenderGetIntegerScale(sdl.renderer));
-  return {c.route, (fit.x + c.x * fit.w / w) / width, (fit.y + c.y * fit.h / h) / height,
-          c.w * fit.w / w / width, c.h * fit.h / h / height};
-}
-
-static void advancePNG(SDLState& sdl, runtime::RuntimeShell& shell) {
-  using namespace media;
-  auto& png = shell.host().vm().capture->png;
-#ifdef __EMSCRIPTEN__
-  int status = EM_ASM_INT({ return Module.png?.result || 0; });
-  if (status) {
-    if (!sdl.handoff) sdl.handoff = png.transfer = std::make_shared<Transfer>();
-    if (status != int(Result::Busy)) {
-      sdl.handoff->result = Result(status);
-      EM_ASM({ Module.png.result = 0; });
-    }
-  }
-#elif defined(__ANDROID__)
-  if (sdl.handoff) androidPoll(*sdl.handoff);
-#endif
-#ifdef GLYPH_DESKTOP_EXPORT
-  if (sdl.exporter && sdl.handoff) sdl.exporter->poll();
-#endif
-  if (sdl.handoff && sdl.handoff->result != Result::Busy) {
-#ifdef GLYPH_DESKTOP_EXPORT
-    if (png.transfer == sdl.handoff && sdl.handoff->result == Result::Unsupported)
-      png.routes &= ~unsigned(png.lastRoute);
-#endif
-    clearControls(sdl, shell);
-    sdl.handoff.reset();
-    sdl.input.ignorePNGUntil = SDL_GetTicks64() + 350;
-  }
-#ifdef __EMSCRIPTEN__
-  if (png.routes && !sdl.handoff)
-    png.routes = EM_ASM_INT({ return Module.png?.routes(Module.png.file) || 0; });
-#endif
-  if (png.status(png.token) != Result::Preparing) return;
-  png.step();
-  if (png.status(png.token) != Result::Ready) return;
-#ifdef __EMSCRIPTEN__
-  png.routes = EM_ASM_INT({
-    const bridge = Module.png;
-    if (!bridge || typeof File === 'undefined') return 0;
-    bridge.file = new File([HEAPU8.subarray($0, $0 + $1)], "Image.png", {type:"image/png", lastModified:0});
-    return bridge.routes(bridge.file);
-  }, png.bytes.data(), png.bytes.size());
-#elif defined(__MACOSX__)
-  png.routes = Share | File;
-#elif defined(__IPHONEOS__)
-  png.routes = Share;
-#elif defined(__ANDROID__)
-  png.routes = androidCanShare() ? Share : None;
-#elif defined(GLYPH_DESKTOP_EXPORT)
-  if (!sdl.exporter) sdl.exporter = desktopExport(sdl.window);
-  if (sdl.exporter) png.routes = sdl.exporter->routes();
-#endif
-  if (!png.routes) png.unsupported();
-}
-
-void publishPNG(SDLState& sdl, runtime::RuntimeShell& shell) {
-  auto& png = shell.host().vm().capture->png;
-  if (shell.paused() || sdl.lifecycle.blurred || sdl.lifecycle.backgrounded || sdl.handoff) png.disarm();
-  png.visible = png.controls;
-#ifdef __EMSCRIPTEN__
-  EM_ASM({
-    if (Module.png) {
-      Module.png.controls = [];
-      if (!$0) Module.png.file = null;
-    }
-  }, png.routes);
-  for (auto c : png.visible) {
-    auto r = normalizedControl(sdl, c);
-    EM_ASM({ Module.png.controls.push({route:$0,x:$1,y:$2,w:$3,h:$4}); }, int(r.route), r.x,r.y,r.w,r.h);
-  }
-#endif
-}
-
-#ifndef __EMSCRIPTEN__
-void beginPNGExport(SDLState& sdl, runtime::RuntimeShell& shell, media::Control hit) {
-  auto& png = shell.host().vm().capture->png;
-  auto done = png.begin(hit);
-  if (!done) return;
-  sdl.handoff = done;
-  clearControls(sdl, shell);
-#if defined(__MACOSX__) || defined(__IPHONEOS__)
-  appleExport(sdl.window, normalizedControl(sdl, hit), png.bytes, done);
-#elif defined(__ANDROID__)
-  androidShare(png.bytes, *done);
-#elif defined(GLYPH_DESKTOP_EXPORT)
-  if (sdl.exporter) sdl.exporter->start(hit.route, png.bytes, done);
-  else done->result = media::Result::Unsupported;
-#else
-  done->result = media::Result::Unsupported;
-#endif
-}
-#endif
-
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused) {
   if (consumeLifecycleEvent(sdl, shell, event, runUnfocused)) return;
   switch (event.type) {
@@ -1287,9 +1178,7 @@ static void cleanup(SDLState& sdl) {
   if (sdl.renderer) {
     SDL_DestroyRenderer(sdl.renderer);
   }
-#ifdef GLYPH_DESKTOP_EXPORT
-  sdl.exporter.reset();
-#endif
+  closePNG(sdl);
   if (sdl.window) {
     SDL_DestroyWindow(sdl.window);
   }

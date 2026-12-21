@@ -9,9 +9,7 @@
 #include "runtime/RuntimeShell.h"
 
 #include <SDL.h>
-#ifdef GLYPH_DESKTOP_EXPORT
-#include "platform/DesktopExport.h"
-#endif
+#include "platform/SDLCapture.h"
 #if GLYPH_HAS_SDL_TTF
 #include <SDL_ttf.h>
 #endif
@@ -109,10 +107,7 @@ struct LiveReload {
 struct SDLState {
   std::optional<LiveReload> reload;
   CaptureTargets capture;
-#ifdef GLYPH_DESKTOP_EXPORT
-  std::unique_ptr<DesktopExport> exporter;
-#endif
-  std::shared_ptr<media::Transfer> handoff;
+  PNGSession png;
   LightingCache lighting;
   SDL_Texture* softwareFrame = nullptr;
   SDL_Window* window = nullptr;
@@ -140,8 +135,6 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
                        const SDLAppOptions& options, double dt);
 void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt);
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused = false);
-void beginPNGExport(SDLState& sdl, runtime::RuntimeShell& shell, media::Control hit);
-void publishPNG(SDLState& sdl, runtime::RuntimeShell& shell);
 void bindImages(SDLState& sdl, script::VM& vm, profile::ImageStore& store);
 
 SDL_Rect fittedViewport(int width, int height, int logicalW, int logicalH, bool integerScale);

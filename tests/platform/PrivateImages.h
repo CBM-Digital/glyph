@@ -91,12 +91,12 @@ void testPrivateImages(platform::SDLState& sdl) {
       down.button.y = 55;
       bool running = true;
       platform::consumeEvent(sdl, shell, down, running);
-      require(bool(sdl.input.pngDown), "press missed");
+      require(bool(sdl.png.pressed), "press missed");
       platform::setLifecyclePaused(sdl, shell, true);
       platform::setLifecyclePaused(sdl, shell, false);
       down.type = SDL_MOUSEBUTTONUP;
       platform::consumeEvent(sdl, shell, down, running);
-      require(!sdl.input.pngDown && !sdl.handoff && !shell.input().pointerReleased(), "orphan export release");
+      require(!sdl.png.pressed && !sdl.png.handoff && !shell.input().pointerReleased(), "orphan export release");
       expect("(png-control! p :share 50 50 20 20)");
       platform::publishPNG(sdl, shell);
       auto control = png.hit(55, 55).value();

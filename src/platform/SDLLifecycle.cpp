@@ -1,9 +1,6 @@
 #include "platform/SDLInternal.h"
 
 #include <string_view>
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-#endif
 
 namespace glyph::platform {
 
@@ -77,12 +74,7 @@ static void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool pa
   sdl.lifecycle.backgrounded = paused;
   if (paused) {
     clearDeviceControls(sdl, shell);
-    bool exporting = bool(sdl.handoff);
-#ifdef __EMSCRIPTEN__
-    // The browser can blur synchronously inside share(), before the next tick.
-    exporting |= EM_ASM_INT({ return !!Module.png?.result; });
-#endif
-    if (exporting) {
+    if (exportPending(sdl)) {
       updatePause(sdl, shell);
       return;
     }

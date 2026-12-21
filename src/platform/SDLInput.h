@@ -1,7 +1,6 @@
 #pragma once
 
 #include "core/Types.h"
-#include "media/PngExport.h"
 #include <SDL.h>
 #include <optional>
 #include <set>
@@ -24,12 +23,9 @@ struct SDLInput {
   bool touchJump = false;
   bool mouseDown = false;
   std::optional<SDL_FingerID> activeFinger;
-  std::optional<media::Control> pngDown;
-  std::optional<SDL_FingerID> pngFinger;
-  unsigned pngToken = 0;
-  Uint64 ignorePNGUntil = 0;
 };
 
+Vec2 normalizedTouchToLogical(const SDLState& sdl, float x, float y);
 void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running);
 void selectController(SDLState& sdl);
 bool openController(SDLState& sdl, int deviceIndex);
