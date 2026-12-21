@@ -1,3 +1,4 @@
+#include "runtime/AllocationProfile.h"
 #include "script/Env.h"
 
 namespace glyph::script {
@@ -5,6 +6,7 @@ namespace glyph::script {
 Env::Env(std::shared_ptr<Env> parentEnv) : parent(std::move(parentEnv)) {}
 
 void Env::define(StringId name, Value value) {
+  runtime::StorageScope storage(runtime::Storage::Environments);
   if (!parent) {
     if (name >= bindings.size()) bindings.resize(std::size_t(name) + 1);
     if (!bindings[name]) bindings[name] = std::make_unique<Value>(std::move(value));

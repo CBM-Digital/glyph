@@ -1,3 +1,4 @@
+#include "runtime/AllocationProfile.h"
 #include "game/GameHost.h"
 
 #include "script/Error.h"
@@ -237,11 +238,13 @@ std::vector<render::DrawCommand> GameHost::renderView(script::Value* viewTree, r
   const script::Value tree = vm_.call(instance_.definition.viewFn, {instance_.state});
   const auto middle = profile ? Clock::now() : Clock::time_point{};
   render::RenderCompiler compiler(vm_.interner(), &assets_);
+  runtime::StorageScope storage(runtime::Storage::Commands);
   auto commands = compiler.compile(tree);
   if (profile) {
     profile->compile = runtime::FrameProfile::since(middle);
     profile->view = std::chrono::duration<double, std::milli>(middle - start).count();
     profile->commands = commands.size();
+    profile->commandCapacityBytes = commands.capacity() * sizeof(render::DrawCommand);
     profile->steps += vm_.stepsUsed();
     profile->slots += vm_.slotsUsed();
   }

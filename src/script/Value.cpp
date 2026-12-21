@@ -1,3 +1,4 @@
+#include "runtime/AllocationProfile.h"
 #include "script/Value.h"
 
 #include "script/Error.h"
@@ -47,6 +48,7 @@ Value Value::keywordValue(StringId id) {
 }
 
 Value Value::vectorValue(std::vector<Value> values) {
+  runtime::StorageScope storage(runtime::Storage::Values);
   Value out;
   out.kind = ValueKind::Vector;
   for (const auto& item : values) {
@@ -58,6 +60,7 @@ Value Value::vectorValue(std::vector<Value> values) {
 }
 
 Value Value::mapValue(std::map<StringId, Value> values) {
+  runtime::StorageScope storage(runtime::Storage::Values);
   Value out;
   out.kind = ValueKind::Map;
   for (const auto& [key, item] : values) {
@@ -79,6 +82,7 @@ struct RenderFields {
 } // namespace
 
 Value Value::renderMap(StringId tag, StringId type, const Vector& options) {
+  runtime::StorageScope storage(runtime::Storage::Values);
   if (options.size() % 2) throw RuntimeError("render function expects keyword/value option pairs");
   bool compact = options.size() <= 24;
   for (std::size_t i = 0; i < options.size(); i += 2) {
@@ -112,6 +116,7 @@ Value Value::renderMap(StringId tag, StringId type, const Vector& options) {
 }
 
 const Value::Map* Value::materializeMap() const {
+  runtime::StorageScope storage(runtime::Storage::Values);
   auto& record = *static_cast<RenderFields*>(object_.get());
   std::call_once(record.initialized, [&] {
     for (const auto& [key, value] : record.fields) record.ordered.insert_or_assign(key, value);
@@ -132,6 +137,7 @@ const Value* Value::field(StringId key) const {
 
 Value Value::functionValue(std::vector<StringId> params, std::vector<AstPtr> body,
                            std::shared_ptr<Env> closure) {
+  runtime::StorageScope storage(runtime::Storage::Values);
   Value out;
   out.kind = ValueKind::Function;
   out.hasFunction_ = true;
@@ -142,6 +148,7 @@ Value Value::functionValue(std::vector<StringId> params, std::vector<AstPtr> bod
 }
 
 Value Value::withClosure(std::shared_ptr<Env> closure) const {
+  runtime::StorageScope storage(runtime::Storage::Values);
   Value out;
   out.kind = ValueKind::Function;
   out.hasFunction_ = true;
@@ -190,6 +197,7 @@ Value Value::rebind(const Env* from, const std::shared_ptr<Env>& to) const {
 }
 
 Value Value::nativeValue(StringId name, NativeFn fn, int minArgs, int maxArgs) {
+  runtime::StorageScope storage(runtime::Storage::Values);
   Value out;
   out.kind = ValueKind::NativeFunction;
   auto object = std::make_shared<NativeFunctionObject>();

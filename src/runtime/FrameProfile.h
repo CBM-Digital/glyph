@@ -18,7 +18,7 @@ struct FrameProfile {
   double update = 0, view = 0, compile = 0, draw = 0, present = 0;
   std::size_t ticks = 0, steps = 0, slots = 0, commands = 0;
   std::uint64_t textHits = 0, textMisses = 0;
-  std::size_t textBytes = 0;
+  std::size_t textBytes = 0, commandCapacityBytes = 0;
 };
 
 class FrameProfiler {

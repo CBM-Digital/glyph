@@ -1,3 +1,4 @@
+#include "runtime/AllocationProfile.h"
 #include "script/VM.h"
 
 #include "script/Error.h"
@@ -119,6 +120,7 @@ struct SourceLoader {
 } // namespace
 
 Value VM::evalSource(std::string_view source, std::string file, const SourceReader& read) {
+  runtime::StorageScope storage(runtime::Storage::Program);
   auto* cache = programCache_;
   if (cache) {
     // Parsed symbol IDs depend on the exact order of native registrations.
@@ -156,6 +158,7 @@ Value VM::evalSource(std::string_view source, std::string file, const SourceRead
 }
 
 Value VM::evalProgram(const std::vector<AstPtr>& program) {
+  runtime::StorageScope storage(runtime::Storage::Values);
   Value result = Value::nil();
   for (const auto& expr : program) {
     try {
@@ -328,7 +331,10 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
     args = std::move(arguments_.back());
     arguments_.pop_back();
   }
-  args.reserve(node->children.size() - 1);
+  {
+    runtime::StorageScope buffers(runtime::Storage::Temporary);
+    args.reserve(node->children.size() - 1);
+  }
   for (std::size_t i = 1; i < node->children.size(); ++i) {
     const auto& argument = node->children[i];
     switch (argument->kind) {
@@ -408,6 +414,7 @@ Value VM::evalFn(const AstPtr& node, const std::shared_ptr<Env>& env) {
 }
 
 std::shared_ptr<Env> VM::acquireScope(const std::shared_ptr<Env>& parent) {
+  runtime::StorageScope storage(runtime::Storage::Environments);
   if (scopes_.empty()) return std::make_shared<Env>(parent);
   auto scope = std::move(scopes_.back());
   scopes_.pop_back();
@@ -586,6 +593,7 @@ Value VM::evalGame(const AstPtr& node, const std::shared_ptr<Env>& env) {
 }
 
 Value VM::call(Value callee, const std::vector<Value>& args) {
+  runtime::StorageScope storage(runtime::Storage::Values);
   Evaluation evaluation(*this);
   if (depth_ > 1) return invoke(callee, args);
   try {
