@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import sys
 
+from player_build import build
+
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 JOBS = str(min(6, os.cpu_count() or 1))
@@ -29,6 +31,7 @@ def snapshot_renderer():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", choices=("Release", "Debug", "RelWithDebInfo"), default="Release")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("build")
     commands.add_parser("test")
@@ -44,19 +47,18 @@ def main():
             parser.error(f"Missing desktop build tool: {program}")
     if args.action == "run" and not args.scene.is_file():
         parser.error(f"Missing scene: {args.scene}")
-    settings = ["-DCMAKE_BUILD_TYPE=Release", "-DGLYPH_REQUIRE_MEDIA=ON"]
+    settings = [f"-DCMAKE_BUILD_TYPE={args.config}", "-DGLYPH_REQUIRE_MEDIA=ON"]
     if reference:
         settings.append(f"-DGLYPH_SNAPSHOT_SDL_DIR={snapshot_renderer()}")
     run("cmake", "-S", ROOT, "-B", BUILD, *settings)
-    run("cmake", "--build", BUILD, "--config", "Release", "--parallel", JOBS,
-        *([] if testing else ["--target", "glyph"]))
+    build(BUILD, None if testing else "glyph", args.config, JOBS)
     if testing:
-        run("ctest", "--test-dir", BUILD, "-C", "Release", "--output-on-failure")
+        run("ctest", "--test-dir", BUILD, "-C", args.config, "--output-on-failure")
     elif args.action == "run":
         name = "glyph.exe" if os.name == "nt" else "glyph"
         binary = BUILD / name
         if not binary.exists():
-            binary = BUILD / "Release" / name
+            binary = BUILD / args.config / name
         run(binary, "--desktop", args.scene.resolve(),
             *([] if args.frames is None else ["--frames", str(args.frames)]))
 

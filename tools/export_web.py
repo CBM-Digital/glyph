@@ -8,8 +8,9 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import subprocess
 
-from doctor import require, revision
+from doctor import check, require, revision
 from offline_web import finalize
 from package_web import package
 
@@ -18,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def export(root, site, config):
     player = ROOT / "build/web/player"
-    features = json.loads((player / "capabilities.json").read_text())
+    features = check("web", ensure=True, config=config.get("webConfig"))
     require(
         "web",
         features,
@@ -84,5 +85,5 @@ if __name__ == "__main__":
             args.site,
             json.loads(args.config.read_text()) if args.config else json.load(sys.stdin),
         )
-    except (OSError, KeyError, ValueError) as error:
+    except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

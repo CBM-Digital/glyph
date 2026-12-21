@@ -78,7 +78,7 @@ def prerequisites(target):
         )
 
 
-def check(target, pin=None, requirements=None, built=False):
+def check(target, pin=None, requirements=None, built=False, ensure=False, config=None):
     current = revision()
     expected = pin.read_text().strip() if pin else current
     if pin and not re.fullmatch("[0-9a-f]{40}", expected):
@@ -88,13 +88,25 @@ def check(target, pin=None, requirements=None, built=False):
     needs = json.loads(requirements.read_text()) if requirements else {}
     require(target, report, needs, expected)
     prerequisites(target)
-    if built:
+    if ensure:
+        if target == "desktop":
+            command = [sys.executable, ROOT / "tools/desktop.py", "--config", config or "Release", "build"]
+        elif target == "web":
+            command = ["bash", ROOT / "tools/build-web.sh"]
+            if config == "compat":
+                command.append("--no-wasm-exceptions")
+            elif config not in (None, "native"):
+                raise ValueError("Web configuration must be native or compat")
+        else:
+            raise ValueError("Use the mobile packager for this target")
+        subprocess.run(command, check=True, stdout=sys.stderr)
+    if built or ensure:
         if target == "desktop":
             binary = ROOT / "build/glyph"
             if sys.platform == "win32":
                 binary = binary.with_suffix(".exe")
                 if not binary.exists():
-                    binary = binary.parent / "Release" / binary.name
+                    binary = binary.parent / (config or "Release") / binary.name
             report = json.loads(subprocess.check_output([binary, "--capabilities"], text=True))
         elif target == "web":
             player = ROOT / "build/web/player"
@@ -113,7 +125,10 @@ if __name__ == "__main__":
     parser.add_argument("target", choices=TOOLS)
     parser.add_argument("--pin", type=Path)
     parser.add_argument("--requirements", type=Path)
-    parser.add_argument("--built", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--built", action="store_true")
+    mode.add_argument("--ensure", action="store_true", help="Build incrementally, then verify the player")
+    parser.add_argument("--config", help="Desktop build type or web native/compat")
     try:
         print(json.dumps(check(**vars(parser.parse_args())), sort_keys=True))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:

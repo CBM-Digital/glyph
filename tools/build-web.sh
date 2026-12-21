@@ -33,12 +33,14 @@ if ! pinned; then
         exit 1
     fi
     unset EM_CONFIG EM_CACHE EMSDK
-    "$sdk/emsdk" install "$version"
-    "$sdk/emsdk" activate "$version"
+    if [[ ! -x "$sdk/upstream/emscripten/emcc" || ! -f "$sdk/.emscripten" ]]; then
+        "$sdk/emsdk" install "$version"
+        "$sdk/emsdk" activate "$version"
+    fi
     source "$sdk/emsdk_env.sh"
     pinned || { echo "Could not activate Emscripten $version" >&2; exit 1; }
 fi
 emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DGLYPH_WEB_WASM_EXCEPTIONS="$wasm_exceptions"
-cmake --build build/web --target glyph_web
+python3 tools/player_build.py
 python3 tools/media_notices.py web build/web/player/Notices "$(em-config PORTS)" "$(em-config EMSCRIPTEN_ROOT)"
