@@ -14,7 +14,6 @@ struct Env : std::enable_shared_from_this<Env> {
   explicit Env(std::shared_ptr<Env> parent = nullptr);
 
   void define(StringId name, Value value);
-  const Value* find(StringId name) const;
   std::optional<Value> lookup(StringId name) const;
 
   // Local scopes are usually just a handful of bindings. Keep the keys

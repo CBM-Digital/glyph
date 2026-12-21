@@ -151,8 +151,8 @@ Value VM::evalProgram(const std::vector<AstPtr>& program) {
   return result;
 }
 
-const Value& VM::resolveSymbol(StringId id, const Env& env) const {
-  if (const auto* value = env.find(id)) return *value;
+Value VM::resolveSymbol(StringId id, const Env& env) const {
+  if (auto value = env.lookup(id)) return std::move(*value);
   throw RuntimeError("undefined symbol: " + std::string(interner_.resolve(id)));
 }
 
@@ -283,7 +283,7 @@ Value VM::evalList(const AstPtr& node, const std::shared_ptr<Env>& env) {
   }
 
   if (head->kind == AstKind::Symbol && callee.kind == ValueKind::Function &&
-      callee.function()->params.size() != args.size()) {
+      callee.function()->code->params.size() != args.size()) {
     auto fallback = nativeFallbacks_.find(head->id);
     if (fallback != nativeFallbacks_.end()) {
       callee = fallback->second;
@@ -339,16 +339,7 @@ std::shared_ptr<Env> VM::acquireScope(const std::shared_ptr<Env>& parent) {
 }
 
 void VM::releaseScope(std::shared_ptr<Env>& scope) {
-  // A local function can own its own frame. Break the cycle only when
-  // every extra owner is a function held exclusively by this frame.
-  auto owners = scope.use_count();
-  if (owners != 1) {
-    for (const auto& value : scope->values) {
-      if (value.uniqueFunction() &&
-          value.function()->closure == scope) --owners;
-    }
-    if (owners != 1) return;
-  }
+  if (scope.use_count() != 1) return;
   scope->parent.reset();
   scope->localMask = 0;
   scope->names.clear();
@@ -543,17 +534,17 @@ Value VM::invoke(const Value& callee, const std::vector<Value>& args) {
 
   if (callee.kind == ValueKind::Function) {
     const auto& function = *callee.function();
-    if (function.params.size() != args.size()) {
+    if (function.code->params.size() != args.size()) {
       throw RuntimeError("function received the wrong number of arguments");
     }
 
     auto local = acquireScope(function.closure);
     for (std::size_t i = 0; i < args.size(); ++i) {
-      local->define(function.params[i], args[i]);
+      local->define(function.code->params[i], args[i]);
     }
 
     Value result = Value::nil();
-    for (const auto& expr : function.body) {
+    for (const auto& expr : function.code->body) {
       result = eval(expr, local);
     }
     releaseScope(local);

@@ -117,7 +117,7 @@ private:
   std::vector<std::shared_ptr<Env>> scopes_;
   std::vector<std::vector<Value>> arguments_;
 
-  const Value& resolveSymbol(StringId id, const Env& env) const;
+  Value resolveSymbol(StringId id, const Env& env) const;
   Value invoke(const Value& callee, const std::vector<Value>& args);
   Value evalList(const AstPtr& node, const std::shared_ptr<Env>& env);
   Value evalDef(const AstPtr& node, const std::shared_ptr<Env>& env);

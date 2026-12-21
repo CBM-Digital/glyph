@@ -242,7 +242,7 @@ struct ProfileStore::WriterLock {
 #endif
 
 ProfileStore::ProfileStore(fs::path path, const std::string& gameKey, int schema)
-    : history_(History::KeepPrevious), path_(std::move(path)) {
+    : gameKey_(gameKey), schema_(schema), history_(History::KeepPrevious), path_(std::move(path)) {
   writable_ = false;
   status_ = Status::Unavailable;
   if (path_.empty()) return;
@@ -297,6 +297,24 @@ bool ProfileStore::set(const std::string& key,const script::Value& value,const S
   if (current != entries_.end() && current->second == data) return true;
   auto next = entries_;
   next[key] = std::move(data);
+  return commit(next);
+}
+
+ProfileTransaction::ProfileTransaction(ProfileStore& live) : live_(live) {
+  staged_.entries_ = live.entries_;
+  staged_.history_ = live.history_;
+  staged_.status_ = live.status_;
+  staged_.writable_ = live.writable_;
+  staged_.gameKey_ = live.gameKey_;
+  staged_.schema_ = live.schema_;
+}
+
+bool ProfileTransaction::commit() {
+  if (!committed_) committed_ = staged_.entries_ == live_.entries_ || live_.commit(staged_.entries_);
+  return committed_;
+}
+
+bool ProfileStore::commit(std::map<std::string, std::string>& next) {
   if (!path_.empty() && !flush(next)) return false;
   entries_.swap(next);
   if (!path_.empty() && onWrite_) {
@@ -319,6 +337,11 @@ bool ProfileStore::flush(const std::map<std::string, std::string>& next) {
     contents << "}}\n";
     const auto bytes = contents.str();
     if (bytes.size() > 4 * 1024 * 1024) throw std::runtime_error("profile exceeds size limit");
+    // Check exactly what a restart will read, including the two wrapper maps.
+    if (inspectBytes(bytes, gameKey_, schema_).kind != Kind::Valid) {
+      error_ = "Progress does not match the profile format or supported schema";
+      return false;
+    }
     const auto publish = [&](const fs::path& target) {
       const fs::path temp = target.string() + ".tmp";
       std::ofstream stream(temp, std::ios::binary | std::ios::trunc);

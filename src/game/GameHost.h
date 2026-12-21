@@ -62,8 +62,14 @@ private:
     assets::AssetManager assets;
   };
 
+  struct ReloadContext {
+    profile::ProfileStore* profile;
+    NavigationSystem navigation;
+    input::InputSystem input;
+    audio::AudioSystem audio;
+  };
   LoadedScript compileSource(std::string_view source, std::string file,
-                             const script::VM::SourceReader& read);
+                             const script::VM::SourceReader& read, ReloadContext* reload = nullptr);
   script::Value metadataField(script::VM& vm, const script::Value& metadata, std::string_view key);
   script::Value resolveMetadataValue(script::VM& vm, const script::Value& value, std::string_view fieldName);
   GameDefinition extractDefinition(script::VM& vm, const script::Value& metadata);

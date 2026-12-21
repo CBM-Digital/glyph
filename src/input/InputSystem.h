@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Types.h"
+#include "core/StringInterner.h"
 
 #include <unordered_map>
 #include <deque>
@@ -36,6 +37,7 @@ public:
   // Render frames collect events. Simulation ticks consume each edge once.
   void beginTick();
   void clear();
+  void remapActions(const StringInterner& source, StringInterner& destination);
 
   void setWindowFocused(bool focused) {
     focused_ = focused;

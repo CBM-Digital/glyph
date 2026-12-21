@@ -78,6 +78,32 @@ void testProfileTransactions(const std::filesystem::path& root) {
           "failed insertion leaves no entry");
   require(balance(restarted) == 4, "restart retains the purchase despite a stale backup");
 }
+void testProfileWriteValidation(const std::filesystem::path& root) {
+  script::VM vm;
+  auto& names = vm.interner();
+  const auto path = root / "write-validation";
+  std::filesystem::remove(path);
+  std::filesystem::remove(path.string() + ".bak");
+  auto nested = Value::numberValue(42);
+  for (int i = 0; i < 62; ++i) nested = Value::vectorValue({nested});
+  {
+    profile::ProfileStore store(path, ":farm", 2);
+    require(store.set(":farm", vm.evalSource("{:schema 2 :score 7}"), names), "valid protected record");
+    for (auto source : {"42", "{:schema 0}", "{:schema 1.5}", "{:schema 3}", "{:schema :bad}"})
+      require(!store.set(":farm", vm.evalSource(source), names), "reject incompatible protected write");
+    require(store.set(":nested", nested, names), "deepest readable value accepted");
+    require(!store.set(":nested", Value::vectorValue({nested}), names), "account for both enclosing profile maps");
+    require(number(store.get(":farm", Value::nil(), names), vm, ":score") == 7, "failed writes preserve memory");
+  }
+  for (const auto& file : {path, std::filesystem::path(path.string() + ".bak")}) {
+    profile::ProfileStore reopened(file, ":farm", 2);
+    require(reopened.status() == profile::Status::Ready &&
+            script::valueEquals(reopened.get(":nested", Value::nil(), names), nested) &&
+            number(reopened.get(":farm", Value::nil(), names), vm, ":score") == 7,
+            "both committed copies reopen independently");
+  }
+}
+
 void testSchemaRecovery(const std::filesystem::path& root) {
   const auto path = root / "versioned";
   const auto backup = path.string() + ".bak";
@@ -145,6 +171,7 @@ void testProfile(){
  records.complete(vm.evalSource("{:game :comet :score 100 :medals 1}"),vm.interner());
  require(number(records.get(":comet-record",Value::nil(),vm.interner()),vm,":score")==500,"lower scores do not replace best");
  testProfileTransactions(root);
+ testProfileWriteValidation(root);
  testSchemaRecovery(root);
  std::filesystem::remove_all(root);
 }

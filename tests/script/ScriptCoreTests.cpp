@@ -109,6 +109,21 @@ void testLocalFunctionLifetime() {
     require(result.number == 10, "local recursion");
   }
   require(root.expired(), "local function must not retain its scope");
+  {
+    glyph::script::VM runtime;
+    const auto owners = runtime.globals().use_count();
+    runtime.evalSource("(let [f (fn [x] x) g f] (g 3))");
+    require(runtime.globals().use_count() == owners, "local aliases release their frame");
+    auto escaped = runtime.evalSource("(let [x 42 f (fn [] x)] f)");
+    require(runtime.call(escaped, {}).number == 42, "escaped function retains captured bindings");
+    escaped = runtime.evalSource(R"(
+      (let [sum (fn [n] (if (= n 0) 0 (+ n (sum (- n 1))))) alias sum] alias)
+    )");
+    require(runtime.call(escaped, {glyph::script::Value::numberValue(4)}).number == 10,
+            "escaped aliases still support recursion");
+    escaped = glyph::script::Value::nil();
+    require(runtime.globals().use_count() == owners, "discarded closure releases its frame");
+  }
   glyph::script::VM vm;
   auto result = vm.evalSource(R"(
     (def reader (let [x 42 f (fn [] x)] f))

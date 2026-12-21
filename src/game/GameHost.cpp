@@ -1,6 +1,7 @@
 #include "game/GameHost.h"
 
 #include "script/Error.h"
+#include "profile/ProfileStore.h"
 #include "assets/ColorMap.h"
 #include "assets/AssetSource.h"
 
@@ -77,7 +78,10 @@ void GameHost::loadSource(std::string_view source, std::string file,
 ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std::string file,
                                                    const script::VM::SourceReader& read) {
   try {
-    LoadedScript loaded = compileSource(source, std::move(file), read);
+    std::optional<profile::ProfileTransaction> transaction;
+    if (profile_ && !instance_.definition.profileSchema) transaction.emplace(*profile_);
+    ReloadContext reload{transaction ? &transaction->staged() : nullptr, navigation_, input_, {}};
+    LoadedScript loaded = compileSource(source, std::move(file), read, &reload);
     const auto& current = instance_.definition;
     if (instance_.active && (current.profileSchema || loaded.definition.profileSchema) &&
         (current.profileSchema != loaded.definition.profileSchema ||
@@ -88,6 +92,9 @@ ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std:
         instance_.state, vm_.interner(), loaded.vm.interner(), script::Transfer::Reload);
 
     const auto randomState = vm_.randomState();
+    if (transaction && !transaction->commit()) fail(profile_->error());
+    input_ = std::move(reload.input);
+    navigation_ = std::move(reload.navigation);
     vm_ = std::move(loaded.vm);
     vm_.restoreRandom(randomState);
     vm_.setInputSystem(&input_);
@@ -108,7 +115,7 @@ ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std:
 }
 
 GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::string file,
-                                               const script::VM::SourceReader& read) {
+                                               const script::VM::SourceReader& read, ReloadContext* reload) {
   LoadedScript loaded;
   auto reader = assetReader_;
   if (!reader) {
@@ -119,10 +126,19 @@ GameHost::LoadedScript GameHost::compileSource(std::string_view source, std::str
   }
   installColorSampler(loaded.vm, std::move(reader));
   // A candidate's top-level forms run before we can verify its profile identity.
-  if (!instance_.active || !instance_.definition.profileSchema) loaded.vm.setProfile(profile_);
-  loaded.vm.setInputSystem(&input_);
-  loaded.vm.setAudioSystem(&audio_);
-  loaded.vm.setNavigationSystem(&navigation_);
+  if (reload) {
+    loaded.vm.setProfile(reload->profile);
+    loaded.vm.setNavigationSystem(&reload->navigation);
+    reload->input.remapActions(vm_.interner(), loaded.vm.interner());
+    loaded.vm.setInputSystem(&reload->input);
+    // Validate audio calls in isolation. Activation flushes compile-time audio.
+    loaded.vm.setAudioSystem(&reload->audio);
+  } else {
+    if (!instance_.active || !instance_.definition.profileSchema) loaded.vm.setProfile(profile_);
+    loaded.vm.setInputSystem(&input_);
+    loaded.vm.setAudioSystem(&audio_);
+    loaded.vm.setNavigationSystem(&navigation_);
+  }
   if (configure_) configure_(loaded.vm);
   if (read || file.starts_with("<")) {
     loaded.vm.evalSource(source, std::move(file), read);

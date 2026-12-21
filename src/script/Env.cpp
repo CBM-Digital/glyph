@@ -11,6 +11,10 @@ void Env::define(StringId name, Value value) {
     else *bindings[name] = std::move(value);
     return;
   }
+  // A local binding already lives in its capture frame. Store only the code
+  // here and bind it on lookup, so even multiple aliases cannot own the frame.
+  if (value.function() && value.function()->closure.get() == this)
+    value = value.withClosure(nullptr);
   const auto bit = std::uint64_t{1} << (name % 64);
   if (localMask & bit) {
     for (std::size_t i = 0; i < names.size(); ++i) {
@@ -25,22 +29,22 @@ void Env::define(StringId name, Value value) {
   values.push_back(std::move(value));
 }
 
-const Value* Env::find(StringId name) const {
+std::optional<Value> Env::lookup(StringId name) const {
   const auto bit = std::uint64_t{1} << (name % 64);
   auto scope = this;
   while (scope->parent) {
     if (scope->localMask & bit) {
       for (auto i = scope->names.size(); i > 0; --i) {
-        if (scope->names[i - 1] == name) return &scope->values[i - 1];
+        if (scope->names[i - 1] != name) continue;
+        const auto& value = scope->values[i - 1];
+        if (value.function() && !value.function()->closure)
+          return value.withClosure(std::const_pointer_cast<Env>(scope->shared_from_this()));
+        return value;
       }
     }
     scope = scope->parent.get();
   }
-  return name < scope->bindings.size() ? scope->bindings[name].get() : nullptr;
-}
-
-std::optional<Value> Env::lookup(StringId name) const {
-  if (auto value = find(name)) return *value;
+  if (name < scope->bindings.size() && scope->bindings[name]) return *scope->bindings[name];
   return std::nullopt;
 }
 

@@ -30,9 +30,13 @@ enum class ValueKind : unsigned char {
   NativeFunction
 };
 
-struct FunctionObject {
+struct FunctionCode {
   std::vector<StringId> params;
   std::vector<AstPtr> body;
+};
+
+struct FunctionObject {
+  std::shared_ptr<const FunctionCode> code;
   std::shared_ptr<Env> closure;
 };
 
@@ -59,7 +63,6 @@ struct Value {
   const Map* map() const { return get<Map>(ValueKind::Map); }
   const FunctionObject* function() const { return get<FunctionObject>(ValueKind::Function); }
   const NativeFunctionObject* native() const { return get<NativeFunctionObject>(ValueKind::NativeFunction); }
-  bool uniqueFunction() const { return function() && object_.use_count() == 1; }
   std::shared_ptr<ImageHandle> image() const {
     return kind == ValueKind::Image ? std::static_pointer_cast<ImageHandle>(object_) : nullptr;
   }
@@ -77,6 +80,8 @@ struct Value {
   static Value nativeValue(StringId name, NativeFn fn, int minArgs = 0, int maxArgs = -1);
 
 private:
+  friend struct Env;
+  Value withClosure(std::shared_ptr<Env> closure) const;
   // Exactly one heap object can be active. Factories pair its type with
   // the tag, and shared_ptr retains the original typed deleter.
   std::shared_ptr<void> object_;

@@ -62,11 +62,15 @@ Value Value::functionValue(std::vector<StringId> params, std::vector<AstPtr> bod
                            std::shared_ptr<Env> closure) {
   Value out;
   out.kind = ValueKind::Function;
-  auto object = std::make_shared<FunctionObject>();
-  object->params = std::move(params);
-  object->body = std::move(body);
-  object->closure = std::move(closure);
-  out.object_ = std::move(object);
+  auto code = std::make_shared<FunctionCode>(std::move(params), std::move(body));
+  out.object_ = std::make_shared<FunctionObject>(std::move(code), std::move(closure));
+  return out;
+}
+
+Value Value::withClosure(std::shared_ptr<Env> closure) const {
+  Value out;
+  out.kind = ValueKind::Function;
+  out.object_ = std::make_shared<FunctionObject>(function()->code, std::move(closure));
   return out;
 }
 

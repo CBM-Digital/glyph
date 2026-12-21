@@ -2,6 +2,7 @@
 #include "profile/ProfileStore.h"
 #include "script/Error.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -433,6 +434,58 @@ void testHotReloadPreservesStateAndSwapsCode() {
   requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 2.0, "reloaded update still runs");
 }
 
+void testReloadEffects() {
+  const auto path = std::filesystem::temp_directory_path() /
+      ("glyph-reload-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  int writes = 0;
+  glyph::profile::ProfileStore store(path, [&] { ++writes; });
+  glyph::game::GameHost host;
+  host.setProfile(&store);
+  host.loadSource(movingRectGame());
+  host.vm().evalSource("(profile/set :score 7) (navigation/push \"old.glyph\") (music/stop)");
+  auto result = host.reloadSourcePreservingState(R"(
+    (profile/set :score 123) (navigation/pop) (music/stop) (missing)
+  )");
+  require(!result.success, "broken reload rejected");
+  requireNumber(host.vm().evalSource("(profile/get :score 0)"), 7, "failed reload preserves profile");
+  require(writes == 1 && glyph::profile::ProfileStore(path).get(
+              ":score", glyph::script::Value::nil(), host.vm().interner()).number == 7,
+          "failed reload leaves disk and notifications untouched");
+  require(host.navigation().commands().size() == 1 && host.audio().commands().size() == 1,
+          "failed reload preserves pending effects");
+  const auto changes = R"((profile/set :score 8) (profile/set :score (+ 1 (profile/get :score 0))))";
+  std::filesystem::create_directory(path.string() + ".tmp");
+  require(!host.reloadSourcePreservingState(changes + movingRectGame()).success && writes == 1,
+          "failed save aborts reload");
+  std::filesystem::remove(path.string() + ".tmp");
+  require(host.reloadSourcePreservingState(changes + movingRectGame()).success && writes == 2,
+          "dependent writes publish once");
+  requireNumber(host.vm().evalSource("(profile/get :score 0)"), 9, "successful reload commits staged writes");
+  std::filesystem::remove(path);
+  std::filesystem::remove(path.string() + ".bak");
+}
+
+void testReloadInput() {
+  glyph::game::GameHost host;
+  host.loadSource(movingRectGame());
+  auto action = [&](const char* name) { return host.vm().interner().intern(name); };
+  auto& input = host.input();
+  input.setAxis(action(":move-x"), 1);
+  input.setActionDown(action(":held"), true);
+  input.beginTick();
+  input.setActionDown(action(":tap"), true);
+  input.setActionDown(action(":tap"), false);
+  require(host.reloadSourcePreservingState(R"((def extra [:new :other :third]) (def axis-at-load (axis :move-x)))" + movingRectGame()).success,
+          "reload with different symbol order");
+  requireNumber(host.vm().evalSource("axis-at-load"), 1, "candidate sees remapped input");
+  require(input.axis(action(":move-x")) == 1 && input.held(action(":held")), "reload preserves axes and held buttons");
+  input.setActionDown(action(":held"), true);
+  input.beginTick();
+  require(!input.pressed(action(":held")) && input.pressed(action(":tap")), "preserve physical state and queued press");
+  input.beginTick();
+  require(input.released(action(":tap")), "preserve queued release");
+}
+
 void testHotReloadFailureKeepsOldCodeRunning() {
   glyph::game::GameHost host;
   host.loadSource(reloadableGame("#fff"));
@@ -543,6 +596,8 @@ int main() {
     testHaptics();
     testAssetsRenderingAndAudioQueue();
     testHotReloadPreservesStateAndSwapsCode();
+    testReloadEffects();
+    testReloadInput();
     testHotReloadFailureKeepsOldCodeRunning();
     testNavigationCommandsQueueFromScript();
     testArcadeExampleScenesCompileAndRender();

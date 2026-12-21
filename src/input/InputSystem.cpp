@@ -1,5 +1,8 @@
 #include "input/InputSystem.h"
 
+#include <type_traits>
+#include <utility>
+
 namespace glyph::input {
 
 void InputSystem::beginFrame() {
@@ -45,6 +48,19 @@ void InputSystem::clear() {
   reset.focused_ = focused_;
   reset.pendingActivationClick_ = pendingActivationClick_;
   *this = std::move(reset);
+}
+
+void InputSystem::remapActions(const StringInterner& source, StringInterner& destination) {
+  auto remap = [&](auto& actions) {
+    std::remove_reference_t<decltype(actions)> mapped;
+    for (auto& [id, state] : actions)
+      mapped.emplace(destination.intern(source.resolve(id)), std::move(state));
+    actions.swap(mapped);
+  };
+  remap(buttons_);
+  remap(physicalButtons_);
+  remap(pendingButtons_);
+  remap(axes_);
 }
 
 void InputSystem::setActionDown(StringId action, bool down) {
