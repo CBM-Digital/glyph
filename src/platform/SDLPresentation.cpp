@@ -20,15 +20,6 @@ namespace glyph::platform {
 
 constexpr float pi = 3.14159265358979323846f;
 
-struct Transform {
-  float a = 1.0f;
-  float b = 0.0f;
-  float c = 0.0f;
-  float d = 1.0f;
-  float tx = 0.0f;
-  float ty = 0.0f;
-};
-
 static Color parseColor(const std::string& value);
 
 bool LightingCache::draw(SDL_Renderer* renderer, const Light& light, float sx, float sy, float gain, bool aligned) {
@@ -492,14 +483,16 @@ static void drawGridLine(SDL_Renderer* renderer, const Transform& t,
 static void renderCommands(SDLState& sdl, const StringInterner& interner,
                     std::span<const render::DrawCommand> commands, const SceneViewport& viewport) {
   auto* destination = SDL_GetRenderTarget(sdl.renderer);
-  std::vector<Transform> stack;
+  auto& stack = sdl.transforms;
+  stack.clear();
   stack.push_back(Transform{});
 
   auto& cache = sdl.resources.lighting;
   cache.frame = sdl.nextPresentation;
   int width = 0, height = 0;
   const render::DrawCommand* lighting = nullptr;
-  std::vector<Light> points;
+  auto& points = sdl.lightPoints;
+  points.clear();
   bool useMap = false;
   bool drawn = false;
   for (const auto& source : commands) {
@@ -1004,12 +997,12 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
 
 void SDLPresentation::present(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars) {
   auto* profiler = sdl.profiler ? &*sdl.profiler : nullptr;
-  commands = shell.renderView(profiler ? &profiler->pending : nullptr);
+  shell.host().renderFrame(commands, profiler ? &profiler->pending : nullptr);
   draw(sdl, shell, blackBars, profiler);
 }
 
 bool SDLPresentation::redraw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars) {
-  if (commands.empty()) return false;
+  if (commands.current().empty()) return false;
   draw(sdl, shell, blackBars, nullptr);
   return true;
 }
@@ -1019,7 +1012,7 @@ void SDLPresentation::draw(SDLState& sdl, runtime::RuntimeShell& shell, bool bla
   const auto& game = shell.host().definition();
   const bool console = sdl.consoleProfiler || game.consoleDiagnostics;
   const auto previous = sdl.nextPresentation;
-  presentScene(sdl, shell.host().vm(), commands, game.logicalSoftwareFrame,
+  presentScene(sdl, shell.host().vm(), commands.current(), game.logicalSoftwareFrame,
                blackBars, [&] { drawOverlay(sdl, shell, lastProfileError); }, profiler, !console);
   if (profiler && console && previous != sdl.nextPresentation) {
     profiler->memory = runtime::processMemory();

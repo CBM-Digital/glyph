@@ -124,13 +124,14 @@ int profileGame(int argc, char** argv) {
   glyph::runtime::StepHooks hooks;
   hooks.afterUpdate = drain; // Before navigation can replace the active host.
   hooks.onSceneActivated = drain;
+  glyph::render::FrameCommands commands;
   std::cout << "frame,update_ms,view_ms,compile_ms,ticks,steps,slots,commands,scene_depth\n";
   for (int i = 0; i < frames; ++i) {
     glyph::runtime::FrameProfile p;
     hooks.profile = &p;
     shell.beginFrame();
     shell.advance(glyph::game::GameHost::fixedDt, hooks);
-    shell.renderView(&p);
+    shell.host().renderFrame(commands, &p);
     drain(); // A view can also emit audio.
     shell.endFrame();
     std::cout << i + 1 << ',' << p.update << ',' << p.view << ',' << p.compile << ','

@@ -234,7 +234,17 @@ void GameHost::fixedUpdate(runtime::FrameProfile* profile) {
 }
 
 std::vector<render::DrawCommand> GameHost::renderView(script::Value* viewTree, runtime::FrameProfile* profile) {
+  return evaluateView(viewTree, profile, nullptr);
+}
+
+void GameHost::renderFrame(render::FrameCommands& frame, runtime::FrameProfile* profile) {
+  evaluateView(nullptr, profile, &frame);
+}
+
+std::vector<render::DrawCommand> GameHost::evaluateView(script::Value* viewTree, runtime::FrameProfile* profile,
+                                                        render::FrameCommands* frame) {
   if (!instance_.active) {
+    if (frame) frame->discard();
     return {};
   }
   using Clock = runtime::FrameProfile::Clock;
@@ -243,7 +253,10 @@ std::vector<render::DrawCommand> GameHost::renderView(script::Value* viewTree, r
   const auto middle = profile ? Clock::now() : Clock::time_point{};
   render::RenderCompiler compiler(vm_.interner(), &assets_);
   runtime::StorageScope storage(runtime::Storage::Commands);
-  auto commands = compiler.compile(tree);
+  std::vector<render::DrawCommand> owned;
+  if (frame) compiler.compileFrame(tree, *frame);
+  else owned = compiler.compile(tree);
+  const auto& commands = frame ? frame->current() : owned;
   if (profile) {
     profile->compile = runtime::FrameProfile::since(middle);
     profile->view = std::chrono::duration<double, std::milli>(middle - start).count();
@@ -253,7 +266,7 @@ std::vector<render::DrawCommand> GameHost::renderView(script::Value* viewTree, r
     profile->slots += vm_.slotsUsed();
   }
   if (viewTree) *viewTree = tree;
-  return commands;
+  return owned;
 }
 
 const GameDefinition& GameHost::definition() const { return instance_.definition; }

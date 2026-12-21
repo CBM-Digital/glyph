@@ -1,6 +1,6 @@
 #pragma once
 
-#include "render/DrawCommand.h"
+#include "render/RenderCompiler.h"
 #include <SDL.h>
 #include <functional>
 #include <string>
@@ -25,10 +25,10 @@ struct SDLPresentation {
 
   void present(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars);
   bool redraw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars);
-  void discard() { commands.clear(); }
+  void discard() { commands.discard(); }
 
 private:
-  std::vector<render::DrawCommand> commands;
+  render::FrameCommands commands;
   std::string lastProfileError;
   void draw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars, runtime::FrameProfiler* profiler);
 };

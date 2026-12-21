@@ -11,13 +11,28 @@
 
 namespace glyph::render {
 
+// The presenter owns both buffers. Publish only after validation succeeds.
+class FrameCommands {
+public:
+  const std::vector<DrawCommand>& current() const { return front_; }
+  void discard() { *this = {}; }
+  static constexpr std::size_t idleLimit = 4096;
+
+private:
+  friend class RenderCompiler;
+  std::vector<DrawCommand> front_, spare_;
+};
+
 class RenderCompiler {
 public:
   explicit RenderCompiler(StringInterner& interner, const assets::AssetManager* assets = nullptr);
 
   std::vector<DrawCommand> compile(const script::Value& root) const;
 
+  void compileFrame(const script::Value& root, FrameCommands& frame) const;
+
 private:
+  void compileInto(const script::Value& root, std::vector<DrawCommand>& commands) const;
   struct Traversal {
     std::size_t remaining = 16384;
   };

@@ -21,6 +21,25 @@ RenderCompiler::RenderCompiler(StringInterner& interner, const assets::AssetMana
 
 std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) const {
   std::vector<DrawCommand> commands;
+  compileInto(root, commands);
+  return commands;
+}
+
+void RenderCompiler::compileFrame(const script::Value& root, FrameCommands& frame) const {
+  auto& next = frame.spare_;
+  try {
+    compileInto(root, next);
+    frame.front_.swap(next);
+  } catch (...) {
+    std::vector<DrawCommand>().swap(next);
+    throw;
+  }
+  next.clear();
+  if (frame.front_.size() <= FrameCommands::idleLimit && next.capacity() > FrameCommands::idleLimit)
+    std::vector<DrawCommand>().swap(next);
+}
+
+void RenderCompiler::compileInto(const script::Value& root, std::vector<DrawCommand>& commands) const {
   Traversal traversal;
   compileNode(root, commands, traversal, 0, false);
   using Type = DrawCommandType;
@@ -35,7 +54,6 @@ std::vector<DrawCommand> RenderCompiler::compile(const script::Value& root) cons
       boundary = true;
     }
   }
-  return commands;
 }
 
 void RenderCompiler::compileNode(const script::Value& node, std::vector<DrawCommand>& commands,

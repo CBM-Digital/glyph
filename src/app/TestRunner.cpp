@@ -120,6 +120,7 @@ struct Session {
   static constexpr std::uint32_t defaultEpoch = 946684800;
   std::uint32_t epoch = defaultEpoch; // 2000-01-01 UTC
   runtime::RuntimeShell game;
+  render::FrameCommands frameCommands;
 
   std::time_t now() const { return static_cast<std::time_t>(epoch + tick / 60); }
 
@@ -238,9 +239,9 @@ struct Session {
     if (row) {
       if (transitioned && row->window != "transition")
         throw RuntimeError("scene changed outside transition window");
-      auto commands = game.renderView(&row->stages);
+      game.host().renderFrame(frameCommands, &row->stages);
       drain(display);
-      if (display) display->present(game, commands, row->stages);
+      if (display) display->present(game, frameCommands.current(), row->stages);
     }
     game.endFrame();
     if (!game.statusError().empty()) throw RuntimeError(game.statusError());

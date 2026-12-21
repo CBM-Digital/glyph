@@ -427,6 +427,12 @@ void testHotReloadPreservesStateAndSwapsCode() {
   host.tick(1.0 / 60.0);
   requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 1.0, "pre-reload state");
 
+  glyph::render::FrameCommands frames;
+  host.renderFrame(frames);
+  auto first = frames.current().data();
+  host.renderFrame(frames);
+  host.renderFrame(frames);
+  require(first == frames.current().data(), "third frame reuses first buffer");
   const auto beforeCommands = host.renderView();
   require(beforeCommands[0].color == "#fff", "initial view color");
 
@@ -439,6 +445,8 @@ void testHotReloadPreservesStateAndSwapsCode() {
           "reload re-interns state keywords");
 
   const auto afterCommands = host.renderView();
+  host.renderFrame(frames);
+  require(beforeCommands[0].color == "#fff" && frames.current()[0].color == "#f55", "owned frame survives reload");
   require(afterCommands[0].color == "#f55", "reload swaps view code");
 
   host.tick(1.0 / 60.0);

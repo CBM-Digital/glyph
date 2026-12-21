@@ -21,6 +21,15 @@
 
 namespace glyph::platform {
 
+struct Transform {
+  float a = 1.0f;
+  float b = 0.0f;
+  float c = 0.0f;
+  float d = 1.0f;
+  float tx = 0.0f;
+  float ty = 0.0f;
+};
+
 struct CaptureTargets {
   std::shared_ptr<script::CaptureState> owner;
   Texture slots[2];
@@ -69,6 +78,8 @@ struct SDLState {
   bool softwareSurface = false;
 #endif
   SDLPresentation presentation;
+  std::vector<Transform> transforms;
+  std::vector<Light> lightPoints;
   SDLAudio output;
   SDLInput input;
   SDLLifecycle lifecycle;

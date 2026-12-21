@@ -34,6 +34,19 @@ void testRenderMapSemantics() {
   auto rect = vm.evalSource(R"(
     (def r (rect :y 2 :x 9 :w 3 :h 4 :color "#fff"))
   )");
+  glyph::render::FrameCommands frames;
+  compiler.compileFrame(rect, frames);
+  try {
+    compiler.compileFrame(Value::vectorValue({rect, Value::numberValue(3)}), frames);
+    require(false, "partial compile should fail");
+  } catch (const RuntimeError&) {}
+  require(frames.current().size() == 1 && frames.current()[0].x == 9, "failure preserves published frame");
+  auto spike = Value::vectorValue(Value::Vector(8192, rect));
+  for (int i = 0; i < 3; ++i) compiler.compileFrame(spike, frames);
+  for (int i = 0; i < 4; ++i) {
+    compiler.compileFrame(rect, frames);
+    if (i >= 2) require(frames.current().capacity() <= frames.idleLimit, "discard oversized buffers");
+  }
   require(compiler.compile(rect).front().x == 9, "flat render field lookup");
   require(vm.evalSource(R"(
     (and (= (:x r) 9) (= (count r) 6)

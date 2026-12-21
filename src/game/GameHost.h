@@ -63,7 +63,11 @@ public:
   NavigationSystem& navigation();
   const std::string& lastReloadError() const;
 
+  void renderFrame(render::FrameCommands& frame, runtime::FrameProfile* profile = nullptr);
+
 private:
+  std::vector<render::DrawCommand> evaluateView(script::Value* viewTree, runtime::FrameProfile* profile,
+                                                render::FrameCommands* frame);
   struct LoadedScript {
     script::VM vm;
     GameDefinition definition;
