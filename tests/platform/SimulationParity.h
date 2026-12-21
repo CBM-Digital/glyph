@@ -77,6 +77,62 @@ static void testCaptureNavigation(platform::SDLState& sdl, const std::filesystem
   platform::clearLoadedAssets(sdl);
 }
 
+static void testResourceLifetime(platform::SDLState& sdl, const std::filesystem::path& root) {
+  namespace fs = std::filesystem;
+  fs::copy_file(fs::path(GLYPH_SOURCE_DIR) / "examples/arcade/assets/fonts/NotoSans-Regular.ttf",
+                root / "main.ttf");
+  std::ofstream(root / "tile.ppm") << "P3\n1 1\n255\n255 0 0\n";
+  std::ofstream(root / "assets.glyph") << R"(
+    (game assets :title "Assets" :size [32 32] :initial 0 :update step :view view
+      :assets {:tile "tile.ppm" :main "main.ttf"})
+    (defn step [dt n] n)
+    (defn view [n]
+      (group (clear "#000")
+             (color-filter :brightness -0.5 (sprite :image :tile :x 0 :y 0))
+             (text :font :main :value "A" :x 8 :y 8 :size 12 :color "#fff"))))";
+  runtime::RuntimeShell shell(root / "game.glyph");
+  profile::ImageStore images({}, ":root");
+  const auto advance = [&] { platform::advanceSimulation(sdl, shell, images, {}, 0); };
+  auto& assets = sdl.resources;
+  sdl.reload.emplace();
+  const auto checkReleased = [&] {
+    if (!assets.textures.empty() || !assets.fonts.empty() || assets.softwareFrame ||
+        assets.lighting.map || assets.lighting.radial || SDL_GetRenderTarget(sdl.renderer))
+      throw std::runtime_error("previous scene retained renderer resources");
+  };
+  for (int cycle = 0; cycle < 3; ++cycle) {
+    shell.host().navigation().push("assets.glyph");
+    advance();
+    for (int scale : {2, 3, 4}) {
+      if (scale > 2) {
+        sdl.reload->resetRequested = true;
+        advance();
+      }
+      if (!shell.statusError().empty() || assets.textures.size() != 1 || assets.softwareFrame ||
+          assets.textures.begin()->second.filtered)
+        throw std::runtime_error("reload did not start with fresh sprite and frame resources");
+      SDL_SetWindowSize(sdl.window, 32 * scale, 32 * scale);
+      SDL_PumpEvents();
+      platform::presentScene(sdl, shell.host().vm(), shell.renderView(), true, false, [] {});
+      if (!assets.softwareFrame || !assets.textures.begin()->second.filtered)
+        throw std::runtime_error("resized scene did not populate render caches");
+#if GLYPH_HAS_SDL_TTF
+      if (assets.fonts.size() != 1 || !assets.fonts.begin()->second.fonts.at(12))
+        throw std::runtime_error("scene font was not opened");
+#endif
+    }
+    shell.host().navigation().pop();
+    advance();
+    checkReleased();
+  }
+  sdl.reload.reset();
+  sdl.capture.reset();
+  platform::clearLoadedAssets(sdl);
+  platform::clearLoadedAssets(sdl);
+  checkReleased();
+  SDL_SetWindowSize(sdl.window, 32, 32);
+}
+
 static void testSimulationParity(const std::filesystem::path& root) {
   SDL_SetMainReady();
   SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
@@ -92,6 +148,8 @@ static void testSimulationParity(const std::filesystem::path& root) {
 #else
   if (!sdl.output.audioDevice) throw std::runtime_error(SDL_GetError());
 #endif
+  platform::initializeGraphicsLibraries();
+  testResourceLifetime(sdl, root);
   testCaptureNavigation(sdl, root);
   const auto read = [&](const char* path) {
     std::ifstream input(root / path);
@@ -231,6 +289,7 @@ static void testSimulationParity(const std::filesystem::path& root) {
       sdl.output.mixerOpen || Mix_QuerySpec(nullptr, nullptr, nullptr))
     throw std::runtime_error("mixer survived shutdown");
 #endif
+  platform::closeGraphicsLibraries();
   SDL_DestroyRenderer(sdl.renderer);
   SDL_DestroyWindow(sdl.window);
   SDL_Quit();
