@@ -48,6 +48,8 @@ public:
   void setSwipe(input::SwipeDirection direction);
 
   bool processNavigation();
+  // Force recompilation of the active scene, even with no source timestamp change.
+  game::ReloadResult reload(game::ReloadMode mode = game::ReloadMode::Preserve);
   std::optional<game::ReloadResult> reloadIfChanged();
 
   game::GameHost& host();
@@ -79,7 +81,7 @@ private:
     std::string statusError;
   };
 
-  game::ReloadResult loadSources(Scene& scene, bool reload) const;
+  game::ReloadResult loadSources(Scene& scene, std::optional<game::ReloadMode> reload) const;
   Scene& currentScene();
   const Scene& currentScene() const;
   std::unique_ptr<Scene> loadSceneFile(const std::string& scenePath) const;

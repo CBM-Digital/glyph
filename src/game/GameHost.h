@@ -18,6 +18,8 @@
 
 namespace glyph::game {
 
+enum class ReloadMode { Preserve, Reset };
+
 struct ReloadResult {
   bool success = false;
   std::string error;
@@ -31,6 +33,8 @@ public:
 
   void loadSource(std::string_view source, std::string file = "<game>",
                   const script::VM::SourceReader& read = {});
+  ReloadResult reloadSource(std::string_view source, ReloadMode mode = ReloadMode::Preserve,
+                            std::string file = "<game>", const script::VM::SourceReader& read = {});
   ReloadResult reloadSourcePreservingState(std::string_view source, std::string file = "<game>",
                                            const script::VM::SourceReader& read = {});
   void reset();

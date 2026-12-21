@@ -77,10 +77,19 @@ void GameHost::loadSource(std::string_view source, std::string file,
 
 ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std::string file,
                                                    const script::VM::SourceReader& read) {
+  return reloadSource(source, ReloadMode::Preserve, std::move(file), read);
+}
+
+ReloadResult GameHost::reloadSource(std::string_view source, ReloadMode mode, std::string file,
+                                    const script::VM::SourceReader& read) {
   try {
     std::optional<profile::ProfileTransaction> transaction;
     if (profile_ && !instance_.definition.profileSchema) transaction.emplace(*profile_);
     ReloadContext reload{transaction ? &transaction->staged() : nullptr, navigation_, input_, {}};
+    if (mode == ReloadMode::Reset) {
+      reload.input = {};
+      reload.input.setWindowFocused(input_.windowFocused());
+    }
     LoadedScript loaded = compileSource(source, std::move(file), read, &reload);
     const auto& current = instance_.definition;
     if (instance_.active && (current.profileSchema || loaded.definition.profileSchema) &&
@@ -88,21 +97,28 @@ ReloadResult GameHost::reloadSourcePreservingState(std::string_view source, std:
          vm_.interner().resolve(current.id) != loaded.vm.interner().resolve(loaded.definition.id))) {
       fail("restart required to change game id or :profile-schema");
     }
-    script::Value preservedState = script::remapValue(
-        instance_.state, vm_.interner(), loaded.vm.interner(), script::Transfer::Reload);
-
-    const auto randomState = vm_.randomState();
-    if (transaction && !transaction->commit()) fail(profile_->error());
+    script::Value nextState;
+    if (mode == ReloadMode::Preserve) {
+      nextState = script::remapValue(instance_.state, vm_.interner(), loaded.vm.interner(), script::Transfer::Reload);
+      loaded.vm.restoreRandom(vm_.randomState());
+      if (transaction && !transaction->commit()) fail(profile_->error());
+    } else {
+      // Reset starts from the compiled seed and discards compilation effects,
+      // including staged progress. Focus and pause belong to the live session.
+      nextState = loaded.definition.initialState;
+      reload.navigation.clear();
+      loaded.vm.pendingHaptic.reset();
+      instance_.accumulator = 0;
+    }
     input_ = std::move(reload.input);
     navigation_ = std::move(reload.navigation);
     vm_ = std::move(loaded.vm);
-    vm_.restoreRandom(randomState);
     vm_.setInputSystem(&input_);
     vm_.setAudioSystem(&audio_);
     vm_.setNavigationSystem(&navigation_);
     assets_ = std::move(loaded.assets);
     instance_.definition = std::move(loaded.definition);
-    instance_.state = std::move(preservedState);
+    instance_.state = std::move(nextState);
     instance_.active = true;
     audio_.setAssetManager(&assets_);
     audio_.flush();

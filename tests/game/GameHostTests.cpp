@@ -1,4 +1,5 @@
 #include "game/GameHost.h"
+#include "runtime/RuntimeShell.h"
 #include "profile/ProfileStore.h"
 #include "script/Error.h"
 
@@ -434,6 +435,47 @@ void testHotReloadPreservesStateAndSwapsCode() {
   requireNumber(host.state().map()->at(host.vm().interner().intern(":x")), 2.0, "reloaded update still runs");
 }
 
+void testForcedReload() {
+  using glyph::game::GameHost;
+  using glyph::game::ReloadMode;
+  const auto root = std::filesystem::temp_directory_path() /
+      ("glyph-force-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  require(std::filesystem::create_directory(root), "create reload fixture");
+  std::ofstream(root / "root.glyph") << movingRectGame();
+  std::ofstream(root / "child.glyph") << "(random/seed 17)" << reloadableGame("#fff");
+  glyph::runtime::RuntimeShell shell(root / "root.glyph");
+  shell.host().navigation().push("child.glyph");
+  require(shell.processNavigation(), "push child for forced reload");
+  auto& host = shell.host();
+  const auto firstDraw = host.vm().randomUnit();
+  shell.tick(1.5 * GameHost::fixedDt);
+  require(!shell.reloadIfChanged() && shell.reload().success, "forced preserve without source edits");
+  auto x = [&] { return host.state().map()->at(host.vm().interner().intern(":x")).number; };
+  require(x() == 1, "preserve by default");
+  shell.pause();
+  shell.input().setWindowFocused(false);
+  shell.setActionDown(":tap", true);
+  shell.setPointerDown(true, {1, 2});
+  shell.setAxis(":move-x", 1);
+  host.vm().evalSource("(profile/set :score 8) (navigation/pop) (haptic/play) (music/stop)");
+  require(shell.reload(ReloadMode::Reset).success, "forced reset without source edits");
+  require(shell.sceneDepth() == 2 && shell.paused() && host.audio().paused() &&
+          !shell.input().windowFocused(), "reset preserves focus, pause and scene depth");
+  require(x() == 0 && host.vm().randomUnit() == firstDraw, "reset uses initial state and compiled seed");
+  require(host.navigation().commands().empty() && host.audio().commands().empty() && !host.vm().pendingHaptic,
+          "reset clears pending effects");
+  requireNumber(host.vm().evalSource("(profile/get :score 0)"), 8, "reset preserves progress");
+  host.tick(GameHost::fixedDt);
+  require(x() == 0, "host stays paused");
+  shell.resume();
+  shell.tick(0.75 * GameHost::fixedDt);
+  require(x() == 0, "reset clears fractional time");
+  shell.tick(0.5 * GameHost::fixedDt);
+  require(x() == 1 && !shell.input().pointerHeld() && !host.vm().evalSource("(pressed? :tap)").boolean &&
+          !host.vm().evalSource("(axis :move-x)").number, "reset clears gameplay input");
+  std::filesystem::remove_all(root);
+}
+
 void testReloadEffects() {
   const auto path = std::filesystem::temp_directory_path() /
       ("glyph-reload-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -596,6 +638,7 @@ int main() {
     testHaptics();
     testAssetsRenderingAndAudioQueue();
     testHotReloadPreservesStateAndSwapsCode();
+    testForcedReload();
     testReloadEffects();
     testReloadInput();
     testHotReloadFailureKeepsOldCodeRunning();

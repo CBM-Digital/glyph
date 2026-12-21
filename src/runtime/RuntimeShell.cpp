@@ -326,11 +326,11 @@ std::unique_ptr<RuntimeShell::Scene> RuntimeShell::loadSceneFile(const std::stri
   });
   scene->host.setVMInitializer(configure_);
   scene->host.setProfile(profile_.get());
-  loadSources(*scene, false);
+  loadSources(*scene, std::nullopt);
   return scene;
 }
 
-game::ReloadResult RuntimeShell::loadSources(Scene& scene, bool reload) const {
+game::ReloadResult RuntimeShell::loadSources(Scene& scene, std::optional<game::ReloadMode> reload) const {
   SourceTimes observed;
   auto read = [&](const std::string& path) {
     observed[path] = assetSource_->lastWriteTime(path);
@@ -342,7 +342,7 @@ game::ReloadResult RuntimeShell::loadSources(Scene& scene, bool reload) const {
     if (!reload) throw script::RuntimeError("unable to open " + scene.path);
     result = {false, "unable to open " + scene.path};
   } else if (reload) {
-    result = scene.host.reloadSourcePreservingState(*source, scene.path, read);
+    result = scene.host.reloadSource(*source, *reload, scene.path, read);
   } else {
     scene.host.loadSource(*source, scene.path, read);
   }
@@ -350,6 +350,10 @@ game::ReloadResult RuntimeShell::loadSources(Scene& scene, bool reload) const {
   if (!result.success) observed.merge(scene.sources);
   scene.sources = std::move(observed);
   return result;
+}
+
+game::ReloadResult RuntimeShell::reload(game::ReloadMode mode) {
+  return loadSources(currentScene(), mode);
 }
 
 std::optional<game::ReloadResult> RuntimeShell::reloadIfChanged() {
@@ -363,7 +367,7 @@ std::optional<game::ReloadResult> RuntimeShell::reloadIfChanged() {
     }
   }
   if (!changed) return std::nullopt;
-  return loadSources(scene, true);
+  return reload();
 }
 
 StringId RuntimeShell::internAction(std::string_view action) {
