@@ -137,10 +137,18 @@ void testFixedStepTrace() {
               tick.edge == edge && tick.held == input && tick.sound == ":ping",
               "expected state, effects and controls on tick " + std::to_string(i + 1));
     }
-    require(runFrames({0.05}, input) == split, "50 ms equals three fixed updates");
+    const auto compare = [&](const auto& reference, const std::vector<double>& frames, const char* label) {
+      const auto difference = firstDifference(reference, runFrames(frames, input));
+      require(difference.empty(), std::string(label) + " " + difference);
+    };
+    compare(split, {0.05}, "50 ms batch");
     require(runFrames({0, dt / 2}, input).empty(), "partial frame waits for the next update");
-    require(runFrames({0, dt / 2, 0, dt / 2, 2 * dt}, input) == split,
-            "zero-tick frames preserve time and queued input");
+    compare(split, {0, dt / 2, 0, dt / 2, 2 * dt}, "queued input across zero-tick frames");
+    // A half tick remains after the batch. Neither discard it nor round it up.
+    compare(split, {dt / 2, 0.05}, "half-tick remainder");
+    const auto four = runFrames({dt, dt, dt, dt}, input);
+    compare(four, {dt / 2, 0.05, dt / 2}, "complete the remaining tick");
+    require(firstDifference(split, four).starts_with("tick 4 "), "diagnose the first extra tick");
   }
 }
 

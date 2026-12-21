@@ -2,6 +2,7 @@
 
 #include "runtime/RuntimeShell.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -35,6 +36,19 @@ struct TickSample {
 };
 
 using SimulationTrace = std::vector<TickSample>;
+
+inline std::string firstDifference(const SimulationTrace& expected, const SimulationTrace& actual) {
+  const auto mismatch = std::mismatch(expected.begin(), expected.end(), actual.begin(), actual.end());
+  if (mismatch.first == expected.end() && mismatch.second == actual.end()) return {};
+  const auto describe = [](const TickSample& t) {
+    return t.scene + " state=" + std::to_string(t.state) + " edge=" + t.edge +
+           " held=" + std::to_string(t.held) + " draw=" + std::to_string(t.draw) +
+           " saved=" + std::to_string(t.saved) + " sound=" + t.sound;
+  };
+  return "tick " + std::to_string(mismatch.first - expected.begin() + 1) + " expected " +
+         (mismatch.first == expected.end() ? "<end>" : describe(*mismatch.first)) +
+         ", got " + (mismatch.second == actual.end() ? "<end>" : describe(*mismatch.second));
+}
 
 inline void installTrace(runtime::RuntimeShell& shell, SimulationTrace& trace) {
   shell.setVMInitializer([&](script::VM& vm) {
