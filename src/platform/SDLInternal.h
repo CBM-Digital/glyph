@@ -127,10 +127,13 @@ struct SDLState {
 #endif
   Color clearColor{0, 0, 0, 255};
   SDL_AudioDeviceID audioDevice = 0;
+  std::function<void(SDL_AudioDeviceID, int)> pauseDevice = SDL_PauseAudioDevice;
+  std::function<void(SDL_AudioDeviceID)> clearQueue = SDL_ClearQueuedAudio;
   SDL_AudioSpec audioSpec {};
   std::optional<SDL_FingerID> activeFinger;
   bool backgrounded = false;
   bool blurred = false;
+  bool mobileFocusLost = false;
   bool hidden = false;
   bool minimized = false;
   bool suspended = false;

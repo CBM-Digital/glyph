@@ -156,6 +156,55 @@ static void testHaptics() {
 #endif
 }
 
+static void testPauseReasons() {
+  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "examples/window-focus/game.glyph");
+  platform::SDLState sdl;
+  std::vector<int> transitions;
+  int mutes = 0;
+  sdl.audioDevice = 1;
+  sdl.pauseDevice = [&](SDL_AudioDeviceID, int paused) { transitions.push_back(paused); };
+  sdl.clearQueue = [&](SDL_AudioDeviceID) { ++mutes; };
+  shell.host().vm().evalSource("(window/unfocused :continue :mute true)");
+  sdl.blurred = true;
+  platform::syncWindow(sdl, shell);
+  platform::syncWindow(sdl, shell);
+  if (!sdl.focusMuted || mutes != 1 || !transitions.empty())
+    throw std::runtime_error("visible blur mutes once without pausing playback");
+  sdl.blurred = false;
+  platform::syncWindow(sdl, shell);
+  platform::requestPause(sdl, shell);
+  platform::setLifecyclePaused(sdl, shell, true);
+  platform::setLifecyclePaused(sdl, shell, true);
+  platform::setLifecyclePaused(sdl, shell, false);
+  if (!shell.paused() || !shell.host().audio().paused() || transitions != std::vector<int>{1})
+    throw std::runtime_error("foreground must retain manual pause");
+  platform::requestPause(sdl, shell);
+  platform::updatePause(sdl, shell);
+  if (shell.paused() || transitions != std::vector<int>{1, 0})
+    throw std::runtime_error("one native resume per manual pause");
+
+  shell.host().loadSource(R"(
+    (game policy :title "Policy" :size [32 32] :pause :game :initial 0 :update step :view view)
+    (defn step [dt n] (+ n (if (pressed? :suspend) 1 0)))
+    (defn view [n] empty))");
+  const auto mobile = [&](Uint8 event) { platform::mobileWindowEvent(sdl, shell, event); };
+  mobile(SDL_WINDOWEVENT_FOCUS_LOST);
+  mobile(SDL_WINDOWEVENT_HIDDEN);
+  platform::setLifecyclePaused(sdl, shell, true);
+  mobile(SDL_WINDOWEVENT_FOCUS_GAINED);
+  platform::setLifecyclePaused(sdl, shell, false);
+  if (!shell.paused() || !sdl.backgrounded || transitions != std::vector<int>{1, 0, 1})
+    throw std::runtime_error("hidden mobile window must stay suspended after foreground");
+  mobile(SDL_WINDOWEVENT_SHOWN);
+  mobile(SDL_WINDOWEVENT_SHOWN);
+  for (int i = 0; i < 3; ++i) {
+    platform::deliverPendingSuspend(sdl, shell);
+    shell.tick(game::GameHost::fixedDt);
+  }
+  if (shell.paused() || shell.host().state().number != 1 || transitions != std::vector<int>{1, 0, 1, 0})
+    throw std::runtime_error("one game suspend and one native resume after all blockers clear");
+}
+
 static void testWindowFocus() {
   runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR) / "examples/window-focus/game.glyph");
   platform::SDLState sdl;
@@ -714,6 +763,7 @@ int main(int argc, char** argv){try {
    return 0;
  }
  testHaptics();
+ testPauseReasons();
  testWindowFocus();
  runtime::RuntimeShell shell(std::filesystem::path(GLYPH_SOURCE_DIR)/"examples/arcade/comet-courier/game.glyph");
  platform::SDLState sdl;bool running=true;

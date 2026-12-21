@@ -716,6 +716,9 @@ void processHaptics(SDLState& sdl, runtime::RuntimeShell& shell) {
 }
 
 static void processAudio(SDLState& sdl, game::GameHost& host) {
+  // A paused scene can queue music on activation. Starting a new mixer
+  // channel now would bypass the earlier device pause.
+  if (host.audio().paused()) return;
   const auto mute=host.vm().profile()?host.vm().profile()->get(":muted",script::Value::booleanValue(false),host.vm().interner()):script::Value::booleanValue(false);
   const bool muted=mute.kind==script::ValueKind::Bool && mute.boolean;
 #if GLYPH_HAS_SDL_MIXER
@@ -763,7 +766,7 @@ static void processAudio(SDLState& sdl, game::GameHost& host) {
       Mix_HaltMusic();
       Mix_HaltChannel(0);
 #endif
-      if (sdl.audioDevice) SDL_ClearQueuedAudio(sdl.audioDevice);
+      if (sdl.audioDevice) sdl.clearQueue(sdl.audioDevice);
       break;
     case audio::AudioCommandType::SetMusicVolume:
       sdl.musicVolume = std::clamp(command.volume, 0.0f, 1.0f);
@@ -795,7 +798,7 @@ static void setNativeAudioPaused(SDLState& sdl, bool paused) {
   }
 
   if (sdl.audioDevice != 0) {
-    SDL_PauseAudioDevice(sdl.audioDevice, paused ? 1 : 0);
+    sdl.pauseDevice(sdl.audioDevice, paused ? 1 : 0);
   }
 #if GLYPH_HAS_SDL_MIXER
   if (sdl.mixerOpen) {
@@ -815,7 +818,7 @@ void updatePause(SDLState& sdl, runtime::RuntimeShell& shell) {
   shell.setPaused(sdl.backgrounded || sdl.userPaused);
   setNativeAudioPaused(sdl, shell.paused());
 }
-void clearControls(SDLState& sdl, runtime::RuntimeShell& shell) {
+static void clearDeviceControls(SDLState& sdl, runtime::RuntimeShell& shell) {
   stopHaptics(sdl);
   shell.host().vm().pendingHaptic.reset();
   sdl.pngDown.reset();
@@ -827,12 +830,16 @@ void clearControls(SDLState& sdl, runtime::RuntimeShell& shell) {
   sdl.activeFinger.reset(); sdl.steeringFinger.reset();
   sdl.touchX=sdl.touchY=sdl.controllerX=sdl.controllerY=0;
   sdl.touchJump=sdl.mouseDown=false;
+}
+
+void clearControls(SDLState& sdl, runtime::RuntimeShell& shell) {
+  clearDeviceControls(sdl, shell);
   shell.input().clear();
 }
 static void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
   sdl.backgrounded=paused;
   if(paused) {
-    clearControls(sdl,shell);
+    clearDeviceControls(sdl, shell);
     bool exporting = bool(sdl.handoff);
 #ifdef __EMSCRIPTEN__
     // The browser can blur synchronously inside share(), before the next tick.
@@ -848,15 +855,15 @@ static void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool pa
 // restore event nor permission to resume after a system suspension.
 void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview) {
   if (sdl.blurred) stopHaptics(sdl);
-  shell.input().setWindowFocused(!sdl.blurred);
+  shell.input().setWindowFocused(!sdl.blurred && !sdl.mobileFocusLost);
   const auto policy = shell.host().vm().unfocusedPolicy;
-  const bool blocked = sdl.suspended || sdl.hidden || sdl.minimized ||
+  const bool blocked = sdl.suspended || sdl.hidden || sdl.minimized || sdl.mobileFocusLost ||
                        (sdl.blurred && !preview && !policy.keepUpdating);
   const bool active = sdl.blurred && !blocked && policy.keepUpdating;
   const bool mute = active && policy.mute;
   if (mute != sdl.focusMuted) {
     sdl.focusMuted = mute;
-    if (mute && sdl.audioDevice) SDL_ClearQueuedAudio(sdl.audioDevice);
+    if (mute && sdl.audioDevice) sdl.clearQueue(sdl.audioDevice);
   }
   const int fps = active ? policy.fps : 0;
   if (fps != sdl.presentationFps) {
@@ -872,14 +879,17 @@ void setLifecyclePaused(SDLState& sdl, runtime::RuntimeShell& shell, bool paused
 }
 
 void mobileWindowEvent(SDLState& sdl, runtime::RuntimeShell& shell, Uint8 event) {
+  // Mobile focus loss always suspends, regardless of desktop continuation policy.
   switch (event) {
-  case SDL_WINDOWEVENT_FOCUS_LOST:
-  case SDL_WINDOWEVENT_HIDDEN:
-  case SDL_WINDOWEVENT_MINIMIZED: applySuspension(sdl, shell, true); break;
-  case SDL_WINDOWEVENT_FOCUS_GAINED:
-  case SDL_WINDOWEVENT_SHOWN:
-  case SDL_WINDOWEVENT_RESTORED: applySuspension(sdl, shell, sdl.suspended); break;
+  case SDL_WINDOWEVENT_FOCUS_LOST: sdl.mobileFocusLost = true; break;
+  case SDL_WINDOWEVENT_FOCUS_GAINED: sdl.mobileFocusLost = false; break;
+  case SDL_WINDOWEVENT_HIDDEN: sdl.hidden = true; break;
+  case SDL_WINDOWEVENT_SHOWN: sdl.hidden = false; break;
+  case SDL_WINDOWEVENT_MINIMIZED: sdl.minimized = true; break;
+  case SDL_WINDOWEVENT_RESTORED: sdl.minimized = false; break;
+  default: return;
   }
+  syncWindow(sdl, shell);
 }
 
 bool presentationDue(SDLState& sdl, double now) {
@@ -892,8 +902,8 @@ bool presentationDue(SDLState& sdl, double now) {
 }
 
 void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected) {
-  clearControls(sdl,shell);
   if(shell.host().definition().gameHandlesPause) {
+    clearControls(sdl, shell);
     if(disconnected) sdl.pendingSuspend=true;
     else {
       shell.setActionDown(":pause",true);
@@ -901,6 +911,8 @@ void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected
     }
     return;
   }
+  if (sdl.userPaused) clearControls(sdl, shell);
+  else clearDeviceControls(sdl, shell);
   sdl.userPaused=disconnected || !sdl.userPaused;
   updatePause(sdl,shell);
 }
@@ -1781,7 +1793,7 @@ void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& 
     switch (event.window.event) {
     case SDL_WINDOWEVENT_FOCUS_LOST:
       sdl.blurred = true;
-      clearControls(sdl, shell);
+      if (runUnfocused || shell.host().vm().unfocusedPolicy.keepUpdating) clearControls(sdl, shell);
       break;
     case SDL_WINDOWEVENT_FOCUS_GAINED:
       if (sdl.nativeFocusClicks) {
@@ -2152,7 +2164,7 @@ void SDLSession::Impl::initialize() {
     sdl.audioDevice = SDL_OpenAudioDevice(nullptr, 0, &desired, &sdl.audioSpec, 0);
   }
   if (sdl.audioDevice != 0) {
-    SDL_PauseAudioDevice(sdl.audioDevice, 0);
+    sdl.pauseDevice(sdl.audioDevice, 0);
     sdl.nativeAudioPaused = false;
 #if GLYPH_HAS_SDL_MIXER
   } else if (sdl.mixerOpen) {
