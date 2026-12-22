@@ -995,7 +995,9 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
     profiler->finish(Clock::now());
     if (showProfiler) profiler->memory = runtime::processMemory();
   }
+  // Publish the command's value with its pixels, including resize replays.
   state.presented = next;
+  state.presentedTag = next >= 0 ? boundary->captureTag : nullptr;
 }
 
 void SDLPresentation::present(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars, Uint64* viewEnd) {

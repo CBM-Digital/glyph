@@ -52,6 +52,7 @@ struct CaptureState {
   bool supported = false;
   int presented = -1;
   int pinned = -1;
+  std::shared_ptr<const Value> presentedTag, pinnedTag;
   std::shared_ptr<ImageHandle> live;
   std::shared_ptr<ImageHandle> loaded;
   profile::Pixels pixels;

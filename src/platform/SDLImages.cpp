@@ -24,6 +24,7 @@ void CaptureTargets::activate(const std::shared_ptr<script::CaptureState>& scene
       suspended.push_back({owner, {}, {}});
     }
     owner->presented = -1;
+    owner->presentedTag.reset();
     owner->read = {};
     owner->store = nullptr;
     releaseTextures();

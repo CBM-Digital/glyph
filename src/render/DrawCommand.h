@@ -67,6 +67,7 @@ struct DrawCommand {
   std::string color;
   std::string text;
   std::shared_ptr<script::ImageHandle> handle;
+  std::shared_ptr<const script::Value> captureTag;
 };
 
 } // namespace glyph::render

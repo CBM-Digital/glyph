@@ -2,8 +2,8 @@
   "version": "1.0.0-dev",
   "api": 1,
   "common": ["gamePause", "atomicProfileSet", "profileStatus", "pointerEdgePositions", "pixelAlignedLighting", "gridLines", "windowFps", "haptics"],
-  "desktop": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "windowScale", "liveResize", "exclusiveProfile", "visibleUnfocused", "windowFocusSignals"],
-  "web": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "browserLifecycle", "inspectProfile", "transactionalProfiles", "bundleLoader"],
-  "ios": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "cancelOutsideTouch", "simulatorExport"],
-  "android": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "cancelOutsideTouch", "backPauses", "verifiedApk"]
+  "desktop": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "captureTag", "windowScale", "liveResize", "exclusiveProfile", "visibleUnfocused", "windowFocusSignals"],
+  "web": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "captureTag", "browserLifecycle", "inspectProfile", "transactionalProfiles", "bundleLoader"],
+  "ios": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "captureTag", "cancelOutsideTouch", "simulatorExport"],
+  "android": ["pngExport", "imagePreviews", "privateImages", "gameplayCapture", "captureTag", "cancelOutsideTouch", "backPauses", "verifiedApk"]
 }

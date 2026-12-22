@@ -9,6 +9,28 @@
 namespace glyph::render {
 namespace {
 
+// Keep closures and transient handles out of retained commands. Bound traversal
+// even when a small shared vector is repeated recursively in a larger value.
+bool validCaptureTag(const script::Value& v, unsigned depth, unsigned& remaining) {
+  using Kind = script::ValueKind;
+  if (!remaining || depth > 16) return false;
+  --remaining;
+  switch (v.kind) {
+  case Kind::Nil: case Kind::Bool: case Kind::Keyword: return true;
+  case Kind::Number: return std::isfinite(v.number);
+  case Kind::String: return v.text.size() <= 4096;
+  case Kind::Vector:
+    for (const auto& item : *v.vector())
+      if (!validCaptureTag(item, depth + 1, remaining)) return false;
+    return true;
+  case Kind::Map:
+    for (const auto& entry : *v.map())
+      if (!validCaptureTag(entry.second, depth + 1, remaining)) return false;
+    return true;
+  default: return false;
+  }
+}
+
 const std::vector<script::Value>& emptyChildren() {
   static const std::vector<script::Value> empty;
   return empty;
@@ -114,7 +136,13 @@ void RenderCompiler::compileNodeMap(const script::Value& node, std::vector<DrawC
     return;
   }
   if (type == ":capture-boundary") {
-    commands.push_back(DrawCommand{.type = DrawCommandType::CaptureBoundary});
+    DrawCommand boundary{.type = DrawCommandType::CaptureBoundary};
+    if (const auto* tag = get(node, ":tag"); tag && tag->kind != script::ValueKind::Nil) {
+      unsigned remaining = 1024;
+      if (!validCaptureTag(*tag, 0, remaining)) fail("capture tag requires small plain data");
+      boundary.captureTag = std::make_shared<const script::Value>(*tag);
+    }
+    commands.push_back(std::move(boundary));
     return;
   }
   if (type == ":draw-image") {

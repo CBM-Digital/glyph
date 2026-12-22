@@ -1170,9 +1170,17 @@ void registerCoreNatives(VM& vm) {
   define(vm, "text", [](VM& vm, const std::vector<Value>& args) {
     return nativeRenderOptionsOnly(vm, args, ":text");
   }, 0, -1);
-  define(vm, "capture-boundary", [](VM& vm, const std::vector<Value>&) {
-    return renderNode(vm, ":capture-boundary");
-  }, 0, 0);
+  define(vm, "capture-boundary", [](VM& vm, const std::vector<Value>& args) {
+    if (args.empty()) return renderNode(vm, ":capture-boundary");
+    if (args.size() != 2 || keywordArg(args[0]) != vm.interner().intern(":tag"))
+      throw RuntimeError("capture-boundary expects no arguments or :tag value");
+    return nativeRenderOptionsOnly(vm, args, ":capture-boundary");
+  }, 0, 2);
+  define(vm, "capture-tag", [](VM& vm, const std::vector<Value>& args) {
+    const auto& state = *vm.capture;
+    return state.live && state.live == args[0].image() && state.pinnedTag
+        ? *state.pinnedTag : Value::nil();
+  }, 1, 1);
   define(vm, "capture-supported?", [](VM& vm, const std::vector<Value>&) {
     return Value::booleanValue(vm.capture->supported);
   }, 0, 0);
@@ -1181,6 +1189,7 @@ void registerCoreNatives(VM& vm) {
     state.error = state.live ? ":busy" : state.presented < 0 ? state.unavailable : nullptr;
     if (state.error) return Value::nil();
     state.pinned = state.presented;
+    state.pinnedTag = state.presentedTag;
     return Value::imageValue(state.live = std::make_shared<ImageHandle>());
   }, 0, 0);
   define(vm, "capture-error", [](VM& vm, const std::vector<Value>&) {
@@ -1203,6 +1212,7 @@ void registerCoreNatives(VM& vm) {
     if (!args[0].image() || args[0].image() != state.live) return Value::booleanValue(false);
     state.live.reset();
     state.pinned = -1;
+    state.pinnedTag.reset();
     return Value::booleanValue(true);
   }, 1, 1);
   auto token = [](const Value& v) -> unsigned {
