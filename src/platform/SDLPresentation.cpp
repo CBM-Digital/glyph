@@ -998,9 +998,10 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
   state.presented = next;
 }
 
-void SDLPresentation::present(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars) {
+void SDLPresentation::present(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars, Uint64* viewEnd) {
   auto* profiler = sdl.profiler ? &*sdl.profiler : nullptr;
   shell.host().renderFrame(commands, profiler ? &profiler->pending : nullptr);
+  if (viewEnd) *viewEnd = SDL_GetPerformanceCounter();
   draw(sdl, shell, blackBars, profiler);
 }
 
@@ -1048,9 +1049,9 @@ LiveResize::LiveResize(SDLState& state, std::function<void()> draw) : sdl(state)
 }
 LiveResize::~LiveResize() { SDL_DelEventWatch(watch, this); }
 
-int LiveResize::poll(SDL_Event* event) {
+int LiveResize::poll(SDL_Event* event, int timeout) {
   polling = true;
-  const int result = SDL_PollEvent(event);
+  const int result = timeout ? SDL_WaitEventTimeout(event, timeout) : SDL_PollEvent(event);
   polling = false;
   return result;
 }

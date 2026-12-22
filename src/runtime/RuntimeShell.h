@@ -41,6 +41,7 @@ public:
   void openProfile(const std::filesystem::path& path);
   void setProfile(std::shared_ptr<profile::ProfileStore> profile);
   const profile::ProfileStore& profile() const { return *profile_; }
+  double untilTick() const { return game::GameHost::fixedDt - accumulator_; }
   void beginFrame();
   void advance(double deltaSeconds, const StepHooks& hooks = {});
   void tick(double deltaSeconds);

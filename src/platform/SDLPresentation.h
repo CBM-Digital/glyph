@@ -23,7 +23,7 @@ struct Color {
 struct SDLPresentation {
   Color clearColor{0, 0, 0, 255};
 
-  void present(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars);
+  void present(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars, Uint64* viewEnd = nullptr);
   bool redraw(SDLState& sdl, runtime::RuntimeShell& shell, bool blackBars);
   void discard() { commands.discard(); }
 
@@ -48,7 +48,7 @@ public:
   LiveResize(SDLState& state, std::function<void()> draw);
   LiveResize(const LiveResize&) = delete;
   ~LiveResize();
-  int poll(SDL_Event* event);
+  int poll(SDL_Event* event, int timeout = 0);
   void presented();
 };
 

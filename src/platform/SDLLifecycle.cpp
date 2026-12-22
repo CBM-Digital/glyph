@@ -1,5 +1,7 @@
 #include "platform/SDLInternal.h"
 
+#include <algorithm>
+#include <cmath>
 #include <string_view>
 
 namespace glyph::platform {
@@ -137,8 +139,18 @@ void mobileWindowEvent(SDLState& sdl, runtime::RuntimeShell& shell, Uint8 event)
   syncWindow(sdl, shell);
 }
 
+// elapsed includes the previous update, draw and any blocking vsync.
+int waitMilliseconds(const SDLState& sdl, const runtime::RuntimeShell& shell, double now, double elapsed) {
+  const auto& life = sdl.lifecycle;
+  if (life.backgrounded) return 50;
+  if (life.activationPending) return 17;
+  double delay = (shell.paused() ? game::GameHost::fixedDt : shell.untilTick()) - elapsed;
+  if (life.presentationFps) delay = std::min(delay, life.nextPresent - now);
+  return delay > 0 ? static_cast<int>(std::ceil(delay * 1000)) : 0;
+}
+
 bool presentationDue(SDLState& sdl, double now) {
-  if (!sdl.lifecycle.presentationFps) return true;
+  if (!sdl.lifecycle.presentationFps) return sdl.redrawRequested;
   if (now < sdl.lifecycle.nextPresent) return false;
   const double period = 1.0 / sdl.lifecycle.presentationFps;
   sdl.lifecycle.nextPresent += period;

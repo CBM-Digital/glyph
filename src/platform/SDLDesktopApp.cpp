@@ -36,7 +36,10 @@ static void fitWebSurface(SDLState& sdl, int logicalWidth, int logicalHeight) {
   const int height = std::max(1, static_cast<int>(std::lround(cssHeight * density)));
   int currentWidth, currentHeight;
   SDL_GetWindowSize(sdl.window, &currentWidth, &currentHeight);
-  if (width != currentWidth || height != currentHeight) SDL_SetWindowSize(sdl.window, width, height);
+  if (width != currentWidth || height != currentHeight) {
+    SDL_SetWindowSize(sdl.window, width, height);
+    sdl.redrawRequested = true;
+  }
 }
 #endif
 
@@ -93,6 +96,8 @@ static void activateScene(SDLState& sdl, runtime::RuntimeShell& shell) {
 }
 
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused) {
+  // Events may change the overlay, focus, input visible to view, or render targets.
+  sdl.redrawRequested = true;
   if (consumeLifecycleEvent(sdl, shell, event, runUnfocused)) return;
   switch (event.type) {
   case SDL_APP_LOWMEMORY:
@@ -156,6 +161,9 @@ struct SDLSession::Impl {
   std::unique_ptr<profile::ImageStore> images;
   std::optional<LiveResize> resize;
   bool presented = false;
+  bool trace = std::getenv("GLYPH_CADENCE_TRACE") != nullptr;
+  Uint64 sleepTicks = 0;
+  std::optional<SDL_Event> wakeEvent;
   Uint64 last = 0;
   double frequency = 0;
 
@@ -173,12 +181,14 @@ bool SDLSession::frame() { return impl_->frame(); }
 bool SDLSession::backgrounded() const { return impl_->sdl.lifecycle.backgrounded; }
 
 void SDLSession::setProfilerEnabled(bool enabled) {
+  impl_->sdl.redrawRequested = true;
   if (enabled) impl_->sdl.profiler.emplace();
   else impl_->sdl.profiler.reset();
 }
 
 void SDLSession::setBackgrounded(bool paused) {
   if (paused && impl_->sdl.profiler) impl_->sdl.profiler.emplace();
+  impl_->sdl.redrawRequested = true;
   setLifecyclePaused(impl_->sdl, impl_->shell, paused);
   impl_->last = SDL_GetPerformanceCounter();
 }
@@ -240,6 +250,7 @@ void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt) {
   try {
     const auto result = reset ? shell.reload(game::ReloadMode::Reset) : shell.reloadIfChanged();
     if (!result) return;
+    sdl.redrawRequested = true;
     if (!result->success) throw script::RuntimeError(result->error);
     if (reset) clearDeviceControls(sdl, shell);
     else {
@@ -253,6 +264,7 @@ void pollReload(SDLState& sdl, runtime::RuntimeShell& shell, double dt) {
                              static_cast<int>(shell.host().definition().logicalSize.y));
     std::cerr << "reloaded " << shell.currentSceneFile().string() << '\n';
   } catch (const script::ScriptError& error) {
+    sdl.redrawRequested = true;
     shell.setStatusError(error.what());
     std::cerr << "reload failed: " << shell.statusError() << '\n';
   }
@@ -264,6 +276,9 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
   pollReload(sdl, shell, dt);
   const auto bindScene = [&] { bindImages(sdl, shell.host().vm(), images); };
   bindScene();
+  auto& png = shell.host().vm().capture->png;
+  if (exportPending(sdl) || png.status(png.token) == media::Result::Preparing)
+    sdl.redrawRequested = true;
   advancePNG(sdl, shell);
   prepareFrameInput(sdl, shell);
 
@@ -272,6 +287,7 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
     sdl.output.process(shell.host(), sdl.nextPresentation);
   };
   const auto activate = [&] {
+    sdl.redrawRequested = true;
     clearControls(sdl, shell);
     bindScene();
     try {
@@ -300,6 +316,7 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
   if (!shell.host().navigation().commands().empty()) drain();
   shell.advance(std::min(dt, 0.25), {
       .afterUpdate = [&] {
+        sdl.redrawRequested = true;
         if (sdl.lifecycle.blurred) syncWindow(sdl, shell, options.runUnfocused);
         if (!shell.host().navigation().commands().empty()) drain();
       },
@@ -325,30 +342,40 @@ bool SDLSession::Impl::frame() {
   last = now;
 
   shell.beginFrame();
+  if (wakeEvent) {
+    consumeEvent(sdl, shell, *wakeEvent, running, options.runUnfocused);
+    wakeEvent.reset();
+  }
   SDL_Event event;
   while (resize ? resize->poll(&event) : SDL_PollEvent(&event)) {
     consumeEvent(sdl, shell, event, running, options.runUnfocused);
   }
 
   if (sdl.lifecycle.blurred && !sdl.lifecycle.backgrounded) syncWindow(sdl, shell, options.runUnfocused);
+  const auto inputEnd = trace ? SDL_GetPerformanceCounter() : 0;
   if (sdl.lifecycle.backgrounded) {
     if (sdl.profiler) sdl.profiler.emplace();
-    shell.endFrame();
-    return running;
+  } else {
+    advanceSimulation(sdl, shell, *images, options, dt);
   }
-
-  advanceSimulation(sdl, shell, *images, options, dt);
-  if (sdl.lifecycle.activationPending || sdl.lifecycle.backgrounded || !presentationDue(sdl, now / static_cast<double>(frequency))) {
-    shell.endFrame();
-    // Skipping vsync must not turn the event loop into a busy spin.
-    SDL_Delay(1);
-    return running;
+  const auto simEnd = trace ? SDL_GetPerformanceCounter() : 0;
+  auto viewEnd = simEnd;
+  if (!sdl.lifecycle.activationPending && !sdl.lifecycle.backgrounded && presentationDue(sdl, now / frequency)) {
+    sdl.redrawRequested = false;
+    sdl.presentation.present(sdl, shell, options.blackLetterbox, trace ? &viewEnd : nullptr);
+    publishPNG(sdl, shell);
+    presented = true;
+    if (resize) resize->presented();
   }
-  sdl.presentation.present(sdl, shell, options.blackLetterbox);
-  publishPNG(sdl, shell);
-  presented = true;
-  if (resize) resize->presented();
   shell.endFrame();
+  if (trace) {
+    const double ms = 1000 / frequency;
+    std::cerr << "cadence dt=" << dt * 1000 << " sleep=" << sleepTicks * ms
+              << " input=" << (inputEnd - now) * ms << " simulation=" << (simEnd - inputEnd) * ms
+              << " view=" << (viewEnd - simEnd) * ms
+              << " presentation=" << (presented ? (SDL_GetPerformanceCounter() - viewEnd) * ms : 0)
+              << " presented=" << presented << '\n';
+  }
   return running;
 }
 
@@ -369,8 +396,20 @@ int SDLSession::run(int maxFrames) {
   initialize();
   int frames = 0;
   while (frame()) {
-    if (backgrounded()) SDL_Delay(50);
-    else if (impl_->presented && maxFrames >= 0 && ++frames >= maxFrames) break;
+    auto& app = *impl_;
+    if (app.presented && maxFrames >= 0 && ++frames >= maxFrames) break;
+    // A bounded desktop run must also terminate on a static pause overlay.
+    if (maxFrames >= 0 && app.shell.paused()) app.sdl.redrawRequested = true;
+    const auto start = SDL_GetPerformanceCounter();
+    const int timeout = waitMilliseconds(app.sdl, app.shell, start / app.frequency,
+                                         (start - app.last) / app.frequency);
+    app.sleepTicks = 0;
+    if (timeout) {
+      SDL_Event event;
+      if (app.resize ? app.resize->poll(&event, timeout) : SDL_WaitEventTimeout(&event, timeout))
+        app.wakeEvent = event;
+      if (app.trace) app.sleepTicks = SDL_GetPerformanceCounter() - start;
+    }
   }
   return 0;
 }

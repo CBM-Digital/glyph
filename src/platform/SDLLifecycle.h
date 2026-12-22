@@ -39,6 +39,7 @@ void updatePause(SDLState& sdl, runtime::RuntimeShell& shell);
 void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview = false);
 void setLifecyclePaused(SDLState& sdl, runtime::RuntimeShell& shell, bool paused, bool preview = false);
 void mobileWindowEvent(SDLState& sdl, runtime::RuntimeShell& shell, Uint8 event);
+int waitMilliseconds(const SDLState& sdl, const runtime::RuntimeShell& shell, double now, double elapsed);
 bool presentationDue(SDLState& sdl, double now);
 void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected = false);
 void deliverPendingSuspend(SDLState& sdl, runtime::RuntimeShell& shell);
