@@ -100,3 +100,35 @@ static void testCadenceWake() {
   advance(20);
   if (shell.host().state().number != 20) throw std::runtime_error("foreground stall clamp");
 }
+
+#include "platform/SDLQueuedWake.h"
+#include <thread>
+
+static void testQueuedWake() {
+  SDL_SetMainReady();
+  if (SDL_Init(SDL_INIT_EVENTS)) throw std::runtime_error(SDL_GetError());
+  {
+    platform::SDLQueuedWake wake;
+    SDL_Event event{};
+    while (SDL_PollEvent(&event)) {}
+    if (wake.wait(1)) throw std::runtime_error("idle pump triggered a wake");
+    event.type = SDL_USEREVENT;
+    if (SDL_PushEvent(&event) != 1 || !wake.wait(0))
+      throw std::runtime_error("missed queued event");
+    if (SDL_PollEvent(&event) != 1 || event.type != SDL_USEREVENT || SDL_PollEvent(&event))
+      throw std::runtime_error("queued event lost or repeated");
+
+    std::thread producer([] {
+      SDL_Delay(5);
+      SDL_Event event{};
+      event.type = SDL_CONTROLLERBUTTONDOWN;
+      SDL_PushEvent(&event);
+    });
+    const bool woke = wake.wait(1000);
+    producer.join();
+    if (!woke || SDL_PollEvent(&event) != 1 || event.type != SDL_CONTROLLERBUTTONDOWN ||
+        SDL_PollEvent(&event) || wake.wait(1))
+      throw std::runtime_error("producer wake lost or repeated");
+  }
+  SDL_Quit();
+}
