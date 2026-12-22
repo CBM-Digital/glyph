@@ -154,6 +154,22 @@ Glyph tries controller rumble first, then the Android vibrator, iPhone Core Hapt
 
 Run `python3 tools/desktop.py run examples/haptics/game.glyph` with a controller or package the [haptics example](examples/haptics/game.glyph) for a phone. Tap, press Space or press controller A to cycle through the presets, a two-second pulse and stop. The common `haptics` capability indicates API availability regardless of attached hardware.
 
+### Foreground presentation rate
+
+Use `window/fps` to draw a quietly animated scene less often. Decide in the update using the new state so the first interaction can restore normal pacing immediately.
+
+```clojure
+(window/fps (if watching? 30 :auto))
+```
+
+Pass exactly one of `15`, `30`, `60` or `:auto` (the default). The call returns nil. Repeating the same setting each update keeps the schedule. A new scene starts on automatic, popping restores the previous scene’s setting, and successful reload starts fresh even when game state is preserved. Failed reload leaves the setting intact.
+
+The SDL player skips entire views between deadlines. Simulation still runs at 60 fixed steps per second during play. Keep timers, randomness, saves and audio triggers in updates. Input and its consuming update, window events and pending captures can draw early. A busy device or slow display can present less often. Use `:auto` for normal interaction. Explicit 60 does not increase simulation speed.
+
+Visible unfocused desktop windows use their own policy below. The foreground setting resumes on focus and never prevents suspension. Require the common `windowFps` capability for games that use this call.
+
+Run `build/glyph --desktop examples/window-fps/game.glyph`. Tap or press Space to cycle through automatic, 60, 30 and 15. The dot takes two seconds per orbit at every rate.
+
 ### Visible desktop windows without focus
 
 Run `build/glyph --desktop examples/window-focus/game.glyph`. Press X to switch modes. Click or press Space to increment the counter. In Continue mode, switch to another window while leaving Glyph visible. The marker and seconds keep moving silently. Click back into Glyph and check that the counter stays unchanged and the once-per-second tone returns.

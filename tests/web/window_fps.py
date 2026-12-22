@@ -36,13 +36,17 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticFiles, directory=player
             m.ccall('glyph_profiler', null, ['number'], [1]);
             canvas.focus();
         }""", source)
+        ratios = []
         for rate in ("auto", "60", "30", "15", "auto"):
             page.wait_for_function("errors.length || framesSeen.reduce((a,b) => a+b, 0) >= 120")
             assert not page.evaluate("errors"), page.evaluate("errors")
             samples = page.evaluate("framesSeen.splice(0)")
             print(rate, len(samples), "views for", sum(samples), "ticks")
+            ratios.append(len(samples) / sum(samples))
             if rate in ("15", "30"):
                 assert len(samples) <= sum(samples) * int(rate) / 60 + 4
             page.keyboard.press("Space")
+        # On the last transition, verify that the player actually leaves 15 fps.
+        assert ratios[2] > ratios[3] and ratios[4] > ratios[3], ratios
         browser.close()
     server.shutdown()
