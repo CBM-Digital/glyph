@@ -1,0 +1,24 @@
+(game orbit :title "Orbit | Presentation cadence" :size [480 320]
+  :initial {:tick 0 :mode 0} :update step :view draw)
+
+(def rates [:auto 60 30 15])
+(def labels ["Automatic" "60 fps" "30 fps" "15 fps"])
+
+(defn step [dt s]
+  (let [mode (if (pressed? :tap) (mod (+ (:mode s) 1) 4) (:mode s))]
+    (do
+      (window/fps (nth rates mode))
+      {:tick (+ (:tick s) 1) :mode mode})))
+
+(defn draw [s]
+  (let [t (/ (:tick s) 60)
+        angle (* t 3.141593)]
+    (group
+      (clear "#10182b")
+      (text :x 20 :y 18 :size 20 :color "#eff6ff" :value (nth labels (:mode s)))
+      (text :x 324 :y 20 :size 16 :color "#b4c6e7" :value (str "Tick " (:tick s)))
+      (circle :x 240 :y 154 :r 96 :color "#385677")
+      (circle :x 240 :y 154 :r 94 :color "#10182b")
+      (circle :x 240 :y 154 :r 30 :color "#ffbe68")
+      (circle :x (+ 240 (* 95 (cos angle))) :y (+ 154 (* 95 (sin angle))) :r 12 :color "#66ead1")
+      (text :x 20 :y 278 :size 16 :color "#b4c6e7" :value "Tap, Space or controller A to change rate"))))

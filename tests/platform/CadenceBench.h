@@ -2,12 +2,13 @@
 #include <ctime>
 #include <thread>
 
-// Diagnostic only. Drive the same shell and software presenter against absolute
-// deadlines. Keep cap selection and synthetic time out of the shipped player.
+// Diagnostic only. Drive the production policy against synthetic deadlines.
+// The two stock controls always present, matching the original S25 comparison.
 static void benchmarkCadence(std::string scene, std::string mode) {
   using Clock = std::chrono::steady_clock;
-  const int cap = mode == "auto" || mode == "stock" || mode == "stock60" ? 0 : std::stoi(mode);
-  if (cap && cap != 15 && cap != 30 && cap != 60) throw std::runtime_error("invalid cap");
+  const bool stock = mode == "stock" || mode == "stock60";
+  if (!stock && mode != "auto" && mode != "15" && mode != "30" && mode != "60")
+    throw std::runtime_error("invalid cap");
   SDL_SetMainReady();
   SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
   if (SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
@@ -20,6 +21,11 @@ static void benchmarkCadence(std::string scene, std::string mode) {
                                ("cadence-" + scene + ".glyph"));
   auto& vm = shell.host().vm();
   vm.seedRandom(42);
+  if (!stock) {
+    vm.evalSource(mode == "auto" ? "(window/fps :auto)" : "(window/fps " + mode + ")");
+    platform::presentationDue(sdl, 0, vm.foregroundFps);
+    sdl.redrawRequested = false;
+  }
   int slot = 0;
   script::installClock(vm, [&] { return std::time_t(slot / 120); }, true);
   auto action = vm.interner().intern(":confirm");
@@ -38,7 +44,13 @@ static void benchmarkCadence(std::string scene, std::string mode) {
     // Alternate press/release halfway between ticks every half second.
     const int edgeSlot = slot - (mode == "stock60");
     const bool edge = edgeSlot % 60 == 31;
-    if (edge) shell.setActionDown(":confirm", edgeSlot % 120 == 31);
+    if (edge) {
+      SDL_Event event{};
+      event.type = edgeSlot % 120 == 31 ? SDL_KEYDOWN : SDL_KEYUP;
+      event.key.keysym.sym = SDLK_SPACE;
+      bool running = true;
+      platform::consumeEvent(sdl, shell, event, running);
+    }
     double audio = -1;
     shell.advance(1.0 / (mode == "stock60" ? 60 : 120), {.afterUpdate = [&] {
       ++ticks;
@@ -49,10 +61,11 @@ static void benchmarkCadence(std::string scene, std::string mode) {
         audio = ms(Clock::now() - due);
         shell.host().audio().flush();
       }
-      sdl.redrawRequested = true;
+      sdl.lifecycle.tickPending = true;
+      if (sdl.lifecycle.inputPending) sdl.redrawRequested = true;
+      sdl.lifecycle.inputPending = false;
     }});
-    const bool draw = edge || (cap ? slot % (120 / cap) == 0 :
-        mode != "auto" || platform::presentationDue(sdl, slot / 120.0));
+    const bool draw = stock || platform::presentationDue(sdl, slot / 120.0, vm.foregroundFps);
     if (draw) {
       sdl.presentation.present(sdl, shell, false);
       sdl.redrawRequested = false;
