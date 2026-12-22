@@ -14,6 +14,7 @@ static void testCaptureNavigation(platform::SDLState& sdl, const std::filesystem
   advance();
   present(R"((group (clear "#bb2244") (capture-boundary)))");
   auto& parent = shell.host().vm();
+  parent.evalSource("(window/fps 15)");
   auto photo = parent.evalSource("(capture-frame)").image();
   if (!photo) throw std::runtime_error("missing parent capture");
   const auto pixels = parent.capture->read(photo);
@@ -31,6 +32,8 @@ static void testCaptureNavigation(platform::SDLState& sdl, const std::filesystem
   advance();
   present(R"((group (clear "#113355") (capture-boundary)))");
   auto& child = shell.host().vm();
+  if (child.foregroundFps) throw std::runtime_error("new scene inherited foreground cap");
+  child.evalSource("(window/fps 30)");
   auto& other = child.capture->png;
   if (other.prepare(pixels, 1) != token) throw std::runtime_error("expected same token across scenes");
   other.step();
@@ -45,6 +48,7 @@ static void testCaptureNavigation(platform::SDLState& sdl, const std::filesystem
 
   shell.host().navigation().pop();
   advance();
+  if (shell.host().vm().foregroundFps != 15) throw std::runtime_error("pop lost parent rate");
   if (png.status(token) != media::Result::Unsupported || parent.capture->live != photo ||
       pixels.rgba.empty() || parent.capture->read(photo).rgba != pixels.rgba)
     throw std::runtime_error("lost pinned frame or export result on return to parent");
