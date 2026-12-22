@@ -82,10 +82,10 @@ runtime::Inventory SDLState::inventory() const {
     row.pcmBytes = chunk->alen;
     row.usage = usage(output.usage, name);
   }
-  for (auto& [key, chunk] : output.pitched) {
+  for (auto& [key, entry] : output.pitched) {
     auto& row = result.emplace_back("pitch", std::to_string(key.first) + "/" + std::to_string(key.second));
-    row.pcmBytes = chunk->alen;
-    row.usage = usage(output.pitchUse, key);
+    row.pcmBytes = entry.chunk->alen;
+    row.usage = entry.use;
   }
   for (auto& [id, chunk] : output.finishingSounds)
     result.emplace_back("finishing", id).pcmBytes = chunk->alen;

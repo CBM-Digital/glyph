@@ -277,7 +277,7 @@ static void testSimulationParity(const std::filesystem::path& root) {
   bool pitchFound = false;
   for (auto& row : sdl.inventory())
     if (row.kind == "pitch" && row.usage && row.usage->misses &&
-        row.pcmBytes == sdl.output.pitched.begin()->second->alen) pitchFound = true;
+        row.pcmBytes == sdl.output.pitched.begin()->second.chunk->alen) pitchFound = true;
   if (!pitchFound) throw std::runtime_error("missing pitch inventory");
   if (sdl.output.pitched.empty() || !Mix_Paused(-1)) throw std::runtime_error("active sound was not paused");
 #else

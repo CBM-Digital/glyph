@@ -7,6 +7,7 @@
 #include <SDL_mixer.h>
 #endif
 #include <filesystem>
+#include <list>
 #include <map>
 #include <unordered_map>
 #include <vector>
@@ -43,11 +44,19 @@ struct SDLAudio {
 
   std::unordered_map<StringId, AudioAsset> queuedAssets;
 #if GLYPH_HAS_SDL_MIXER
-  std::map<std::pair<StringId, int>, runtime::ResourceUse> pitchUse;
+  using PitchKey = std::pair<StringId, int>;
+  struct Variant {
+    Mix_Chunk* chunk;
+    runtime::ResourceUse use;
+    std::list<PitchKey>::iterator position;
+  };
+  std::list<PitchKey> recent;
+  std::uint64_t resident = 0;
+  void trimPitch(std::uint64_t limit);
   std::vector<std::pair<std::string, Mix_Chunk*>> finishingSounds;
   std::unordered_map<StringId, Mix_Chunk*> chunks;
   std::unordered_map<StringId, Mix_Music*> tracks;
-  std::map<std::pair<StringId, int>, Mix_Chunk*> pitched;
+  std::map<PitchKey, Variant> pitched;
 #endif
 
   void load(const assets::AssetInfo& asset, const std::filesystem::path& path);

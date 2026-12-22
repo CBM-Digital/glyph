@@ -227,10 +227,25 @@ static bool playing(Mix_Chunk* chunk) {
 
 SDLAudio::PitchBytes SDLAudio::pitchBytes() const {
   PitchBytes bytes;
-  for (auto& [_, chunk] : pitched)
-    (playing(chunk) ? bytes.pinned : bytes.idle) += chunk->alen;
+  for (auto& [_, entry] : pitched)
+    (playing(entry.chunk) ? bytes.pinned : bytes.idle) += entry.chunk->alen;
   for (auto& [_, chunk] : finishingSounds) bytes.finishing += chunk->alen;
   return bytes;
+}
+
+void SDLAudio::trimPitch(std::uint64_t limit) {
+  for (auto it = recent.begin(); resident > limit && it != recent.end();) {
+    auto entry = pitched.find(*it);
+    auto* chunk = entry->second.chunk;
+    if (playing(chunk)) {
+      ++it;
+      continue;
+    }
+    resident -= chunk->alen;
+    Mix_FreeChunk(chunk);
+    pitched.erase(entry);
+    it = recent.erase(it);
+  }
 }
 
 // Channel zero belongs to scene music. Keep one-shot samples alive until
@@ -252,10 +267,11 @@ void SDLAudio::clearAssets([[maybe_unused]] bool keepPlayingSounds) {
     Mix_HaltChannel(keepPlayingSounds ? 0 : -1);
     Mix_HaltMusic();
   }
-  for (auto& [key, chunk] : pitched)
-    finishingSounds.emplace_back(std::to_string(key.first) + "/" + std::to_string(key.second), chunk);
+  for (auto& [key, entry] : pitched)
+    finishingSounds.emplace_back(std::to_string(key.first) + "/" + std::to_string(key.second), entry.chunk);
   pitched.clear();
-  pitchUse.clear();
+  recent.clear();
+  resident = 0;
   for (auto& [id, chunk] : chunks)
     if (chunk) finishingSounds.emplace_back(std::to_string(id), chunk);
   releaseFinishedSounds();
@@ -277,9 +293,14 @@ Mix_Chunk* SDLAudio::pitchedChunk(StringId asset, Mix_Chunk* source, float pitch
   if (key == 100) return source;
   const auto cacheKey = std::make_pair(asset, key);
   auto found = pitched.find(cacheKey);
-  auto& stats = pitchUse[cacheKey];
-  stats.access(found != pitched.end(), frame);
-  if (found != pitched.end()) return found->second;
+  if (found != pitched.end()) {
+    auto& entry = found->second;
+    entry.use.access(true, frame);
+    recent.splice(recent.end(), recent, entry.position);
+    return entry.chunk;
+  }
+  runtime::ResourceUse stats;
+  stats.access(false, frame);
   auto start = runtime::ResourceUse::Clock::now();
   int frequency = 0, channels = 0;
   Uint16 format = 0;
@@ -290,6 +311,7 @@ Mix_Chunk* SDLAudio::pitchedChunk(StringId asset, Mix_Chunk* source, float pitch
   if (frames == 0) return source;
   const double rate = key / 100.0;
   const std::size_t count = static_cast<std::size_t>(frames / rate);
+  if (!count || count > UINT32_MAX / 4) return source;
   auto* output = static_cast<Sint16*>(SDL_malloc(count * 2 * sizeof(Sint16)));
   if (!output) return source;
   for (std::size_t i = 0; i < count; ++i) {
@@ -308,7 +330,9 @@ Mix_Chunk* SDLAudio::pitchedChunk(StringId asset, Mix_Chunk* source, float pitch
   }
   chunk->allocated = 1;
   stats.decodeMs = runtime::ResourceUse::elapsed(start);
-  pitched[cacheKey] = chunk;
+  recent.push_back(cacheKey);
+  pitched.emplace(cacheKey, Variant{chunk, stats, std::prev(recent.end())});
+  resident += chunk->alen;
   return chunk;
 }
 #endif
@@ -325,6 +349,7 @@ void SDLAudio::process(game::GameHost& host, std::uint64_t frame) {
 #if GLYPH_HAS_SDL_MIXER
   if (mixerOpen) {
     releaseFinishedSounds();
+    trimPitch(pitchBudget);
     if (muted) Mix_Volume(-1, 0);
     Mix_Volume(0, muted ? 0 : static_cast<int>(musicVolume * MIX_MAX_VOLUME));
     Mix_VolumeMusic(muted ? 0 : static_cast<int>(musicVolume * MIX_MAX_VOLUME));
@@ -338,6 +363,8 @@ void SDLAudio::process(game::GameHost& host, std::uint64_t frame) {
 #if GLYPH_HAS_SDL_MIXER
       if (auto chunk = chunks.find(command.asset); chunk != chunks.end() && chunk->second) {
         const int channel = Mix_PlayChannel(-1, pitchedChunk(command.asset, chunk->second, command.pitch, frame), 0);
+        // The channel now pins its chunk, or playback failed and it is disposable.
+        trimPitch(pitchBudget);
         if (channel >= 0)
           Mix_Volume(channel, static_cast<int>(std::clamp((muted ? 0.0f : command.volume), 0.0f, 1.0f) *
                                                MIX_MAX_VOLUME));
