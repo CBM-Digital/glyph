@@ -356,7 +356,11 @@ bool SDLSession::Impl::frame() {
   if (sdl.lifecycle.backgrounded) {
     if (sdl.profiler) sdl.profiler.emplace();
   } else {
-    advanceSimulation(sdl, shell, *images, options, dt);
+    // SDL can block inside the event pump for the entire suspension, even
+    // delivering both transitions in one batch. Discard both intervals.
+    const bool restored = std::exchange(sdl.lifecycle.resetClock, false);
+    if (restored) last = SDL_GetPerformanceCounter();
+    advanceSimulation(sdl, shell, *images, options, restored ? 0 : dt);
   }
   const auto simEnd = trace ? SDL_GetPerformanceCounter() : 0;
   auto viewEnd = simEnd;

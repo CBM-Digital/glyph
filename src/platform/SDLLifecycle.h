@@ -12,6 +12,7 @@ struct SDLState;
 
 struct SDLLifecycle {
   bool backgrounded = false;
+  bool resetClock = false;
   bool blurred = false;
   bool mobileFocusLost = false;
   bool hidden = false;

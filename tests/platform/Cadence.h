@@ -40,3 +40,63 @@ static void testCadence() {
     if (!platform::presentationDue(sdl, 2)) throw std::runtime_error("export redraw");
   }
 }
+
+static void testCadenceWake() {
+  platform::SDLState sdl;
+  runtime::RuntimeShell shell(GLYPH_SOURCE_DIR "/tests/benchmarks/scenarios/dense.glyph");
+  profile::ImageStore images({}, ":dense");
+  sdl.input.controllerId = 4;
+  bool running = true;
+  auto send = [&](Uint32 type, Uint8 window = 0) {
+    SDL_Event e{};
+    e.type = type;
+    if (type == SDL_WINDOWEVENT) e.window.event = window;
+    if (type == SDL_CONTROLLERBUTTONDOWN || type == SDL_CONTROLLERBUTTONUP) {
+      e.cbutton.which = 4;
+      e.cbutton.button = SDL_CONTROLLER_BUTTON_A;
+    }
+    if (type == SDL_MOUSEMOTION) e.motion.x = 23;
+    sdl.redrawRequested = false;
+    platform::consumeEvent(sdl, shell, e, running);
+    if (!platform::presentationDue(sdl, 1)) throw std::runtime_error("event did not wake");
+  };
+  auto advance = [&](double dt) {
+    platform::advanceSimulation(sdl, shell, images, {}, dt);
+    shell.endFrame();
+    shell.beginFrame();
+  };
+  const auto confirm = shell.host().vm().interner().intern(":confirm");
+  shell.beginFrame();
+  send(SDL_CONTROLLERBUTTONDOWN);
+  advance(0);
+  send(SDL_CONTROLLERBUTTONUP);
+  advance(0);
+  for (int i = 0; i < 3; ++i) {
+    platform::advanceSimulation(sdl, shell, images, {}, game::GameHost::fixedDt);
+    if (shell.input().pressed(confirm) != (i == 0) || shell.input().released(confirm) != (i == 1))
+      throw std::runtime_error("controller edge lost or repeated");
+    shell.endFrame();
+    shell.beginFrame();
+  }
+  send(SDL_MOUSEBUTTONDOWN);
+  advance(game::GameHost::fixedDt);
+  send(SDL_MOUSEMOTION);
+  advance(game::GameHost::fixedDt);
+  if (!shell.input().pointerHeld() || shell.input().pointerPosition().x != 23)
+    throw std::runtime_error("drag interrupted");
+  send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_HIDDEN);
+  send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_FOCUS_GAINED);
+  send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_MINIMIZED);
+  send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_SHOWN);
+  send(SDL_APP_DIDENTERBACKGROUND);
+  send(SDL_WINDOWEVENT, SDL_WINDOWEVENT_RESTORED);
+  advance(20);
+  if (!sdl.lifecycle.backgrounded || shell.input().pointerHeld() || shell.host().state().number != 5)
+    throw std::runtime_error("background drag or tick");
+  send(SDL_APP_DIDENTERFOREGROUND);
+  if (!sdl.lifecycle.resetClock || sdl.lifecycle.backgrounded || !shell.paused())
+    throw std::runtime_error("restoration clock or pause");
+  platform::resumeFromMenu(sdl, shell);
+  advance(20);
+  if (shell.host().state().number != 20) throw std::runtime_error("foreground stall clamp");
+}

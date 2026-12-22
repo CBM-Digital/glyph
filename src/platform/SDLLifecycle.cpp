@@ -74,6 +74,9 @@ void resumeFromMenu(SDLState& sdl, runtime::RuntimeShell& shell, bool popScene) 
 
 static void applySuspension(SDLState& sdl, runtime::RuntimeShell& shell, bool paused) {
   sdl.lifecycle.backgrounded = paused;
+  sdl.redrawRequested = true;
+  sdl.lifecycle.resetClock = true;
+  sdl.lifecycle.nextPresent = 0;
   if (paused) {
     clearDeviceControls(sdl, shell);
     if (exportPending(sdl)) {
