@@ -114,6 +114,8 @@ void consumeInputEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Ev
                      (event.type >= SDL_CONTROLLERAXISMOTION && event.type <= SDL_CONTROLLERBUTTONUP) ||
                      (event.type >= SDL_FINGERDOWN && event.type <= SDL_FINGERMOTION);
   if (input && (sdl.lifecycle.blurred || sdl.lifecycle.backgrounded || sdl.png.blocksInput())) return;
+  // A render-only callback can precede the fixed step that consumes this edge.
+  if (input) sdl.lifecycle.inputPending = true;
   if (consumeFocusClick(sdl, shell, event)) return;
 #ifndef __EMSCRIPTEN__
   if (input && pngPointer(sdl, shell, event)) return;

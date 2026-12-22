@@ -23,6 +23,9 @@ class PlayerContract(unittest.TestCase):
             bundleLoader=True,
         )
         require("web", report, needs, "a" * 40)
+        with self.assertRaisesRegex(ValueError, "windowFps"):
+            require("web", report, {"common": ["windowFps"]}, "a" * 40)
+        require("web", report | {"windowFps": True}, {"common": ["windowFps"]}, "a" * 40)
         with self.assertRaisesRegex(ValueError, "gridLines"):
             require("web", report, {"common": ["gridLines"]}, "a" * 40)
         for key, wrong in (

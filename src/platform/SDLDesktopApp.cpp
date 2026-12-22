@@ -318,7 +318,8 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
   if (!shell.host().navigation().commands().empty()) drain();
   shell.advance(std::min(dt, 0.25), {
       .afterUpdate = [&] {
-        sdl.redrawRequested = true;
+        sdl.lifecycle.tickPending = true;
+        if (std::exchange(sdl.lifecycle.inputPending, false)) sdl.redrawRequested = true;
         if (sdl.lifecycle.blurred) syncWindow(sdl, shell, options.runUnfocused);
         if (!shell.host().navigation().commands().empty()) drain();
       },
@@ -366,7 +367,8 @@ bool SDLSession::Impl::frame() {
   }
   const auto simEnd = trace ? SDL_GetPerformanceCounter() : 0;
   auto viewEnd = simEnd;
-  if (!sdl.lifecycle.activationPending && !sdl.lifecycle.backgrounded && presentationDue(sdl, now / frequency)) {
+  if (!sdl.lifecycle.activationPending && !sdl.lifecycle.backgrounded &&
+      presentationDue(sdl, now / frequency, shell.host().vm().foregroundFps)) {
     sdl.redrawRequested = false;
     sdl.presentation.present(sdl, shell, options.blackLetterbox, trace ? &viewEnd : nullptr);
     publishPNG(sdl, shell);

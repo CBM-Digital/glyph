@@ -44,6 +44,7 @@ VM& VM::operator=(VM&& other) noexcept {
   colorMaps = std::move(other.colorMaps);
   resourceFrame = other.resourceFrame;
   profile_=other.profile_;
+  foregroundFps = other.foregroundFps;
   unfocusedPolicy = other.unfocusedPolicy;
   pendingHaptic = other.pendingHaptic;
   random_=std::move(other.random_);

@@ -74,6 +74,7 @@ public:
   };
   std::unordered_map<StringId, SampleMap> colorMaps;
   std::uint64_t resourceFrame = 0;
+  int foregroundFps = 0; // zero selects automatic presentation
   UnfocusedPolicy unfocusedPolicy;
   // A single output channel. The last request before presentation wins.
   std::optional<HapticPulse> pendingHaptic;

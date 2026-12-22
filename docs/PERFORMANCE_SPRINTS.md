@@ -1,6 +1,6 @@
 # Glyph performance and mobile sprints · S17–S27
 
-Continuation of [S01–S16](ENGINE_SPRINTS.md). All tickets are planned. Start with **S17**. The first milestone is a trustworthy player and repeatable measurements. The second is cheap pixel drawing. The third is lower steady memory and energy on physical phones.
+Continuation of [S01–S16](ENGINE_SPRINTS.md). Run the selected sprint in dependency order. The first milestone is a trustworthy player and repeatable measurements. The second is cheap pixel drawing. The third is lower steady memory and energy on physical phones.
 
 ## Execution
 
@@ -21,10 +21,11 @@ Substitute the desired number. Suggested order below. An arrow in the handoff co
 | S23 | S21, S22 | Reusable buffers and safe immutable command reuse | → P04 |
 | S24 | S21, S23 | Bounded audio and texture memory | → P05 |
 | S25 | S21, S23 | Efficient presentation and responsive input | → P06 |
-| S26 | S22–S25 and remaining workload evidence | Decide whether explicit caching earns its cost | → P07 only if justified |
+| S25B | S25, P06 | Scene-local foreground presentation limits | → P06B |
+| S26 | S22–S25B and remaining workload evidence | Decide whether explicit caching earns its cost | → P07 only if justified |
 | S27 | S18–S26 including documented deferrals | Platform and energy qualification | → P08 |
 
-**API budget.** S22 is the only planned gameplay API extension. S25 and S26 have explicit decision gates. No manual release, collection, cache-flush or asset-loading calls. Tool commands below are proposed interfaces. Maintain old invocations, defaults, save formats and ordinary rendering semantics. Add a capability only for an observable optional contract, report it from actual builds and teach the requirements checker about missing support.
+**API budget.** S22 and S25B are approved gameplay API extensions. S25 and S26 have explicit decision gates. No manual release, collection, cache-flush or asset-loading calls. Tool commands below are proposed interfaces. Maintain old invocations, defaults, save formats and ordinary rendering semantics. Add a capability only for an observable optional contract, report it from actual builds and teach the requirements checker about missing support.
 
 ## Acceptance rules for every sprint
 
@@ -135,9 +136,20 @@ Substitute the desired number. Suggested order below. An arrow in the handoff co
 
 **Handoff** — P06 first validates automatic behaviour. Exchange experimental results before accepting any new control.
 
+## S25B · Scene-local presentation limits
+
+P06 kept automatic pacing because stock players lacked a foreground control. Authorize the optional API so P06B can measure idle animation on a stock player. See the [handoff](S25B_HANDOFF.md).
+
+| Ticket | Work | Acceptance |
+|---|---|---|
+| S25B.01 | Add (window/fps 15), 30, 60 and :auto using the scene VM and presentation scheduler. | Default automatic. Validate calls, report support on SDL players and reject missing requirements. |
+| S25B.02 | Preserve simulation, audio, input and lifecycle. | Test fixed clocks, first input and its consuming tick, redraw and capture, focus precedence, scene changes and reload. |
+| S25B.03 | Exercise the actual player at equal wall time with moving, stationary and update-heavy scenes. | Compare CPU, calls, intervals and state. Check browser scheduling and available mobile builds. Record unverified device results. |
+| S25B.04 | Publish the contract and a neutral example. | P06B can compare automatic, 60, 30 and 15 on stock builds and return energy, animation quality and wake measurements before S26. |
+
 ## S26 · Decide whether a cached view is worth exposing
 
-**First deliverable is a decision.** Use post-S23 retained-group and post-S25 energy results. Skip implementation if existing techniques meet budgets or no significant repeated view work remains.
+**First deliverable is a decision.** Use post-S23 retained-group and post-S25B and P06B energy results. Skip implementation if existing techniques meet budgets or no significant repeated view work remains.
 
 | Ticket | Work | Acceptance |
 |---|---|---|

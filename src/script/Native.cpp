@@ -723,6 +723,17 @@ float optionNumber(VM& vm, const std::vector<Value>& args, std::string_view key,
   return fallback;
 }
 
+Value nativeWindowFps(VM& vm, const std::vector<Value>& args) {
+  const auto& rate = args.front();
+  if (rate.kind == ValueKind::Keyword && vm.interner().resolve(rate.id) == ":auto")
+    vm.foregroundFps = 0;
+  else if (rate.kind == ValueKind::Number && (rate.number == 15 || rate.number == 30 || rate.number == 60))
+    vm.foregroundFps = static_cast<int>(rate.number);
+  else
+    throw RuntimeError("window/fps expects 15, 30, 60 or :auto");
+  return Value::nil();
+}
+
 Value nativeWindowUnfocused(VM& vm, const std::vector<Value>& args) {
   UnfocusedPolicy policy;
   const auto mode = vm.interner().resolve(keywordArg(args[0]));
@@ -1126,6 +1137,7 @@ void registerCoreNatives(VM& vm) {
   define(vm, "window/activation-click?", [](VM& vm, const std::vector<Value>&) {
     return Value::booleanValue(vm.input() && vm.input()->activationClick());
   }, 0, 0);
+  define(vm, "window/fps", nativeWindowFps, 1, 1);
   define(vm, "window/unfocused", nativeWindowUnfocused, 1, 5);
   define(vm, "haptic/play", nativeHapticPlay, 0, 3);
   define(vm, "haptic/stop", [](VM& vm, const std::vector<Value>&) {

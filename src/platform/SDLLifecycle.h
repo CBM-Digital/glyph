@@ -21,7 +21,10 @@ struct SDLLifecycle {
   std::optional<std::deque<bool>> nativeFocusClicks;
   bool guardFocusClick = false;
   Uint32 focusTime = 0;
-  int presentationFps = 0;
+  int presentationFps = 0; // unfocused policy
+  int foregroundFps = 0;
+  bool inputPending = false;
+  bool tickPending = false;
   double nextPresent = 0;
   bool userPaused = false;
   bool activationPending = false;
@@ -41,7 +44,7 @@ void syncWindow(SDLState& sdl, runtime::RuntimeShell& shell, bool preview = fals
 void setLifecyclePaused(SDLState& sdl, runtime::RuntimeShell& shell, bool paused, bool preview = false);
 void mobileWindowEvent(SDLState& sdl, runtime::RuntimeShell& shell, Uint8 event);
 int waitMilliseconds(const SDLState& sdl, const runtime::RuntimeShell& shell, double now, double elapsed);
-bool presentationDue(SDLState& sdl, double now);
+bool presentationDue(SDLState& sdl, double now, int foregroundFps = 0);
 void requestPause(SDLState& sdl, runtime::RuntimeShell& shell, bool disconnected = false);
 void deliverPendingSuspend(SDLState& sdl, runtime::RuntimeShell& shell);
 

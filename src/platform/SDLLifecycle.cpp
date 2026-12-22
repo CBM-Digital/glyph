@@ -152,12 +152,28 @@ int waitMilliseconds(const SDLState& sdl, const runtime::RuntimeShell& shell, do
   return delay > 0 ? static_cast<int>(std::ceil(delay * 1000)) : 0;
 }
 
-bool presentationDue(SDLState& sdl, double now) {
-  if (!sdl.lifecycle.presentationFps) return sdl.redrawRequested;
-  if (now < sdl.lifecycle.nextPresent) return false;
-  const double period = 1.0 / sdl.lifecycle.presentationFps;
-  sdl.lifecycle.nextPresent += period;
-  if (sdl.lifecycle.nextPresent <= now) sdl.lifecycle.nextPresent = now + period;
+bool presentationDue(SDLState& sdl, double now, int foregroundFps) {
+  auto& life = sdl.lifecycle;
+  const int cap = life.blurred ? 0 : foregroundFps;
+  if (life.foregroundFps != cap) {
+    life.foregroundFps = cap;
+    life.nextPresent = 0;
+  }
+  const int fps = life.blurred ? life.presentationFps : cap;
+  // An unfocused continuation has its own schedule, including paused overlays.
+  const bool scheduledBlur = life.blurred && fps;
+  if (!scheduledBlur && !sdl.redrawRequested && !life.tickPending) return false;
+  if (fps) {
+    // An early interactive redraw leaves the next scheduled slot in place.
+    if (now + 1e-9 < life.nextPresent) {
+      if (scheduledBlur || !sdl.redrawRequested) return false;
+    } else {
+      const double period = 1.0 / fps;
+      life.nextPresent += period;
+      if (life.nextPresent <= now) life.nextPresent = now + period;
+    }
+  }
+  life.tickPending = false;
   return true;
 }
 
