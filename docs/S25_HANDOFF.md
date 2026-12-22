@@ -1,13 +1,13 @@
 # S25 handoff to P06
 
-**Use automatic cadence first.** Run the same scenes on the stock player and this build. With simulation at 60 Hz, automatic mode can omit views between updates. It cannot infer that two successive updates will produce the same image. P06 should compare moving and stationary scenes separately and report CPU, device energy, audio and wake latency before proposing a scene control. The experimental rates exist only in the test executable. No gameplay API, capability, profile format, golden or consumer change.
+**Keep automatic cadence after P06.** See the [CPU follow-up](#s2502-follow-up-after-p06) for the idle wait fix. With simulation at 60 Hz, automatic mode can omit views between updates. It cannot infer that two successive updates will produce the same image. Reconsider a scene control when device tests show repeatable energy savings at an acceptable animation rate and first-wake latency. The experimental rates exist only in the test executable. No gameplay API, capability, profile format, golden or consumer change.
 
 ## What changed
 
 - **S25.01 · 4593f43**. The baseline called view and present on every foreground callback. A skipped unfocused presentation slept for 1 ms. The native loop now waits for an SDL event or the earlier of the next fixed step and the unfocused presentation deadline. Time already spent drawing and waiting on vsync counts toward the deadline. The event that ended the wait is consumed once after beginFrame. The browser keeps its own animation callbacks and never enters the native wait. Startup, fixed updates, events including expose and renderer resets, canvas changes, scene activation, reload, profiler changes and pending PNG work request fresh views. Live resize can still replay the previous commands. A bounded desktop run continues to count frames on a static pause menu.
 - **S25.02 · 84e99a2**. A suspension resets the frame clock even if the same event pump delivers restoration. Foreground stalls retain the 250 ms clamp. Independent focus, hidden, minimized and app suspension reasons, manual pause, the unfocused cap, mute policy and per-callback effect drain remain in place. The scheduler adds a saved SDL event, flags and counters per session, with no new frame buffers or growing history.
 - **S25.03 · 0be1d81**. The [driver](../tests/benchmarks/cadence.py) runs [moving](../tests/benchmarks/scenarios/cadence-moving.glyph), [still](../tests/benchmarks/scenarios/cadence-still.glyph) and [update-heavy](../tests/benchmarks/scenarios/cadence-update.glyph) scenes. See the [test adapter](../tests/platform/CadenceBench.h) for input and clock details.
-- **S25.04**. Defer the public control. The P06 evidence required to authorize it is outstanding. Do not set a global cap based on the synthetic scenes.
+- **S25.04**. Defer the public control. P06 retained automatic pacing and skipped the conditional foreground cap trial. Do not set a global cap based on the synthetic scenes.
 
 ## Reproduce
 
@@ -98,3 +98,31 @@ cmake -G Ninja -S . -B build/s25-android -DCMAKE_BUILD_TYPE=Release \
   -DGLYPH_ANDROID_SDL2_ROOT="$deps/SDL2-2.32.10"
 cmake --build build/s25-android --parallel 3 --target CMakeFiles/glyph.dir/src/platform/SDL{DesktopApp,Lifecycle,Presentation}.cpp.o
 ```
+
+## S25.02 follow-up after P06
+
+**Use the queued wait only while hidden, minimized or suspended.** On the Mac dummy backend, SDL_WaitEventTimeout continued to pump events during the 50 ms background wait. The original loop requested only about 20 waits per second, yet the waits themselves consumed significant CPU. An isolated comparison below removes rendering, simulation and the input injector from the measurement.
+
+The native loop now installs a scoped SDL event watch during those lifecycle states. It checks for queued events before sleeping and uses a condition variable to wake on a producer thread's signal. SDL invokes the watch before enqueue, so a signal allows a 1 ms SDL wait to collect the event. The regular frame pump still handles deadlines and OS notifications. Events requiring the main thread to pump the OS can wait until the next background poll, nominally 50 ms plus scheduling jitter. The watch costs one mutex, condition variable, thread ID and flag per native session plus one SDL watch while active. Focus loss alone keeps the existing SDL event path.
+
+The foreground CPU increase in the initial short sample did not reproduce consistently. Rendering can already occupy the entire interval when the swap blocks on vsync. A trial applying the queued wait to visible headless sessions increased CPU in a repeated input workload. Disabling simulated vsync also increased frame interval jitter. Both experiments were dropped. Retain automatic cadence and the existing unfocused policy.
+
+On the same Mac and SDL version as above, three alternating pairs measured process CPU seconds per wall second. Each method performs 24 waits at 50 ms or 100 waits at 12 ms, with a regular SDL poll after each timeout. The short case is diagnostic only. This isolates waiting overhead. It cannot predict whole-game CPU or battery life.
+
+| Requested wait | SDL median [range] | Queued median [range] | Median elapsed per wait, SDL / queued |
+|---|---|---|---|
+| 50 ms | 0.01876 [0.01731–0.02041] | 0.00108 [0.00097–0.00111] | 50.13 / 53.66 ms |
+| 12 ms | 0.01544 [0.01352–0.01971] | 0.00281 [0.00233–0.00287] | 12.17 / 14.50 ms |
+
+Reproduce on clean revision `83ec6377ef551ca2dc6f5b593ced2247d2bd7a1d`. Desktop build fingerprint `187f48f40e9330bc6cac95c143e1019bdc7b6334a5def5399d27a0d18610d183`, player SHA-256 `ca426a12bb32d933e56ebaae200a9f8a1569a588c4cbdfd402fb145a2702cc48`, platform tests SHA-256 `9586fb0c20a8d886f3655c82974643a537d3bbfe335d11bd7cd8ff00b52b0840`.
+
+```sh
+cmake -S . -B build/s25-cpu -DCMAKE_BUILD_TYPE=Release -DGLYPH_REQUIRE_MEDIA=ON \
+  -DGLYPH_SNAPSHOT_SDL_DIR="$PWD/build/snapshot-runtime/SDL2-2.32.10"
+cmake --build build/s25-cpu --parallel 6
+build/s25-cpu/glyph_platform_tests --benchmark-idle-wait
+ctest --test-dir build/s25-cpu -N
+ctest --test-dir build/s25-cpu --output-on-failure
+```
+
+Release passed 26/26 including the new idle timeout, prequeued event and producer wake checks in glyph_cadence. The native loop compiled for the iOS simulator and Android arm64 using the builds above. Physical energy, controller hardware and mobile runtime remain unverified.
