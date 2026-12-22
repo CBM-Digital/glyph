@@ -1,0 +1,5 @@
+(game residency :title "Residency" :size [320 180]
+  :assets {:low "low.tone" :high "high.tone"}
+  :initial 0 :update step :view draw)
+(defn step [dt n] n)
+(defn draw [n] (clear "#000"))

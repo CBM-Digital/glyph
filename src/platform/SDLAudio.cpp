@@ -216,15 +216,30 @@ void SDLAudio::load(const assets::AssetInfo& asset, const std::filesystem::path&
 }
 
 #if GLYPH_HAS_SDL_MIXER
+// Only the main thread starts channels. Playback may finish during
+// inspection, so a positive result can conservatively pin one extra tick.
+static bool playing(Mix_Chunk* chunk) {
+  const int channels = Mix_AllocateChannels(-1);
+  for (int i = 1; i < channels; ++i)
+    if (Mix_Playing(i) && Mix_GetChunk(i) == chunk) return true;
+  return false;
+}
+
+SDLAudio::PitchBytes SDLAudio::pitchBytes() const {
+  PitchBytes bytes;
+  for (auto& [_, chunk] : pitched)
+    (playing(chunk) ? bytes.pinned : bytes.idle) += chunk->alen;
+  for (auto& [_, chunk] : finishingSounds) bytes.finishing += chunk->alen;
+  return bytes;
+}
+
 // Channel zero belongs to scene music. Keep one-shot samples alive until
 // their last playback finishes, even when a pop destroys the owning host.
 void SDLAudio::releaseFinishedSounds() {
   if (finishingSounds.empty()) return;
-  const int channels = Mix_AllocateChannels(-1);
-  std::erase_if(finishingSounds, [channels](const auto& entry) {
+  std::erase_if(finishingSounds, [](const auto& entry) {
     auto* chunk = entry.second;
-    for (int i = 1; i < channels; ++i)
-      if (Mix_Playing(i) && Mix_GetChunk(i) == chunk) return false;
+    if (playing(chunk)) return false;
     Mix_FreeChunk(chunk);
     return true;
   });

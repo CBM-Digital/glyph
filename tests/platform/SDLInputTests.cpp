@@ -998,6 +998,7 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
 }
 
 #include "Inventory.h"
+#include "Residency.h"
 #include "PrivateImages.h"
 #include "ImagePreviews.h"
 #include "GridLines.h"
@@ -1006,6 +1007,7 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
 #include "TextCache.h"
 
 int main(int argc, char** argv){try {
+ if (argc == 2 && std::string(argv[1]) == "--residency") { testResidency(); return 0; }
  if (argc == 5 && std::string(argv[1]) == "--grid") { testGridPixels(argv[2], argv[3], argv[4]); return 0; }
  testInventory();
  testConsoleCapture();

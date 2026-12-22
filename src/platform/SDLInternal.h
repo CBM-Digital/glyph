@@ -65,6 +65,8 @@ struct LiveReload {
 };
 
 struct SDLState {
+  // One contact sheet and one 640x360 RGBA filter working set.
+  std::uint64_t previewBudget = 392832, filterBudget = 640 * 360 * 4;
   std::uint64_t nextPresentation = 1;
   bool consoleProfiler = false;
   runtime::Inventory inventory() const;

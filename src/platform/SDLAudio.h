@@ -32,6 +32,12 @@ struct SDLAudio {
   bool nativeAudioPaused = false;
   std::atomic<bool> focusMuted{false};
 #if GLYPH_HAS_SDL_MIXER
+  // Seven one-shot channels at the reference tone's slowest rate.
+  std::uint64_t pitchBudget = 7 * 96000;
+  struct PitchBytes {
+    std::uint64_t pinned = 0, idle = 0, finishing = 0;
+  };
+  PitchBytes pitchBytes() const;
   bool mixerOpen = false;
 #endif
 

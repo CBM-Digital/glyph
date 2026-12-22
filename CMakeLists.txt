@@ -406,6 +406,7 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
     endif()
     add_test(NAME glyph_software_frame_tests COMMAND glyph_platform_tests --frames software)
     add_test(NAME glyph_pixel_lighting_tests COMMAND glyph_platform_tests --lighting software)
+    add_test(NAME glyph_residency COMMAND glyph_platform_tests --residency)
     add_test(NAME glyph_platform_tests COMMAND glyph_platform_tests)
     add_test(NAME glyph_simulation_parity COMMAND "${CMAKE_COMMAND}"
       "-DGLYPH=$<TARGET_FILE:glyph>" "-DADAPTER=$<TARGET_FILE:glyph_platform_tests>"
