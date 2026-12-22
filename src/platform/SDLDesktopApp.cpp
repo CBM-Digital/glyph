@@ -400,9 +400,7 @@ int runSDLAppWithShell(runtime::RuntimeShell shell, int maxFrames, const SDLAppO
 
 int SDLSession::run(int maxFrames) {
   initialize();
-  const std::string_view driver = SDL_GetCurrentVideoDriver();
-  const bool headless = driver == "dummy" || driver == "offscreen";
-  SDLQueuedWake queued;
+  std::optional<SDLQueuedWake> queued;
   int frames = 0;
   while (frame()) {
     auto& app = *impl_;
@@ -413,12 +411,16 @@ int SDLSession::run(int maxFrames) {
     const int timeout = waitMilliseconds(app.sdl, app.shell, start / app.frequency,
                                          (start - app.last) / app.frequency);
     app.sleepTicks = 0;
+    const auto& life = app.sdl.lifecycle;
+    if (life.hidden || life.minimized || life.suspended) {
+      if (!queued) queued.emplace();
+    } else {
+      queued.reset();
+    }
     if (timeout) {
-      const auto& life = app.sdl.lifecycle;
-      const bool passive = headless || life.hidden || life.minimized || life.suspended;
-      if (!passive || queued.wait(timeout)) {
+      if (!queued || queued->wait(timeout)) {
         // The watch runs just before enqueue. Allow the producer to finish.
-        const int wait = passive ? 1 : timeout;
+        const int wait = queued ? 1 : timeout;
         SDL_Event event;
         if (app.resize ? app.resize->poll(&event, wait) : SDL_WaitEventTimeout(&event, wait))
           app.wakeEvent = event;
