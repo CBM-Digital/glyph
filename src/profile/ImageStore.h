@@ -17,10 +17,15 @@ struct Pixels {
   std::optional<double> decodeMs = std::nullopt;
 };
 
+struct ImageObject {
+  Bytes pixels;
+  std::vector<double> tag;
+};
+
 struct ImageRequest {
   std::string op;
   std::vector<std::string> ids;
-  Bytes encoded;
+  ImageObject encoded;
   int width = 0, height = 0;
   Pixels preview;
   std::string error;
@@ -30,13 +35,14 @@ struct ImageRequest {
 class ImageStore {
 public:
   using Read = std::function<Pixels(const std::shared_ptr<script::ImageHandle>&)>;
-  using Load = std::function<script::Value(Pixels)>;
+  using Load = std::function<script::Value(Pixels, script::Value)>;
+  using Preview = std::function<script::Value(Pixels)>;
   explicit ImageStore(std::filesystem::path profile, std::string game);
   ~ImageStore();
   ImageStore(const ImageStore&) = delete;
   ImageStore& operator=(const ImageStore&) = delete;
   script::Value request(std::string op, const std::vector<script::Value>& args, Read read);
-  script::Value result(const script::Value& token, StringInterner& names, Load load, Load preview = {});
+  script::Value result(const script::Value& token, StringInterner& names, Load load, Preview preview = {});
 private:
   void advance();
   void apply();
@@ -45,7 +51,7 @@ private:
 
   std::filesystem::path path_;
   std::string game_;
-  std::map<std::string, Bytes> objects_;
+  std::map<std::string, ImageObject> objects_;
   std::vector<std::string> order_;
   std::set<std::string> staged_;
   ImageRequest request_;

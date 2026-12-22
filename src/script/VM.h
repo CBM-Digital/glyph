@@ -55,6 +55,7 @@ struct CaptureState {
   std::shared_ptr<const Value> presentedTag, pinnedTag;
   std::shared_ptr<ImageHandle> live;
   std::shared_ptr<ImageHandle> loaded;
+  Value loadedTag;
   profile::Pixels pixels;
   std::map<std::shared_ptr<ImageHandle>, profile::Pixels> previews;
   profile::ImageStore* store = nullptr;

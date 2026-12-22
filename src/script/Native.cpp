@@ -1178,6 +1178,7 @@ void registerCoreNatives(VM& vm) {
   }, 0, 2);
   define(vm, "capture-tag", [](VM& vm, const std::vector<Value>& args) {
     const auto& state = *vm.capture;
+    if (state.loaded && state.loaded == args[0].image()) return state.loadedTag;
     return state.live && state.live == args[0].image() && state.pinnedTag
         ? *state.pinnedTag : Value::nil();
   }, 1, 1);
@@ -1206,6 +1207,7 @@ void registerCoreNatives(VM& vm) {
     if (state.previews.erase(args[0].image())) return Value::booleanValue(true);
     if (args[0].image() && args[0].image() == state.loaded) {
       state.loaded.reset();
+      state.loadedTag = {};
       state.pixels = {};
       return Value::booleanValue(true);
     }
@@ -1261,7 +1263,13 @@ void registerCoreNatives(VM& vm) {
       return state.store->request(op, args, state.read);
     }, arity, arity);
   };
-  operation("image-save!", "save", 1);
+  define(vm, "image-save!", [](VM& vm, const std::vector<Value>& args) {
+    if (args.size() != 1 && (args.size() != 3 || keywordArg(args[1]) != vm.interner().intern(":tag")))
+      throw RuntimeError("image-save! expects a handle and optional :tag value");
+    auto& state = *vm.capture;
+    if (!state.store) return Value::nil();
+    return state.store->request("save", args, state.read);
+  }, 1, 3);
   operation("image-preview", "preview", 3);
   operation("image-load", "load", 1);
   operation("image-delete!", "delete", 1);
@@ -1275,9 +1283,10 @@ void registerCoreNatives(VM& vm) {
     if (!state.store || args[0].kind == ValueKind::Nil)
       return Value::mapValue(makeMap(vm, {{":status", Value::keywordValue(names.intern(":error"))},
                                           {":error", Value::keywordValue(names.intern(":unavailable"))}}));
-    return state.store->result(args[0], names, [&](profile::Pixels pixels) {
+    return state.store->result(args[0], names, [&](profile::Pixels pixels, Value tag) {
       if (state.loaded) return Value::nil();
       state.pixels = std::move(pixels);
+      state.loadedTag = std::move(tag);
       return Value::imageValue(state.loaded = std::make_shared<ImageHandle>());
     }, [&](profile::Pixels pixels) {
       if (state.previews.size() >= 8) return Value::nil();

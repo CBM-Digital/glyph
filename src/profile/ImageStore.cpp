@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cmath>
+#include <bit>
 #include <fstream>
 #include <random>
 #include <stdexcept>
@@ -24,6 +25,7 @@ namespace fs = std::filesystem;
 namespace {
 constexpr size_t limit = 16 * 1024 * 1024;
 constexpr size_t maxObjects = 4096;
+constexpr size_t maxTag = 32;
 constexpr size_t maxPixels = 4096 * 4096;
 struct Failure { const char* code; };
 void check(bool valid, const char* code = ":corrupt") { if (!valid) throw Failure{code}; }
@@ -141,10 +143,19 @@ Pixels decode(const Bytes& bytes) {
 Bytes ImageStore::pack() const {
   Bytes out{'G','I','M',1};
   put(out, objects_.size());
-  for (const auto& [id, bytes] : objects_) {
-    check(out.size() + 36 + bytes.size() <= limit, ":quota");
+  for (const auto& [id, object] : objects_) {
+    const auto& bytes = object.pixels;
+    check(out.size() + 36 + bytes.size() + object.tag.size() * 8 <= limit, ":quota");
     out.insert(out.end(), id.begin(), id.end());
-    put(out, bytes.size());
+    // GIM2 uses the spare high byte of the bounded pixel length for
+    // the tuple length. Untagged archives remain byte-compatible GIM1.
+    if (!object.tag.empty()) out[3] = 2;
+    put(out, uint32_t(bytes.size()) | (uint32_t(object.tag.size()) << 24));
+    for (double number : object.tag) {
+      auto bits = std::bit_cast<uint64_t>(number);
+      put(out, uint32_t(bits));
+      put(out, uint32_t(bits >> 32));
+    }
     out.insert(out.end(), bytes.begin(), bytes.end());
   }
   put(out, order_.size());
@@ -157,14 +168,27 @@ void ImageStore::unpack(const Bytes& data) {
   objects_.clear();
   order_.clear();
   Reader in{data};
-  check(in.number() == 0x014d4947);
+  auto version = in.number();
+  check(version == 0x014d4947 || version == 0x024d4947);
   auto count = in.number();
   check(count <= maxObjects);
   for (unsigned i = 0; i < count; ++i) {
     auto id = in.id();
-    auto n = in.number();
-    check(n >= 12 && n <= limit && n <= data.size() - in.offset && !objects_.contains(id));
-    objects_[id] = Bytes(data.begin() + in.offset, data.begin() + in.offset + n);
+    auto header = in.number();
+    auto length = header >> 24;
+    auto n = header & 0x00ffffff;
+    check(!length || (version == 0x024d4947 && length <= maxTag));
+    check(n >= 12 && !objects_.contains(id));
+    auto& object = objects_[id];
+    for (unsigned j = 0; j < length; ++j) {
+      uint64_t bits = in.number();
+      bits |= uint64_t(in.number()) << 32;
+      auto number = std::bit_cast<double>(bits);
+      check(std::isfinite(number));
+      object.tag.push_back(number);
+    }
+    check(n <= data.size() - in.offset);
+    object.pixels.assign(data.begin() + in.offset, data.begin() + in.offset + n);
     in.offset += n;
   }
   auto ordered = in.number();
@@ -377,7 +401,17 @@ Value ImageStore::request(std::string op, const std::vector<Value>& args, Read r
   request_.op = op;
   phase_ = Phase::Reading;
   try {
-    if (op == "save") request_.encoded = encode(read(args[0].image()));
+    if (op == "save") {
+      if (args.size() == 3 && args[2].kind != ValueKind::Nil) {
+        auto tuple = args[2].vector();
+        check(tuple && !tuple->empty() && tuple->size() <= maxTag, ":invalid-tag");
+        for (auto& v : *tuple) {
+          check(v.kind == ValueKind::Number && std::isfinite(v.number), ":invalid-tag");
+          request_.encoded.tag.push_back(v.number);
+        }
+      }
+      request_.encoded.pixels = encode(read(args[0].image()));
+    }
     if (op == "set") {
       check(args[0].vector() && args[0].vector()->size() <= maxObjects, ":invalid-manifest");
       for (const auto& id : *args[0].vector()) {
@@ -414,7 +448,7 @@ Value ImageStore::request(std::string op, const std::vector<Value>& args, Read r
   return Value::numberValue(token_);
 }
 
-Value ImageStore::result(const Value& token, StringInterner& names, Load load, Load preview) {
+Value ImageStore::result(const Value& token, StringInterner& names, Load load, Preview preview) {
   auto key = [&](const char* k) { return names.intern(k); };
   auto kw = [&](const char* k) { return Value::keywordValue(key(k)); };
   auto error = [&](const char* e) {
@@ -435,27 +469,30 @@ Value ImageStore::result(const Value& token, StringInterner& names, Load load, L
     } else if (r.op == "preview") {
       if (!r.ids.empty()) {
         auto start = runtime::ResourceUse::Clock::now();
-        r.preview = reduce(decode(objects_.at(r.ids.front())), r.width, r.height);
+        r.preview = reduce(decode(objects_.at(r.ids.front()).pixels), r.width, r.height);
         r.preview.decodeMs = runtime::ResourceUse::elapsed(start);
       }
       value = preview(std::move(r.preview));
       check(bool(value.image()), ":preview-limit");
     } else if (r.op == "load") {
       auto start = runtime::ResourceUse::Clock::now();
-      auto pixels = decode(objects_.at(r.ids.front()));
+      const auto& object = objects_.at(r.ids.front());
+      auto pixels = decode(object.pixels);
+      std::vector<Value> tag;
+      for (double number : object.tag) tag.push_back(Value::numberValue(number));
       pixels.decodeMs = runtime::ResourceUse::elapsed(start);
-      value = load(std::move(pixels));
+      value = load(std::move(pixels), tag.empty() ? Value::nil() : Value::vectorValue(std::move(tag)));
       check(bool(value.image()), ":busy");
     } else if (r.op == "manifest" || r.op == "list") {
       std::vector<Value> items;
       if (r.op == "manifest") {
         for (auto& id : order_) items.push_back(Value::stringValue(id));
       } else {
-        for (auto& [id, bytes] : objects_) {
-          Reader in{bytes};
+        for (auto& [id, object] : objects_) {
+          Reader in{object.pixels};
           items.push_back(Value::mapValue({{key(":id"), Value::stringValue(id)},
             {key(":width"), Value::numberValue(in.number())}, {key(":height"), Value::numberValue(in.number())},
-            {key(":bytes"), Value::numberValue(bytes.size())}}));
+            {key(":bytes"), Value::numberValue(object.pixels.size() + 8 * object.tag.size())}}));
         }
       }
       value = Value::vectorValue(std::move(items));
