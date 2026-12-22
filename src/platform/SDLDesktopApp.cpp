@@ -95,6 +95,13 @@ static void activateScene(SDLState& sdl, runtime::RuntimeShell& shell) {
 void consumeEvent(SDLState& sdl, runtime::RuntimeShell& shell, const SDL_Event& event, bool& running, bool runUnfocused) {
   if (consumeLifecycleEvent(sdl, shell, event, runUnfocused)) return;
   switch (event.type) {
+  case SDL_APP_LOWMEMORY:
+    sdl.resources.trimFilters(0);
+    sdl.capture.trimPreviews(0);
+#if GLYPH_HAS_SDL_MIXER
+    sdl.output.trimPitch(0);
+#endif
+    break;
   case SDL_RENDER_TARGETS_RESET:
     cancelPNG(sdl, shell);
     sdl.presentation.discard();

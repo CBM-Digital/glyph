@@ -61,6 +61,24 @@ void CaptureTargets::releaseUnusedImages() {
   });
 }
 
+// Only uploads are disposable. Even a preview from a deleted file or
+// superseded capture remains valid through its scene-owned pixel snapshot.
+void CaptureTargets::trimPreviews(std::uint64_t limit) {
+  if (!owner || uploaded.empty()) return;
+  std::uint64_t bytes = 0;
+  for (auto& [handle, pixels] : owner->previews)
+    if (uploaded.contains(handle)) bytes += pixels.rgba.size();
+  while (bytes > limit) {
+    auto oldest = uploaded.end();
+    for (auto it = uploaded.begin(); it != uploaded.end(); ++it)
+      if (owner->previews.contains(it->first) &&
+          (oldest == uploaded.end() || it->second.usage.lastUse < oldest->second.usage.lastUse))
+        oldest = it;
+    bytes -= owner->previews.at(oldest->first).rgba.size();
+    uploaded.erase(oldest);
+  }
+}
+
 SDL_Texture* imageTexture(SDLState& sdl, const std::shared_ptr<script::ImageHandle>& handle) {
   auto& targets = sdl.capture;
   auto& state = *targets.owner;

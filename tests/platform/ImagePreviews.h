@@ -121,7 +121,9 @@ void testImagePreviews(platform::SDLState& sdl) {
   vm.defineGlobal("oldCard", vm.evalSource("(last (:cards album))"));
   vm.defineGlobal("oldFull", vm.evalSource("(:full album)"));
   vm.defineGlobal("oldLive", vm.evalSource("(capture-frame)"));
-  for (auto type : {SDL_RENDER_TARGETS_RESET, SDL_RENDER_DEVICE_RESET}) {
+  std::size_t steady = 0;
+  for (int cycle = 0; cycle < 100; ++cycle) {
+    auto type = cycle % 2 ? SDL_RENDER_TARGETS_RESET : SDL_RENDER_DEVICE_RESET;
     expect("(and (image-valid? oldCard) (image-valid? oldFull) (image-valid? oldLive))");
     SDL_Event reset{};
     reset.type = type;
@@ -141,8 +143,38 @@ void testImagePreviews(platform::SDLState& sdl) {
     expect("(and (image-valid? fresh) (image-valid? full) (image-valid? live) (image-valid? small))");
     expect("(not (or (image-valid? oldCard) (image-valid? oldFull) (image-valid? oldLive)))");
     expect("(= (:error (image-result (image-preview oldLive 160 90))) :invalid-image)");
-    present(R"((group (clear "#000") (draw-image fresh) (draw-image small :x 200)))");
-    require(sdl.capture.uploaded.size() == 2, "fresh previews were not uploaded");
+    vm.defineGlobal("angle", script::Value::numberValue(cycle % 2 ? 60 : 120));
+    auto commands = render::RenderCompiler(names).compile(vm.evalSource(R"(
+      (group (clear "#000") (draw-image fresh) (draw-image small :x 200)
+        (color-filter :hue angle (sprite :image :pin :x 400 :y 30))))"));
+    auto draw = [&] {
+      std::vector<Uint32> pixels(640 * 360);
+      platform::presentScene(sdl, vm, commands, true, false, [&] {
+        require(!SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888,
+                                      pixels.data(), 640 * 4), "pressure readback");
+      });
+      return pixels;
+    };
+    const auto expected = draw();
+    require(sdl.capture.uploaded.size() == 2 && sdl.resources.filteredBytes, "missing derivatives");
+    if (!cycle) steady = sdl.inventory().size();
+    require(sdl.inventory().size() == steady, "residency drift");
+    vm.defineGlobal("pending", vm.evalSource("(png-prepare full 2)"));
+    require(!shell.vmResources().empty(), "missing export source");
+    SDL_Event pressure{};
+    pressure.type = SDL_APP_LOWMEMORY;
+    platform::consumeEvent(sdl, shell, pressure, running);
+    require(!sdl.resources.filteredBytes && sdl.capture.uploaded.empty(), "pressure eviction");
+    expect("(png-release! pending)");
+    require(shell.vmResources().empty(), "export survived cancellation");
+    expect("(and (image-valid? fresh) (image-valid? full) (image-valid? live) (image-valid? small))");
+    require(vm.capture->read(vm.capture->live).rgba.size() == 640 * 360 * 4, "lost capture");
+    auto filters = sdl.filterBudget, previews = sdl.previewBudget;
+    sdl.filterBudget = sdl.previewBudget = 1;
+    require(draw() == expected, "recreated pixels changed");
+    require(!sdl.resources.filteredBytes && sdl.capture.uploaded.empty(), "byte ceiling");
+    sdl.filterBudget = filters;
+    sdl.previewBudget = previews;
     vm.defineGlobal("oldCard", vm.evalSource("fresh"));
     vm.defineGlobal("oldFull", vm.evalSource("full"));
     vm.defineGlobal("oldLive", vm.evalSource("live"));

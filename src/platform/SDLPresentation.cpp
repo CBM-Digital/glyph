@@ -644,9 +644,11 @@ static void renderCommands(SDLState& sdl, const StringInterner& interner,
         if (command.flipY) {
           flip = static_cast<SDL_RendererFlip>(flip | SDL_FLIP_VERTICAL);
         }
-        auto* texture = found->second.forFilter(sdl.renderer, command.filter, sdl.nextPresentation);
-        SDL_RenderCopyExF(sdl.renderer, texture, &src, &dst, command.rotation, &pivot,
-                          flip);
+        auto& sprite = found->second;
+        auto* texture = sprite.forFilter(sdl.renderer, command.filter, sdl.nextPresentation,
+                                         sdl.resources.filteredBytes);
+        SDL_RenderCopyExF(sdl.renderer, texture, &src, &dst, command.rotation, &pivot, flip);
+        sdl.resources.trimFilters(sdl.filterBudget);
       }
       break;
     }
@@ -986,6 +988,7 @@ void presentScene(SDLState& sdl, script::VM& vm, const std::vector<render::DrawC
   }
   const auto beforePresent = profiler ? Clock::now() : Clock::time_point{};
   SDL_RenderPresent(renderer);
+  targets.trimPreviews(sdl.previewBudget);
   ++sdl.nextPresentation;
   if (profiler) {
     profiler->pending.present = runtime::FrameProfile::since(beforePresent);

@@ -8,9 +8,9 @@ static void testInventory() {
     auto& sprite = assets.textures[7];
     sprite = platform::textureFromPixels(sdl.renderer, std::vector<Uint32>(6), 2, 3);
     auto filter = render::ColorFilter::fromOptions("#ffffff", 60, 1, 0);
-    sprite.forFilter(sdl.renderer, filter, 1);
-    sprite.forFilter(sdl.renderer, filter, 2);
-    sprite.forFilter(sdl.renderer, filter.after(filter), 3);
+    sprite.forFilter(sdl.renderer, filter, 1, assets.filteredBytes);
+    sprite.forFilter(sdl.renderer, filter, 2, assets.filteredBytes);
+    sprite.forFilter(sdl.renderer, filter.after(filter), 3, assets.filteredBytes);
     platform::ensureFrameTarget(assets.softwareFrame, sdl.renderer, 8, 4, assets.softwareUse, 1);
     sdl.output.queuedAssets[9].samples.resize(100);
     auto rows = sdl.inventory();
@@ -25,11 +25,25 @@ static void testInventory() {
     if (rows.size() != 3 || rows[0].decodedBytes != 24 || rows[0].textureBytes != 0 ||
         rows[1].textureBytes != 0 || rows[1].usage->evictions != 2)
       throw std::runtime_error("device reset inventory");
-    sprite.forFilter(sdl.renderer, {}, 4);
+    sprite.forFilter(sdl.renderer, {}, 4, assets.filteredBytes);
     if (sdl.inventory()[0].textureBytes != 24) throw std::runtime_error("lazy reupload");
     platform::clearLoadedAssets(sdl);
     if (!sdl.inventory().empty()) throw std::runtime_error("inventory survived unload");
   }
+  auto hue = render::ColorFilter::fromOptions("#ffffff", 60, 1, 0);
+  for (int id : {1, 2}) {
+    auto& sprite = assets.textures[id];
+    sprite = platform::textureFromPixels(sdl.renderer, std::vector<Uint32>(640 * 360), 640, 360);
+    sprite.forFilter(sdl.renderer, hue, id, assets.filteredBytes);
+  }
+  assets.textures.at(1).forFilter(sdl.renderer, hue, 3, assets.filteredBytes);
+  if (assets.filteredBytes != 1843200) throw std::runtime_error("filter peak");
+  assets.trimFilters(sdl.filterBudget);
+  if (assets.filteredBytes != 921600 || !assets.textures.at(1).filtered || assets.textures.at(2).filtered)
+    throw std::runtime_error("filter recency");
+  assets.invalidateTextures();
+  if (assets.filteredBytes) throw std::runtime_error("filter reset");
+  assets.release();
   SDL_DestroyRenderer(sdl.renderer);
   SDL_FreeSurface(surface);
 }

@@ -147,7 +147,7 @@ TextureAsset loadTexture(SDL_Renderer* renderer, const std::filesystem::path& pa
 }
 
 SDL_Texture* TextureAsset::forFilter(SDL_Renderer* renderer, const render::ColorFilter& filter,
-                                     std::uint64_t frame) {
+                                     std::uint64_t frame, std::uint64_t& filteredBytes) {
   base.access(bool(texture), frame);
   if (!texture) {
     auto start = runtime::ResourceUse::Clock::now();
@@ -174,6 +174,7 @@ SDL_Texture* TextureAsset::forFilter(SDL_Renderer* renderer, const render::Color
   filtered = upload(renderer, shifted, w, h);
   variant.uploadMs = runtime::ResourceUse::elapsed(start);
   if (replacing) ++variant.evictions;
+  else filteredBytes += pixels.size() * sizeof(Uint32);
   cachedFilter = filter;
   return filtered.get();
 }
@@ -302,7 +303,20 @@ void SDLResources::resetTargets() {
   lighting = {};
 }
 
+void SDLResources::trimFilters(std::uint64_t limit) {
+  while (filteredBytes > limit) {
+    TextureAsset* oldest = nullptr;
+    for (auto& [_, sprite] : textures)
+      if (sprite.filtered && (!oldest || sprite.variant.lastUse < oldest->variant.lastUse))
+        oldest = &sprite;
+    filteredBytes -= oldest->pixels.size() * sizeof(Uint32);
+    oldest->filtered.reset();
+    ++oldest->variant.evictions;
+  }
+}
+
 void SDLResources::invalidateTextures() {
+  filteredBytes = 0;
   resetTargets();
   // A device reset invalidates both uploads. Keep the CPU source for lazy recovery.
   for (auto& [_, asset] : textures) {
@@ -315,6 +329,7 @@ void SDLResources::invalidateTextures() {
 
 void SDLResources::release() {
   resetTargets();
+  filteredBytes = 0;
   textures.clear();
   fonts.clear();
 }

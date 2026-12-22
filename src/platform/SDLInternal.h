@@ -45,6 +45,7 @@ struct CaptureTargets {
 
   void activate(const std::shared_ptr<script::CaptureState>& scene);
   void releaseUnusedImages();
+  void trimPreviews(std::uint64_t limit);
   void reset();
 
 private:

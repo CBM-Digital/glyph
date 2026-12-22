@@ -36,7 +36,8 @@ struct TextureAsset {
   render::ColorFilter cachedFilter;
   runtime::ResourceUse base, variant;
 
-  SDL_Texture* forFilter(SDL_Renderer* renderer, const render::ColorFilter& filter, std::uint64_t frame = 0);
+  SDL_Texture* forFilter(SDL_Renderer* renderer, const render::ColorFilter& filter,
+                         std::uint64_t frame, std::uint64_t& filteredBytes);
 };
 
 struct FontAsset {
@@ -108,6 +109,8 @@ struct SDLResources {
   std::unordered_map<StringId, TextureAsset> textures;
   std::unordered_map<StringId, FontAsset> fonts;
 
+  std::uint64_t filteredBytes = 0;
+  void trimFilters(std::uint64_t limit);
   void invalidateTextures();
   void resetTargets();
   void release();
