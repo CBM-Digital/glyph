@@ -33,6 +33,16 @@ def press(page, x=240):
     return screenshot(page)
 
 
+def check_tag(page, frozen):
+    page.keyboard.down("Space")
+    page.wait_for_timeout(120)
+    marked = screenshot(page)
+    page.keyboard.up("Space")
+    square = [i for i in range(320) if frozen.getpixel((i, 90))[0] > frozen.getpixel((i, 90))[2]]
+    assert len(square) == 20
+    assert square == [i for i in range(320) if marked.getpixel((i, 74)) == (0, 255, 0)]
+
+
 def run(api, work):
     site = work / "album"
     shutil.copytree(Path(sys.argv[1]), site)
@@ -48,6 +58,7 @@ def run(api, work):
         assert frozen.getpixel((13, 13)) != PINK and len(frozen.getcolors(57600)) > 12
         loaded = press(page)
         assert loaded.tobytes() == frozen.tobytes(), loaded.getpixel((0, 0))
+        check_tag(page, frozen)
         ctx.close()
         # The same app, game and local browser profile on a different origin.
         with ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticFiles, directory=work)) as other:
@@ -60,6 +71,25 @@ def run(api, work):
 
     ctx, page = start(api, directory, url, offline=True)
     assert screenshot(page).tobytes() == frozen.tobytes()
+    check_tag(page, frozen)
+    # Terminate the page after the new image transaction commits, before
+    # delivery of its acknowledgement can initiate the manifest replacement.
+    press(page)
+    press(page)
+    page.evaluate("""() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function(...args) {
+            if (this.name === "albums") this.transaction.oncomplete = () => window.staged = true;
+            return put.apply(this, args);
+        };
+    }""")
+    page.mouse.click(240, 90, delay=50)
+    page.wait_for_function("window.staged === true")
+    page.close()
+    ctx.close()
+    ctx, page = start(api, directory, url, offline=True)
+    assert screenshot(page).tobytes() == frozen.tobytes()
+    check_tag(page, frozen)
     assert press(page).getpixel((13, 13)) == PINK
     other = press(page)
     assert other.tobytes() != frozen.tobytes()
@@ -88,6 +118,7 @@ def run(api, work):
 
     ctx, page = start(api, directory, url, offline=True)
     assert screenshot(page).tobytes() == frozen.tobytes()
+    check_tag(page, frozen)
     press(page)
     press(page)
     page.evaluate("""() => {

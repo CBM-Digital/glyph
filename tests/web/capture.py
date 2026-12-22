@@ -30,6 +30,22 @@ def exercise(page, url, controls=False):
         return Image.open(BytesIO(page.screenshot())).convert("RGB")
 
     sizes = [(320, 180)] if controls else [(320, 180), (773, 491), (640, 360)]
+    if not controls:
+        page.set_viewport_size(dict(width=320, height=180))
+        page.wait_for_timeout(300)
+        page.evaluate("window.hold = true")
+        before = pixels()
+        page.keyboard.down("Space")
+        page.evaluate("window.hold = false")
+        page.wait_for_timeout(180)
+        page.keyboard.up("Space")
+        marked = pixels()
+        square = [i for i in range(320) if before.getpixel((i, 90))[0] > before.getpixel((i, 90))[2]]
+        assert len(square) == 20
+        assert square == [i for i in range(320) if marked.getpixel((i, 74)) == (0, 255, 0)]
+        assert before.crop((0, 80, 320, 100)).tobytes() == marked.crop((0, 80, 320, 100)).tobytes()
+        page.keyboard.press("Space")
+        page.wait_for_timeout(180)
     for w, h in sizes:
         page.set_viewport_size(dict(width=w, height=h))
         page.wait_for_timeout(300)

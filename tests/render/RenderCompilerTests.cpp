@@ -119,6 +119,9 @@ void testCaptureBoundary() {
   glyph::render::RenderCompiler compiler(vm.interner());
   require(!vm.evalSource("(capture-supported?)").boolean, "headless capture support");
   for (auto source : {R"((capture-boundary))",
+                      R"((group (clear "#fff") (capture-boundary :tag [capture-frame])))",
+                      R"((group (clear "#fff") (capture-boundary :tag (range 1024))))",
+                      R"((group (clear "#fff") (capture-boundary :typo 1)))",
                       R"((group (clear "#fff") (capture-boundary) (capture-boundary)))",
                       R"((camera :x 0 :y 0 (clear "#fff") (capture-boundary)))",
                       R"((lighting (clear "#fff") (capture-boundary)))"}) {

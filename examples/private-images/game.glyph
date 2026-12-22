@@ -61,7 +61,12 @@
           (point-light :x 160 :y 90 :radius 72 :color "#ffdbab"))
         (capture-boundary :tag [1 (:x s) 80])
         (rect :x 12 :y 12 :w 32 :h 8 :color "#ff2080"))
-    :restored (draw-image (:old s))
+    :restored
+      (let [tag (capture-tag (:old s))]
+        (group (draw-image (:old s))
+          (if (and (held? :confirm) tag (= (first tag) 1))
+            (rect :x (nth tag 1) :y (- (last tag) 6) :w 20 :h 3 :color "#00ff00")
+            nil)))
     :frozen (draw-image (:photo s))
     :compare (group
                (draw-image (:photo s) :x 0 :y 45 :scale 0.5)

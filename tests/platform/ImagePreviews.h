@@ -137,13 +137,14 @@ void testImagePreviews(platform::SDLState& sdl) {
       require(row.kind != "capture" && row.kind != "preview" && row.kind != "image_upload", "stale inventory");
     require(sdl.capture.uploaded.empty(), "reset retained preview texture");
     platform::bindImages(sdl, vm, store);
-    present(R"((group (clear "#88aacc") (capture-boundary)))");
+    present(R"((group (clear "#88aacc") (capture-boundary :tag [11 12])))");
     expect("(= (:value (image-result (image-manifest))) (:ids album))");
     vm.defineGlobal("fresh", vm.evalSource("(:value (image-result (image-preview id 160 90)))"));
     vm.defineGlobal("full", vm.evalSource("(:value (image-result (image-load id)))"));
     vm.defineGlobal("live", vm.evalSource("(capture-frame)"));
     vm.defineGlobal("small", vm.evalSource("(:value (image-result (image-preview live 192 108)))"));
     expect("(and (image-valid? fresh) (image-valid? full) (image-valid? live) (image-valid? small))");
+    expect("(and (= (capture-tag live) [11 12]) (= (capture-tag small) nil) (= (capture-tag oldLive) nil))");
     expect("(not (or (image-valid? oldCard) (image-valid? oldFull) (image-valid? oldLive)))");
     expect("(= (:error (image-result (image-preview oldLive 160 90))) :invalid-image)");
     vm.defineGlobal("angle", script::Value::numberValue(cycle % 2 ? 60 : 120));

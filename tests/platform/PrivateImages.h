@@ -15,7 +15,7 @@ void testPrivateImages(platform::SDLState& sdl) {
   SDL_RenderSetLogicalSize(sdl.renderer, 320, 180);
   std::vector<Uint32> frozen;
   profile::Bytes encoded;
-  Value id;
+  Value id, legacy, tag;
   for (bool restart : {false, true}) {
     runtime::RuntimeShell shell(entry);
     shell.openProfile(path);
@@ -40,6 +40,11 @@ void testPrivateImages(platform::SDLState& sdl) {
     auto expect = [&](const char* expr) {
       if (!vm.evalSource(expr).boolean) throw std::runtime_error(expr);
     };
+    if (restart) {
+      vm.defineGlobal("legacy", legacy);
+      expect("(let [h (:value (image-result (image-load legacy)))] (and (image-valid? h) (= (capture-tag h) nil) (image-release! h)))");
+      expect("(= (:value (image-result (image-collect!))) 1)");
+    }
     frame();
     frame();
     if (!restart) {
@@ -47,6 +52,12 @@ void testPrivateImages(platform::SDLState& sdl) {
       frozen = frame(true);
       require(frozen[13*320+13] != 0xff2080, "UI captured");
       vm.defineGlobal("source", shell.host().state().map()->at(names.intern(":photo")));
+      tag = vm.evalSource("(capture-tag source)");
+      require(tag.vector() && tag.vector()->size() == 3, "missing source tuple");
+      expect("(= (:error (image-result (image-save! source :tag [:bad]))) :invalid-tag)");
+      expect("(= (:error (image-result (image-save! source :tag (range 33)))) :invalid-tag)");
+      legacy = vm.evalSource("(:value (image-result (image-save! source)))");
+      require(legacy.text.size() == 32, "legacy save");
       expect("(= (png-status (png-prepare source 1.5)) :failed)");
       vm.defineGlobal("p", vm.evalSource("(png-prepare source 3)"));
       for (int i = 0; i < 6; ++i) {
@@ -62,7 +73,7 @@ void testPrivateImages(platform::SDLState& sdl) {
       frame();
       frame();
       require(frame() == frozen && vm.capture->loaded, "save and reload changed pixels");
-      expect("(= (count (:value (image-result (image-list)))) 1)");
+      expect("(= (count (:value (image-result (image-list)))) 2)");
       expect("(let [m (first (:value (image-result (image-list))))] (and (= (:width m) 320) (= (:height m) 180) (> (:bytes m) 8)))");
       id = vm.evalSource("(first (:value (image-result (image-manifest))))");
       require(shell.host().vm().profile()->set(":last", id, names), "ID serialization");
@@ -76,6 +87,11 @@ void testPrivateImages(platform::SDLState& sdl) {
       require(frame() == frozen && vm.capture->loaded, "restart changed pixels");
       vm.defineGlobal("id", id);
       vm.defineGlobal("source", shell.host().state().map()->at(names.intern(":old")));
+      vm.defineGlobal("expected", tag);
+      expect("(= (capture-tag source) expected)");
+      vm.defineGlobal("cancelled", vm.evalSource("(:value (image-result (image-save! source :tag [2 -0.75 123.125])))"));
+      expect("(:value (image-result (image-delete! cancelled)))");
+      expect("(= (:value (image-result (image-manifest))) [id])");
       vm.defineGlobal("p", vm.evalSource("(png-prepare source 3)"));
       auto& png = vm.capture->png;
       for (int i = 0; i < 6; ++i) png.step();
@@ -141,6 +157,14 @@ void testPrivateImages(platform::SDLState& sdl) {
       expect("(:value (image-result (image-delete! id)))");
       expect("(= (:error (image-result (image-load id))) :missing)");
       require(frame() == pair, "delete invalidated loaded image");
+      expect("(= (capture-tag source) expected)");
+      expect("(image-release! source)");
+      expect("(= (capture-tag source) nil)");
+      expect("(let [h (:value (image-result (image-load second)))] (and (image-valid? h) (= (capture-tag h) nil) (image-release! h)))");
+      vm.defineGlobal("replacement", vm.evalSource("(:value (image-result (image-save! photo :tag [2 -0.75 123.125])))"));
+      expect("(:value (image-result (image-manifest-set! [replacement])))");
+      expect("(= (:value (image-result (image-collect!))) 1)");
+      expect("(let [h (:value (image-result (image-load replacement)))] (and (= (capture-tag h) [2 -0.75 123.125]) (image-release! h)))");
       expect("(:value (image-result (image-manifest-set! [])))");
       expect("(= (:value (image-result (image-collect!))) 1)");
       expect("(empty? (:value (image-result (image-list))))");

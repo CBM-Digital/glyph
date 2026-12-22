@@ -125,6 +125,45 @@ void testCapture(platform::SDLState& sdl) {
     return pixels;
   };
   require(vm.evalSource("(do (capture-frame) (= (capture-error) :no-frame))").boolean, "premature capture");
+  // Save the command list, skip several simulation presentations, then
+  // replay it at a different size just before the confirm edge.
+  SDL_SetWindowSize(sdl.window, 640, 360);
+  SDL_PumpEvents();
+  tick(false);
+  sdl.presentation.present(sdl, shell, true);
+  auto x = shell.host().state().field(vm.interner().intern(":x"))->number;
+  for (int i = 0; i < 4; ++i) tick(false);
+  SDL_SetWindowSize(sdl.window, 320, 180);
+  SDL_PumpEvents();
+  require(sdl.presentation.redraw(sdl, shell, true), "missing resize replay");
+  shell.beginFrame();
+  shell.setActionDown(":confirm", true);
+  shell.tick(3 * game::GameHost::fixedDt);
+  shell.endFrame();
+  vm.defineGlobal("photo", *shell.host().state().field(vm.interner().intern(":photo")));
+  vm.defineGlobal("shown", script::Value::numberValue(x));
+  require(vm.evalSource("(= (capture-tag photo) [shown 80])").boolean, "tag used later update");
+  require(shell.host().state().field(vm.interner().intern(":x"))->number > x, "simulation not ahead");
+  auto marked = present();
+  for (int i = 0; i < 320; ++i) {
+    const bool square = i >= x && i < x + 20;
+    auto pixel = marked[90*320+i];
+    require((marked[74*320+i] == 0x00ff00) == square && ((pixel >> 16) > (pixel & 255)) == square,
+            "tag marker and captured square differ");
+  }
+  present(R"((group (clear "#fff") (capture-boundary :tag {:x 11})))");
+  require(vm.evalSource("(do (capture-frame) (and (= (capture-error) :busy) (= (capture-tag photo) [shown 80])))").boolean,
+          "busy retagged the pinned image");
+  require(vm.evalSource("(do (image-release! photo) (= (capture-tag photo) nil))").boolean, "released tag");
+  require(vm.evalSource("(let [h (capture-frame)] (and (= (capture-tag h) {:x 11}) (image-release! h)))").boolean,
+          "latest eligible presentation");
+  present(R"((group (clear "#fff") (capture-boundary)))");
+  require(vm.evalSource("(let [h (capture-frame)] (and (= (capture-tag h) nil) (image-release! h)))").boolean,
+          "untagged boundary inherited a tag");
+  present(R"((clear "#fff"))");
+  require(vm.evalSource("(and (= (capture-tag (capture-frame)) nil) (= (capture-error) :no-frame))").boolean,
+          "omitted boundary remained eligible");
+  shell.setActionDown(":confirm", false);
   for (int i = 0; i < 61; ++i) tick(false);
   for (auto [w, h] : {std::pair{320, 180}, {773, 491}, {640, 360}}) {
     SDL_SetWindowSize(sdl.window, w, h);
@@ -175,10 +214,13 @@ void testCapture(platform::SDLState& sdl) {
   }
   tick(true);
   require(bool(vm.capture->live), "retake failed");
+  vm.defineGlobal("beforeReset", script::Value::imageValue(vm.capture->live));
+  require(vm.evalSource("(capture-tag beforeReset)").vector(), "missing retake tag");
   SDL_Event reset{};
   reset.type = SDL_RENDER_TARGETS_RESET;
   bool running = true;
   platform::consumeEvent(sdl, shell, reset, running);
+  require(vm.evalSource("(= (capture-tag beforeReset) nil)").boolean, "reset retained tag");
   require(!vm.capture->live && vm.evalSource("(= (capture-error) :context-lost)").boolean, "stale handle");
   present();
   require(bool(vm.evalSource("(capture-frame)").image()), "capture after reset");
