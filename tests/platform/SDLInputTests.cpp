@@ -999,6 +999,7 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
 
 #include "Inventory.h"
 #include "Cadence.h"
+#include "CadenceBench.h"
 #include "Residency.h"
 #include "PrivateImages.h"
 #include "ImagePreviews.h"
@@ -1008,6 +1009,7 @@ static void testReloadShortcut(SDL_Window* window, SDL_Renderer* renderer) {
 #include "TextCache.h"
 
 int main(int argc, char** argv){try {
+ if (argc == 4 && std::string(argv[1]) == "--benchmark-cadence") { benchmarkCadence(argv[2], argv[3]); return 0; }
  if (argc == 2 && std::string(argv[1]) == "--cadence") { testCadence(); testCadenceWake(); return 0; }
  if (argc == 2 && std::string(argv[1]) == "--residency") { testResidency(); return 0; }
  if (argc == 5 && std::string(argv[1]) == "--grid") { testGridPixels(argv[2], argv[3], argv[4]); return 0; }

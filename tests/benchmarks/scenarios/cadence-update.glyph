@@ -1,0 +1,8 @@
+(game cadence :title "Cadence" :size [320 180] :initial 0 :update advance :view draw
+  :assets {:beep "beep.tone"})
+(defn advance [dt n]
+  (do
+    (map (range 512) (fn [i] (mod (+ n i) 317)))
+    (if (= (mod n 60) 0) (sound/play :beep) nil)
+    (+ n (* dt 60))))
+(defn draw [n] (group (clear "#101018") (rect :x (mod n 316) :y 50 :w 4 :h 4 :color "#57e8ba")))
