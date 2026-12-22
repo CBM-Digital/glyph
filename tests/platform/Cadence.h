@@ -1,3 +1,6 @@
+#include "platform/SDLQueuedWake.h"
+#include <thread>
+
 static void testCadence() {
   for (int hz : {30, 60, 90, 120}) {
     platform::SDLState sdl;
@@ -100,9 +103,6 @@ static void testCadenceWake() {
   advance(20);
   if (shell.host().state().number != 20) throw std::runtime_error("foreground stall clamp");
 }
-
-#include "platform/SDLQueuedWake.h"
-#include <thread>
 
 static void testQueuedWake() {
   SDL_SetMainReady();

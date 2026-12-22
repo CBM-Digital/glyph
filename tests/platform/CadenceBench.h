@@ -80,3 +80,36 @@ static void benchmarkCadence(std::string scene, std::string mode) {
   SDL_DestroyWindow(sdl.window);
   SDL_Quit();
 }
+
+// Compare idle event-pump cost without a renderer or a game. Normalize by
+// elapsed time because the host can coalesce timer wakeups.
+static void benchmarkIdleWait() {
+  using Clock = std::chrono::steady_clock;
+  SDL_SetMainReady();
+  SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER)) throw std::runtime_error(SDL_GetError());
+  {
+    platform::SDLQueuedWake wake;
+    SDL_Event event;
+    std::cout << "timeout_ms,method,elapsed_s,cpu_s_per_s\n";
+    for (int timeout : {12, 50}) {
+      for (int pair = 0; pair < 3; ++pair) {
+        for (bool queued : {false, true}) {
+          while (SDL_PollEvent(&event)) {}
+          const auto start = Clock::now();
+          const auto cpu = std::clock();
+          for (int i = 0; i < 1200 / timeout; ++i) {
+            const bool interrupted = queued ? wake.wait(timeout) : SDL_WaitEventTimeout(&event, timeout);
+            if (interrupted || SDL_PollEvent(&event))
+              throw std::runtime_error("event interrupted idle benchmark");
+          }
+          const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+          const double used = double(std::clock() - cpu) / CLOCKS_PER_SEC;
+          std::cout << timeout << ',' << (queued ? "queued" : "SDL") << ','
+                    << seconds << ',' << used / seconds << '\n';
+        }
+      }
+    }
+  }
+  SDL_Quit();
+}
