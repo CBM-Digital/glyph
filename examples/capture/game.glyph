@@ -10,19 +10,24 @@
 (defn update [dt state]
   (let [photo (:photo state)
         moved (assoc state :x (mod (+ (:x state) 2) 302))]
-    (if (pointer-pressed?)
+    (if (or (pointer-pressed?) (pressed? :confirm))
       (if (image-valid? photo)
         (do (image-release! photo) (assoc moved :photo nil))
-        (assoc moved :photo (capture-frame)))
+        (assoc moved :photo (capture-frame) :mark (pressed? :confirm)))
       moved)))
 
 (defn view [state]
   (if (image-valid? (:photo state))
-    (draw-image (:photo state))
+    (group
+      (draw-image (:photo state))
+      (if (:mark state)
+        (let [tag (capture-tag (:photo state))]
+          (rect :x (first tag) :y (- (last tag) 6) :w 20 :h 3 :color "#00ff00"))
+        nil))
     (group
       (lighting :ambient "#556691" :pixel-aligned true
         (clear "#497197")
         (rect :x (:x state) :y 80 :w 20 :h 20 :color "#ffdc75")
         (point-light :x 160 :y 90 :radius 72 :color "#ffdbab"))
-      (capture-boundary)
+      (capture-boundary :tag [(:x state) 80])
       (rect :x 12 :y 12 :w 32 :h 8 :color "#ff2080"))))

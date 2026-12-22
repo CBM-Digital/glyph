@@ -45,7 +45,7 @@
           (not (image-valid? (:photo s))) (assoc s :phase :moving)
           (not press) s
           (> (pointer-y) 140) (do (image-release! (:photo s)) (assoc s :phase :moving :photo nil))
-          (>= (pointer-x) 160) (wait-for s :saving (image-save! (:photo s)))
+          (>= (pointer-x) 160) (wait-for s :saving (image-save! (:photo s) :tag (capture-tag (:photo s))))
           (image-valid? (:old s)) (assoc s :phase :compare)
           else s)
       (= phase :error) s
@@ -59,7 +59,7 @@
           (clear "#497197")
           (rect :x (:x s) :y 80 :w 20 :h 20 :color "#ffdc75")
           (point-light :x 160 :y 90 :radius 72 :color "#ffdbab"))
-        (capture-boundary)
+        (capture-boundary :tag [1 (:x s) 80])
         (rect :x 12 :y 12 :w 32 :h 8 :color "#ff2080"))
     :restored (draw-image (:old s))
     :frozen (draw-image (:photo s))
