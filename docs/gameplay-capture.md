@@ -2,6 +2,22 @@
 
 Run `python3 tools/desktop.py run examples/capture/game.glyph`. Press anywhere to freeze the moving square and light. The pink bar disappears. Press again to release the image and return to the moving scene. The simulation keeps advancing behind the frozen view.
 
+Press Space to freeze with a green marker above the square. The example uses its captured coordinates even as simulation continues to advance.
+
+## Presentation tags
+
+Check `captureTag: true` alongside `gameplayCapture`. In the view, pass the coordinates used to draw the world.
+
+```clojure
+(group (clear "#17334a")
+       (rect :x x :y y :w 20 :h 20 :color "#ffdc75")
+       (capture-boundary :tag [x y]))
+```
+
+In update, obtain `h` from `(capture-frame)`. Read `(capture-tag h)` in update or view. The tag and pixels belong to the same completed presentation. Extra simulation ticks and skipped presentations leave both unchanged. Resize replay uses the original commands. A new presentation without a boundary removes eligibility for a new capture. A busy request or later presentation leaves a pinned handle intact.
+
+The tag accepts plain data including finite numbers, booleans, keywords, strings up to 4096 bytes each, vectors and maps. The limit is 1024 values including containers, with nesting up to 16 levels below the root. Functions and image handles are rejected. An omitted or nil tag returns nil, as do invalid, released, reset or preview handles. Check `image-valid?` to distinguish a stale handle. To carry a numeric tuple into a private image, see [durable tags](private-images.md#durable-tags). PNG output is always pixel-only.
+
 ## Integration
 
 Use the `gameplayCapture` boolean in desktop `--capabilities` or web `capabilities.json` to select a compatible player. Within a running game, `(capture-supported?)` reports renderer target support. It is false during script loading and in headless mode. Allocation can still fail.

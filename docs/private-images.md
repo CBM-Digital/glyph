@@ -39,6 +39,14 @@ Use `(image-valid? h)` and `(image-release! h)` for all three handle types. Rele
   (rect :x 144 :y 152 :w 32 :h 8 :color "#ff2080"))
 ```
 
+## Durable tags
+
+Check `privateImageTags: true` for storage and `captureTag: true` for the presentation API. Use `(capture-boundary :tag [1 x y])` where 1 is your own format version. Save with `(image-save! h :tag (capture-tag h))`, poll as usual, then commit the desired ID order. After `image-load` succeeds, `(capture-tag loaded)` returns the exact tuple. Hold Space on the restored image in [Light Crossing Album](../examples/private-images/game.glyph) to mark the original square.
+
+The durable value is a vector of 1–32 finite numbers. Unsupported values return `:invalid-tag`. Omit the option or pass nil for a pixel-only object, even when resaving a tagged handle. Previews and legacy images return nil. Tags never enter PNGs. Each number adds eight bytes to the reported object size and archive quota.
+
+The archive stores the tuple as little-endian binary64 values in the same checksummed object as the pixels. A tagged write upgrades the archive to GIM2 without changing existing IDs. Older players cannot open GIM2. Albums containing only untagged objects retain GIM1 on write. The object and its tag share one atomic write. The manifest is a separate commit. If interrupted between writes, reopen the committed manifest and collect the orphan. To cancel a staged replacement, delete the staged ID and leave the manifest unchanged. A profile write is never required.
+
 ## Commit and recovery
 
 The media manifest is the sole authority for retention. Read it on startup. Save the new image, wait for the ID, then submit the desired order. Only replace the app's committed order after `:ok`. Collect after that acknowledgement or after reading the committed manifest on startup. A crash between save and commit leaves an unreferenced object that startup collection can retire. A failed manifest update leaves the prior order intact. If a separate profile key mirrors IDs, treat it as a cache. Profile writes, backups and recovery are independent and cannot protect objects from collection.
