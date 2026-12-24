@@ -5,10 +5,10 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
-import zipfile
 import tempfile
+import zipfile
 
-from build_record import ROOT, verify_player
+from build_record import ROOT, tree, verify_player
 from release_files import files
 
 
@@ -155,7 +155,6 @@ def smoke(payload, target, game, frames=15, deny=(), zipped=None):
                 package.extractall(cwd)
         else:
             shutil.copytree(payload, app)
-        from build_record import tree
         if tree(app) != tree(payload):
             raise ValueError("Installed archive differs from staged payload")
         profile = cwd / "isolated" / game["profileFile"]
@@ -191,4 +190,3 @@ def smoke(payload, target, game, frames=15, deny=(), zipped=None):
                         raise ValueError(f"Bundled library was not loaded: {lib}")
             if tree(app) != tree(payload):
                 raise ValueError("Player modified its installation")
-
