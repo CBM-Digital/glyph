@@ -5,11 +5,18 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
-import sys
+import zipfile
 import tempfile
 
 from build_record import ROOT, verify_player
 from release_files import files
+
+
+def environment(key, value):
+    os.environ[key] = value
+    if os.getenv("GITHUB_ENV"):
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as out:
+            print(f"{key}={value}", file=out)
 
 
 def setup(target):
@@ -18,9 +25,14 @@ def setup(target):
         windows_sdk.prepare()
     elif target in ("mac", "ios"):
         subprocess.run(["brew", "install", "cmake", "ninja", "pkg-config", "sdl2", "sdl2_image",
-                        "sdl2_ttf", "sdl2_mixer"], check=True)
+                        "sdl2_ttf", "sdl2_mixer", "readline"], check=True)
+        prefix = subprocess.check_output(["brew", "--prefix", "readline"], text=True).strip()
+        environment("PKG_CONFIG_PATH", os.pathsep.join(filter(None, [prefix + "/lib/pkgconfig",
+                                                                     os.getenv("PKG_CONFIG_PATH")])))
     elif target == "android":
         from build_android import export_tools, sdk_packages
+        if os.getenv("JAVA_HOME_17_X64"):
+            environment("JAVA_HOME", os.environ["JAVA_HOME_17_X64"])
         sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
         manager = "sdkmanager.bat" if os.name == "nt" else "sdkmanager"
         subprocess.run([sdk / "cmdline-tools/latest/bin" / manager, *sdk_packages(sdk)], check=True)
@@ -130,13 +142,22 @@ def build(target, bundle, dest, game, options, icon, notices, selection):
     return mobile(target, bundle, dest, game, options, icon, notices, selection)
 
 
-def smoke(payload, target, game, frames=15, deny=()):
+def smoke(payload, target, game, frames=15, deny=(), zipped=None):
     if target not in ("mac", "windows") or not 1 <= frames <= 10000:
         raise ValueError("Smoke requires a desktop target and 1..10000 frames")
     with tempfile.TemporaryDirectory() as tmp:
         cwd = Path(tmp).resolve()
         app = cwd / payload.name
-        shutil.copytree(payload, app)
+        if zipped and target == "mac":
+            subprocess.run(["ditto", "-x", "-k", zipped, cwd], check=True)
+        elif zipped:
+            with zipfile.ZipFile(zipped) as package:
+                package.extractall(cwd)
+        else:
+            shutil.copytree(payload, app)
+        from build_record import tree
+        if tree(app) != tree(payload):
+            raise ValueError("Installed archive differs from staged payload")
         profile = cwd / "isolated" / game["profileFile"]
         env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy",
                    GLYPH_PROFILE_PATH=str(profile), GLYPH_SMOKE_FRAMES=str(frames))
@@ -153,10 +174,21 @@ def smoke(payload, target, game, frames=15, deny=()):
             policy = "(version 1)(allow default)(deny network*)"
             for path in paths:
                 policy += f"(deny file-read* (subpath {json.dumps(str(path.resolve()))}))"
-            cmd = ["sandbox-exec", "-p", policy, exe, "--frames", str(frames)]
+            policy += f"(deny file-write* (subpath {json.dumps(str(app))}))"
+            cmd = ["sandbox-exec", "-p", policy, "/usr/bin/env", "DYLD_PRINT_LIBRARIES=1",
+                   exe, "--frames", str(frames)]
         else:
-            env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+            env["PATH"] = str(Path(os.environ["SYSTEMROOT"]) / "System32")
             cmd = [app / (game["executable"] + ".exe")]
         for _ in range(2):
-            subprocess.run(cmd, check=True, cwd=cwd, env=env, timeout=45)
+            result = subprocess.run(cmd, cwd=cwd, env=env, timeout=45, capture_output=True)
+            log = result.stderr.decode(errors="replace")
+            if result.returncode or "warning:" in log or "scene activation failed" in log:
+                raise ValueError(f"Desktop smoke failed ({result.returncode}): {log}")
+            if target == "mac":
+                for lib in (app / "Contents/Frameworks").glob("*.dylib"):
+                    if str(lib) not in log:
+                        raise ValueError(f"Bundled library was not loaded: {lib}")
+            if tree(app) != tree(payload):
+                raise ValueError("Player modified its installation")
 

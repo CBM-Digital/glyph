@@ -13,10 +13,7 @@ jobs:
       - run: python3 tests/platform/test_mobile_deps.py
       - run: python3 tests/platform/test_android_export.py
       - name: Install Android toolchain
-        run: |
-          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          mapfile -t packages < <(python3 tools/build_android.py --sdk-packages)
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}"
+        run: python3 tools/release.py setup android
       - name: Build and verify optimized arm64 APK
         run: |
           python3 tools/build_android.py --check

@@ -184,9 +184,10 @@ def export(target, bundle, output, config, smoke=False, game_revision=None, game
         payload, zipped = paths(target, game)
         build = release_targets.build(target, copy, stage / payload, game, options, icon, notices, engine)
         write(stage / "build-record.json", build)
-        if smoke:
-            release_targets.smoke(stage / payload, target, game, deny=[bundle, *([game_root] if game_root else [])])
         archive(stage / payload, stage / zipped, target == "web")
+        if smoke:
+            release_targets.smoke(stage / payload, target, game, zipped=stage / zipped,
+                                  deny=[bundle, *([game_root] if game_root else [])])
         receipt = dict(schema=1, game=game, target=target, build=build, inputs=selected,
                        payload=payload, archive=zipped, files=inventory(stage),
                        gameCheckoutVerified=bool(game_root))
@@ -258,7 +259,8 @@ def main():
         if action == "publish":
             publish(output, receipt, **args)
         else:
-            release_targets.smoke(output / receipt["payload"], receipt["target"], receipt["game"], **args)
+            release_targets.smoke(output / receipt["payload"], receipt["target"], receipt["game"],
+                                  zipped=output / receipt["archive"], **args)
 
 
 if __name__ == "__main__":
