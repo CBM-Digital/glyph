@@ -19,5 +19,10 @@ jobs:
       - run: python3 tests/platform/test_doctor.py
       - run: python3 tests/platform/ensure_player.py
       - run: python3 tests/mac_bundle.py
+      - run: python3 tests/platform/test_release.py
+      - run: python3 tools/desktop.py driver tests/platform/ConsumerDriver.cpp -D TEST_DRIVER=1
+      - run: python3 tests/platform/release_smoke.py mac
+      - run: python3 tests/platform/release_smoke.py ios
+      - run: python3 tools/release.py verify build/release-test/mac build/release-test/ios --targets mac ios
       - name: Reinstall and restart the simulator game with app sockets denied
         run: python3 tests/ios_bundle.py

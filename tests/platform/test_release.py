@@ -1,4 +1,5 @@
-import json
+import os
+from unittest.mock import patch
 from pathlib import Path
 import sys
 import tempfile
@@ -9,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from glyph_assets import stage_assets, runtime_manifest, replace_all
 from package_windows import resources
 from release_files import archive, publish
+from release_targets import smoke, setup
 from release_smoke import png
 
 
@@ -81,6 +83,34 @@ class Release(unittest.TestCase):
                          (self.root / "missing", self.out, self.root / "backup2")])
         self.assertEqual(first.read_bytes(), second.read_bytes())
         self.assertTrue((self.out / "extra").exists())
+
+    def test_windows_environment(self):
+        with patch.dict(os.environ, {"SYSTEMROOT": "TestRoot"}, clear=True), \
+                patch("subprocess.run") as command:
+            command.return_value.returncode = 0
+            command.return_value.stderr = b""
+            smoke(self.src, "windows", dict(executable="Player", profileFile="test"))
+            self.assertEqual(command.call_count, 2)
+            self.assertEqual(command.call_args.kwargs["env"]["PATH"], str(Path("TestRoot/System32")))
+            self.assertEqual(len(command.call_args.args[0]), 1)
+
+    def test_mac_setup(self):
+        env = self.root / "env"
+        with patch.dict(os.environ, {"GITHUB_ENV": str(env)}, clear=True), \
+                patch("subprocess.run") as command, patch("subprocess.check_output", return_value="/brew/readline"):
+            setup("mac")
+            self.assertIn("readline", command.call_args.args[0])
+            self.assertEqual(env.read_text().strip(), "PKG_CONFIG_PATH=/brew/readline/lib/pkgconfig")
+
+    @unittest.skipIf(os.name == "nt", "Windows symlink creation may need privileges")
+    def test_links(self):
+        (self.src / "link").symlink_to(self.src / "file")
+        with self.assertRaises(ValueError):
+            stage_assets(self.src, self.out, ["link"])
+        self.out.mkdir()
+        (self.out / "file").symlink_to(self.src / "file")
+        with self.assertRaises(ValueError):
+            stage_assets(self.src, self.out, ["file"], incremental=True)
 
     def test_icon(self):
         icon = self.src / "test.png"

@@ -2,7 +2,7 @@
 import json
 import os
 from pathlib import Path
-import shutil
+import re
 import struct
 import subprocess
 import sys
@@ -33,7 +33,7 @@ def main(target):
         bundle = source / "game"
         bundle.mkdir()
         script = (ROOT / "examples/moving-rect/game.glyph").read_text()
-        script = script.replace(":title", ":profile-schema 1 :title").replace(
+        script = script.replace(":title", ":profile-schema 1 :pause :game :title").replace(
             "(core/update state :x + (* 100 dt))",
             "(do (profile/set :count (+ 1 (profile/get :count 0))) (core/update state :x + (* 100 dt)))")
         (bundle / "game.glyph").write_text(script)
@@ -68,9 +68,12 @@ def main(target):
             else:
                 cmd = [payload / "Contents/MacOS/Test Game", "--frames", "8"]
                 env["GLYPH_PROFILE_PATH"] = str(profile)
+            count = 0
             for _ in range(2):
                 subprocess.run(cmd, env=env, cwd=tmp, timeout=30, check=True)
-                assert profile.stat().st_size
+                current = int(re.search(r":count (\d+)", profile.read_text())[1])
+                assert current > count, "Save was not reopened"
+                count = current
             assert Path(str(profile) + ".bak").is_file()
 
 

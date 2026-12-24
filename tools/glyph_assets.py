@@ -30,11 +30,11 @@ def linked(path):
     return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
 
 
-def separate(source, output):
+def separate(source, output, *, nested=False):
     if linked(source) or linked(output):
         raise ValueError("Expected real directories")
     source, output = source.resolve(strict=True), output.resolve()
-    if not source.is_dir() or source.is_relative_to(output) or output.is_relative_to(source):
+    if not source.is_dir() or source.is_relative_to(output) or (not nested and output.is_relative_to(source)):
         raise ValueError("Use separate source and destination directories")
     return source, output
 
@@ -143,7 +143,7 @@ def update_assets(stage, output, report):
 
 
 def stage_assets(source, output, manifest, *, quality=None, pcm=None, ffmpeg=None, incremental=False):
-    source, output = separate(Path(source), Path(output))
+    source, output = separate(Path(source), Path(output), nested=incremental)
     if not incremental and output.exists() and (not output.is_dir() or any(output.iterdir())):
         raise ValueError("Stage assets into a fresh directory")
     if isinstance(quality, dict):
@@ -174,7 +174,7 @@ def stage_assets(source, output, manifest, *, quality=None, pcm=None, ffmpeg=Non
                 src /= part
                 if linked(src):
                     raise ValueError(f"Linked asset: {name}")
-            if not src.is_file():
+            if src.is_relative_to(output) or not src.is_file():
                 raise ValueError(f"Missing asset: {name}")
             wav = src.suffix.lower() == ".wav"
             marker = obj.pop("release-vorbis", None)
@@ -208,7 +208,10 @@ def stage_assets(source, output, manifest, *, quality=None, pcm=None, ffmpeg=Non
                 info = convert(binary, src, dest, level, info) | {"encoder": version}
             else:
                 shutil.copyfile(src, dest)
-            report.append(dict(source=original, output=describe(dest, target),
+            result = describe(dest, target)
+            if describe(src, name) != original or (not encode and result != original):
+                raise ValueError(f"Asset changed while staging: {name}")
+            report.append(dict(source=original, output=result,
                                format="vorbis" if encode else src.suffix[1:].lower(),
                                quality=level if encode else None, **info))
         if incremental:

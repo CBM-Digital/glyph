@@ -70,7 +70,7 @@ def validate(receipt, engine, expected=None):
         raise ValueError("Invalid package receipt")
     target, game, build = receipt["target"], receipt["game"], receipt["build"]
     metadata(game)
-    if expected and game["gameRevision"] != expected:
+    if expected is not None and game["gameRevision"] != expected:
         raise ValueError("Unexpected game revision")
     if (target not in TARGETS or paths(target, game) != (receipt["payload"], receipt["archive"])
             or engine["dirty"] or game["engineRevision"] != engine["revision"]
@@ -136,9 +136,11 @@ def export(target, bundle, output, config, smoke=False, game_revision=None, game
     metadata(game)
     if engine["dirty"] or game["engineRevision"] != engine["revision"]:
         raise ValueError("Release requires the pinned clean engine checkout")
-    if game_revision and game_revision != game["gameRevision"]:
+    if game_revision is not None and game_revision != game["gameRevision"]:
         raise ValueError("Unexpected game revision")
     revision(game["gameRevision"], game_root)
+    if target == "android":
+        component(options.get("assetRoot", "game"))
     if target == "ios" and game["entry"] != "game.glyph":
         raise ValueError("iOS requires game.glyph")
     if target == "mac":
@@ -169,6 +171,9 @@ def export(target, bundle, output, config, smoke=False, game_revision=None, game
         old = read(output / "receipt.json")
         if old["target"] != target or any(game[k] != old["game"][k] for k in ("id", "identifier")):
             raise ValueError("Refusing to replace unrelated output")
+        metadata(old["game"])
+        if fingerprint({k: v for k, v in old.items() if k != "packageFingerprint"}) != old["packageFingerprint"]:
+            raise ValueError("Damaged previous receipt")
         if paths(target, old["game"]) != (old["payload"], old["archive"]):
             raise ValueError("Invalid previous output paths")
         local(output, old)

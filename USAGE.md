@@ -679,3 +679,5 @@ A view can visit 16,384 render nodes, including vectors and nil, with at most
 up to 32 sizes per font. Scene navigation permits 32 stacked scenes including
 the root. An excessive push reports a diagnostic and leaves the current scene
 active. Pop completed scenes before starting another run.
+
+For staged game exports, native SDK setup, release receipts and test drivers, see [Packaging a staged game](docs/release.md).

@@ -81,13 +81,26 @@ jobs:
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
       run: ctest --build-config ${{ matrix.build_type }} --output-on-failure
 
+    - uses: actions/setup-python@v5
+      if: runner.os == 'Windows'
+      with:
+        python-version: '3.12'
+    - name: Build and launch a packaged native GUI game
+      if: runner.os == 'Windows'
+      run: |
+        python tools/release.py setup windows
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        python tests/platform/test_release.py
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        python tests/platform/release_smoke.py windows
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $info = (Get-Item "build/release-test/windows/Rect/Test Game.exe").VersionInfo
+        if ($info.ProductName -ne "Moving Rect" -or $info.FileVersion -ne "1.2.3.4") { throw "Wrong game metadata" }
     - name: Build the full Windows player and PNG bridge
       if: runner.os == 'Windows'
       shell: pwsh
       run: |
-        vcpkg install sdl2:x64-windows sdl2-image:x64-windows sdl2-ttf:x64-windows sdl2-mixer:x64-windows
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        cmake -S . -B build-win-png -DGLYPH_REQUIRE_MEDIA=ON -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+        cmake -S . -B build-win-png -A x64 -DGLYPH_REQUIRE_MEDIA=ON "-DGLYPH_VC_SDK=$pwd/build/vc/sdk"
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         cmake --build build-win-png --config Release --target glyph glyph_platform_tests glyph_export_tests glyph_windows_export_tests
         if ($LASTEXITCODE) { exit $LASTEXITCODE }

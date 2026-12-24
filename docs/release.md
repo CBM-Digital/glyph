@@ -58,3 +58,27 @@ and frames, all optional. Generate scripts using the returned paths.
 - Configure a consumer test with `python tools/desktop.py driver SOURCE.cpp`. The source includes "platform/SDLDesktopApp.cpp". The command builds target glyph_driver and prints its absolute path on the last line.
 
 Use `appName` (no extension, spaces allowed) for the mac/ios payload basename instead of id. The archive remains ID.zip. Use `--targets windows mac web ios android` after receipt paths to require an exact set. Repeated targets always fail. Driver accepts repeated `-D NAME=VALUE` and `--output FILE`. Use `runtime_manifest(manifest)` to strip markers without staging. A marked object reduced to just path becomes a string, a plain path object retains its shape. Encoded entries also carry `encoder` (first version line). Optional stage_assets keywords `ffmpeg=path` and `incremental=True` select a checked executable and reuse a development directory respectively. Incremental mode stores .glyph-assets.json in that directory, leave it out of shipped bundles.
+
+## Build and CI checks
+
+Install Python, Git and CMake. Use an ignored output folder or a directory outside
+both checkouts. The example below runs a real game built from the neutral
+moving rectangle fixture, supplies a generated 192 px PNG on Windows, installs
+the package locally twice and checks profile persistence. Run from the engine root.
+
+```sh
+python tools/release.py setup windows
+python tests/platform/test_release.py
+python tests/platform/release_smoke.py windows
+python tools/release.py verify build/release-test/windows --targets windows
+```
+
+- Windows needs Visual Studio with MSVC x64, the Windows SDK and curl. Setup verifies the upstream VC ZIPs by SHA-256 even on cache hits. The GUI target uses the static MSVC runtime and the four bundled SDL DLLs. The SDK's optional codec packs are outside the PNG/WAV/Vorbis preset. The executable takes no arguments. GLYPH_SMOKE_FRAMES bounds an isolated test run.
+- On macOS and Apple Silicon iOS Simulator runners use setup mac or setup ios with Homebrew and Xcode installed. Setup writes the readline pkg-config path to GITHUB_ENV. Outside Actions export `PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"` in your shell if needed. The apps use ad hoc signatures for local use. Smoke extracts the ZIP, verifies codesign, inspects linkage, checks actual dyld loads, denies network and writes to the app, and hides the engine, Homebrew and any repeated `--deny PATH` roots. Export with --smoke automatically hides the bundle and --game-root on Mac.
+- Android needs the SDK command-line tools under ANDROID_HOME and JDK 17+. Setup android installs the stock sdkmanager packages and Gradle inputs, using JAVA_HOME_17_X64 when available. The default optimized APK uses a debug signature. These mobile builds are local test artifacts.
+- Setup web builds the pinned player. The web object may include the existing host fields including requires (a list), namespace, retry, webConfig and background. Top-level requires instead uses the doctor.py requirements object. GLYPH_OFFLINE=1 selects cached downloads for the SDK and encoder tools.
+- For clean CI use `--game-root PATH --game-revision SHA` with export and verify. The exporter checks HEAD and Git status before and after packaging. Without --game-root it validates the supplied revision format and any expected SHA but leaves gameCheckoutVerified false. Development asset staging does not require a commit. Release exports always require the exact clean engine revision. Receipt comparison checks the local engine source fingerprint, embedded build identity, game identity and version. Bundle hashes may differ across targets. Receipts are integrity records, not authenticated signatures. Compare only records from trusted builds. Use verify on each runner before collecting receipt.json alone.
+- ZIPs use ordered entries, fixed timestamps and explicit Unix modes. Repacking identical files with the same Python/zlib gives identical ZIPs. Native compiler output, signatures and APKs can vary. Keep build-record.json and receipt.json outside the shipped payload.
+- Use one build at a time per target and engine checkout. Shared native build directories and SDK caches live in build/. Use separate checkouts for concurrent builds of the same target.
+
+The CLI accepts --incremental and --ffmpeg PATH on assets. The encoder must pass the pinned version and libvorbis checks. Short streams that lose frames on standard decode are encoded again with separate packet pages and rechecked. Keep the manifest outside the output directory. Incremental mode checks file contents, preserves unrelated files and refuses to replace edited outputs.

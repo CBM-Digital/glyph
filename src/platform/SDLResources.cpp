@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
+#include <stdexcept>
 #include <fstream>
 #include <iostream>
 #include <utility>
@@ -135,6 +137,8 @@ static TextureAsset decodeTexture(SDL_Renderer* renderer, const std::filesystem:
     }
   }
 
+  if (std::getenv("GLYPH_SMOKE_FRAMES"))
+    throw std::runtime_error("Could not decode texture: " + path.string());
   std::cerr << "warning: using fallback texture for " << path << '\n';
   return makeFallbackTexture(renderer, name);
 }
@@ -192,6 +196,8 @@ TTF_Font* FontAsset::atSize(int size) {
   // Android assets live inside the APK, so filesystem::exists is not a valid check.
   SDL_RWops* stream = SDL_RWFromFile(path.c_str(), "rb");
   TTF_Font* loaded = stream ? TTF_OpenFontRW(stream, 1, size) : nullptr;
+  if (!loaded && std::getenv("GLYPH_SMOKE_FRAMES"))
+    throw std::runtime_error("Could not decode font: " + path.string());
   if (!loaded) std::cerr << "warning: could not load font " << path << ": " << TTF_GetError() << '\n';
   if (fonts.size() >= capacity) {
     fonts.erase(insertionOrder.front());

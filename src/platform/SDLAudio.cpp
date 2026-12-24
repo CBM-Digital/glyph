@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
+#include <stdexcept>
 #include <fstream>
 #include <numbers>
 #include <iostream>
@@ -203,6 +205,8 @@ void SDLAudio::load(const assets::AssetInfo& asset, const std::filesystem::path&
 #endif
   auto clip = synthesized ? loadTone(path, audioSpec.freq, song) : loadWav(path, audioSpec);
   if (clip.samples.empty()) {
+    if (std::getenv("GLYPH_SMOKE_FRAMES"))
+      throw std::runtime_error("Could not decode audio: " + path.string());
     clip =
         song ? makeTone(220.0f, 1.5f, 0.18f, audioSpec.freq) : makeTone(660.0f, 0.18f, 0.35f, audioSpec.freq);
   }
