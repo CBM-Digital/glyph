@@ -11,10 +11,16 @@ REQUIREMENTS = TOOLS / "encoder-requirements.txt"
 CACHE = TOOLS.parent / "build/encoder" / hashlib.sha256(REQUIREMENTS.read_bytes()).hexdigest()[:16]
 
 
+# The pinned Linux x86_64 wheel includes the git revision in its version token.
+VERSIONS = {"9.0", "9.0.2", "n9.0.2-17-g2a571b6068-20260930"}
+
+
 def check(binary):
     output = subprocess.check_output([binary, "-version"], text=True)
-    if output.split()[:3] != ["ffmpeg", "version", "9.0"] or "--enable-libvorbis" not in output:
-        raise ValueError(f"Expected FFmpeg 9.0 with libvorbis at {binary}")
+    fields = output.split()
+    if (len(fields) < 3 or fields[:2] != ["ffmpeg", "version"]
+            or fields[2] not in VERSIONS or "--enable-libvorbis" not in fields):
+        raise ValueError(f"Expected FFmpeg 9.0 or 9.0.2 with libvorbis at {binary}")
     return binary
 
 

@@ -42,7 +42,13 @@ if ! pinned; then
     source "$sdk/emsdk_env.sh"
     pinned || { echo "Could not activate Emscripten $version" >&2; exit 1; }
 fi
-if [[ ${GLYPH_OFFLINE:-} == 1 ]]; then export EM_FROZEN_CACHE=1; fi
+if [[ ${GLYPH_OFFLINE:-} == 1 ]]; then
+    export EM_FROZEN_CACHE=1
+elif [[ $wasm_exceptions == ON ]]; then
+    # In 4.0.23 native EH selects libfreetype-legacysjlj.a, but SDL_ttf's
+    # nested compiler needs libfreetype.a while its parent holds the cache lock.
+    embuilder build sysroot freetype
+fi
 emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DGLYPH_WEB_WASM_EXCEPTIONS="$wasm_exceptions"
 python3 tools/player_build.py

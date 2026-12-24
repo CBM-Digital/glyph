@@ -3,9 +3,25 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from encoder import resolve
+from encoder import check, resolve
+
+for version in ("9.0", "9.0.2", "n9.0.2-17-g2a571b6068-20260930"):
+    with patch("subprocess.check_output", return_value=f"ffmpeg version {version}\nconfiguration: --enable-libvorbis"):
+        assert check("fixture") == "fixture"
+
+for banner in ("ffmpeg version n9.0.2-other --enable-libvorbis",
+               "ffmpeg version 9.0.20 --enable-libvorbis", "ffmpeg version 9.1 --enable-libvorbis",
+               "ffmpeg version 9.0.2 --enable-libvorbis-extra", "ffmpeg version 9.0", ""):
+    with patch("subprocess.check_output", return_value=banner):
+        try:
+            check("fixture")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(banner)
 
 with tempfile.TemporaryDirectory() as work:
     cache = Path(work) / "encoder"

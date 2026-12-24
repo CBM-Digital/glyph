@@ -3311,7 +3311,8 @@ minimized. Set `GlyphPreviewTitle` to customize the preview window suffix.
 
 ### Optional release audio encoder
 
-Run `python3 tools/encoder.py` to print the path to FFmpeg 9.0 with libvorbis.
+Run `python3 tools/encoder.py` to print the path to FFmpeg with libvorbis.
+The pinned imageio-ffmpeg 0.8.2 wheels report 9.0 on macOS and 9.0.2 on Linux x86_64.
 The first run uses pip to install a hash-checked binary wheel into the local
 build tree. No system Python packages change. Use `--offline` to require an
 existing installation. The encoder is a build tool and is not shipped with games.
