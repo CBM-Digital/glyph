@@ -80,6 +80,7 @@ std::optional<int> runMacBundle(int argc, char** argv) {
     }
     SDLAppOptions options;
     options.resizableWindow = true;
+    if (NSString* title = info[@"GlyphTitle"]) options.title = title.UTF8String;
     options.blackLetterbox = [info[@"GlyphBlackLetterbox"] boolValue];
     options.lowLatencyAudio = [info[@"GlyphLowLatencyAudio"] boolValue];
     options.runUnfocused = !preview.empty();

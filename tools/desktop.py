@@ -35,6 +35,10 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("build")
     commands.add_parser("test")
+    driver = commands.add_parser("driver")
+    driver.add_argument("source", type=Path)
+    driver.add_argument("-D", dest="definitions", action="append", default=[])
+    driver.add_argument("--output", type=Path)
     play = commands.add_parser("run")
     play.add_argument("scene", type=Path)
     play.add_argument("--frames", type=int)
@@ -48,6 +52,22 @@ def main():
     if args.action == "run" and not args.scene.is_file():
         parser.error(f"Missing scene: {args.scene}")
     settings = [f"-DCMAKE_BUILD_TYPE={args.config}", "-DGLYPH_REQUIRE_MEDIA=ON"]
+    if os.name == "nt":
+        from windows_sdk import prepare
+        settings += ["-A", "x64", f"-DGLYPH_VC_SDK={prepare()}"]
+    if args.action == "driver":
+        directory = BUILD / "consumer-driver"
+        run("cmake", "-S", ROOT, "-B", directory, *settings,
+            f"-DGLYPH_DRIVER_SOURCE={args.source.resolve(strict=True)}",
+            "-DGLYPH_DRIVER_DEFINITIONS=" + ";".join(args.definitions))
+        binary = build(directory, "glyph_driver", args.config, JOBS)
+        driver = binary.with_name("glyph_driver" + binary.suffix)
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(driver, args.output)
+            driver = args.output.resolve()
+        print(driver)
+        return
     if reference:
         settings.append(f"-DGLYPH_SNAPSHOT_SDL_DIR={snapshot_renderer()}")
     run("cmake", "-S", ROOT, "-B", BUILD, *settings)

@@ -12,7 +12,7 @@ import sys
 from build_record import INFO, ROOT, revision, source, verify_player
 
 TOOLS = {
-    "desktop": ("cmake", "pkg-config"),
+    "desktop": ("cmake", "curl") if os.name == "nt" else ("cmake", "pkg-config"),
     "web": ("git", "bash", "cmake", "ninja"),
     "ios": ("curl", "cmake", "ninja", "xcrun", "codesign", "ditto"),
     "android": ("curl",),
@@ -57,7 +57,7 @@ def prerequisites(target):
             stdout=subprocess.DEVNULL,
             check=True,
         )
-    if target == "desktop":
+    if target == "desktop" and os.name != "nt":
         subprocess.run(
             [
                 "pkg-config",

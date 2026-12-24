@@ -227,8 +227,8 @@ void SDLSession::Impl::initialize() {
     throw std::runtime_error(std::string("SDL window/renderer creation failed: ") + SDL_GetError());
   }
   applySceneWindow(sdl, initialHost);
-  if (!options.titleSuffix.empty())
-    SDL_SetWindowTitle(sdl.window, (initialHost.definition().title + options.titleSuffix).c_str());
+  if (!options.title.empty() || !options.titleSuffix.empty())
+    SDL_SetWindowTitle(sdl.window, ((options.title.empty() ? initialHost.definition().title : options.title) + options.titleSuffix).c_str());
   SDL_SetRenderDrawBlendMode(sdl.renderer, SDL_BLENDMODE_BLEND);
 
   sdl.output.open(options.lowLatencyAudio);
@@ -306,8 +306,8 @@ void advanceSimulation(SDLState& sdl, runtime::RuntimeShell& shell, profile::Ima
       setActivationPending(sdl, shell, false);
     }
     syncWindow(sdl, shell, options.runUnfocused);
-    if (!options.titleSuffix.empty())
-      SDL_SetWindowTitle(sdl.window, (shell.host().definition().title + options.titleSuffix).c_str());
+    if (!options.title.empty() || !options.titleSuffix.empty())
+      SDL_SetWindowTitle(sdl.window, ((options.title.empty() ? shell.host().definition().title : options.title) + options.titleSuffix).c_str());
     std::cerr << "activated scene " << shell.currentScenePath() << '\n';
   };
   if (sdl.lifecycle.activationPending && shell.host().navigation().commands().empty()) {

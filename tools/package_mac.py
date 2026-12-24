@@ -106,7 +106,7 @@ def dependencies(frameworks, notices):
     return libs.keys()
 
 
-def package(app):
+def package(app, *, notices=None):
     contents = app / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     for key in ("CFBundleExecutable", "GlyphEntry", "GlyphProfileDirectory", "GlyphProfileFile"):
@@ -122,6 +122,9 @@ def package(app):
     libs.mkdir()
     run(sys.executable, ROOT / "tools/desktop.py", "build")
     shared = dependencies(libs, resources / "Notices")
+    if notices:
+        from release_targets import merge
+        merge(notices, resources / "Notices")
     exe = macos / info["CFBundleExecutable"]
     shutil.copy2(ROOT / "build/glyph", exe)
     relocate(exe, shared)

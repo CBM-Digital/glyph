@@ -12,7 +12,7 @@ CACHE = TOOLS.parent / "build/encoder" / hashlib.sha256(REQUIREMENTS.read_bytes(
 
 
 # The pinned Linux x86_64 wheel includes the git revision in its version token.
-VERSIONS = {"9.0", "9.0.2", "n9.0.2-17-g2a571b6068-20260930"}
+VERSIONS = {"9.0", "9.0.2", "9.0.2-essentials_build-www.gyan.dev", "n9.0.2-17-g2a571b6068-20260930"}
 
 
 def check(binary):
@@ -52,8 +52,9 @@ def resolve(cache=CACHE, *, offline=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="Only use the installed encoder")
+    parser.add_argument("--check", type=Path)
     args = parser.parse_args()
     try:
-        print(resolve(offline=args.offline))
+        print(check(args.check.resolve(strict=True)) if args.check else resolve(offline=args.offline))
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Encoder setup failed: {error}\n")

@@ -13,14 +13,14 @@ def common(output, freetype):
                         ("src/bdf/README", "BDF"), ("src/pcf/README", "PCF")):
         shutil.copyfile(freetype / path, output / f"FreeType-{label}.txt")
     for path, label in (("src/gzip/zlib.h", "zlib"), ("src/autofit/ft-hb.c", "HarfBuzz")):
-        source = (freetype / path).read_text()
-        (output / f"FreeType-{label}.txt").write_text(source[:source.index("*/") + 2] + "\n")
+        source = (freetype / path).read_text(encoding="utf-8")
+        (output / f"FreeType-{label}.txt").write_text(source[:source.index("*/") + 2] + "\n", encoding="utf-8")
 
 
 def stb(output, header):
-    source = header.read_text()
+    source = header.read_text(encoding="utf-8")
     (output / (header.stem + ".txt")).write_text(
-        source[source.rindex("ALTERNATIVE A - MIT License"):].removesuffix("*/\n"))
+        source[source.rindex("ALTERNATIVE A - MIT License"):].removesuffix("*/\n"), encoding="utf-8")
 
 
 def native(output, image, ttf, mixer, *, sdl=None, compat=None, sdl3=None):

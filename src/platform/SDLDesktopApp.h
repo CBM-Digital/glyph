@@ -16,6 +16,7 @@ struct SDLAppOptions {
   bool blackLetterbox = false;
   bool lowLatencyAudio = false;
   std::string titleSuffix;
+  std::string title;
 };
 
 int runSDLApp(const std::string& gameFile, int maxFrames = -1, const SDLAppOptions& options = {});
