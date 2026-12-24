@@ -24,3 +24,22 @@ When a snapshot differs, the test writes the actual PNG frame to `snapshot_failu
 Add or edit scenarios in `tests/integration/PixelSnapshotTests.cpp` by appending an
 `InputStep` with a name, elapsed seconds, pressed/released buttons, axis values, or
 pointer state.
+
+### Linux x86-64 CI renderer setup
+
+On Ubuntu 24.04 with the SDL2 development packages, Ninja and CMake installed,
+run the following from the repository root to use the same pixel checks as CI.
+
+```sh
+python3 tools/linux_test_media.py
+cmake -S . -B build -DGLYPH_REQUIRE_MEDIA=ON -DGLYPH_LINUX_TEST_MEDIA="$PWD/build/test-media"
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+```
+
+Only two CTest processes load the reference libraries. The adapter test uses
+sdl2-compat over SDL3 to match the Mac fractional viewport behavior. The arcade
+snapshot test uses classic SDL2 with scalar blending and FreeType 2.15 for
+consistent text hinting. System SDL2 can round fractional viewports differently
+and x86 MMX blending can change individual channels by one or two levels.
+The player and other tests retain system libraries.

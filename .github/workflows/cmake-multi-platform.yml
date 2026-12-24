@@ -23,8 +23,7 @@ jobs:
       #
       # To add more build types (Release, Debug, RelWithDebInfo, etc.) customize the build_type list.
       matrix:
-        # Keep the SDL2 software pixel baseline used by Linux export CI.
-        # Ubuntu 26.04 defaults to SDL3 compatibility with different rasterization.
+        # Match the Linux export toolchain and the reference media build.
         os: [ubuntu-24.04, windows-latest]
         build_type: [Release]
         c_compiler: [gcc, clang, cl]
@@ -60,7 +59,8 @@ jobs:
       if: runner.os == 'Linux'
       run: |
         sudo apt-get update
-        sudo apt-get install -y libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev
+        sudo apt-get install -y ninja-build libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev
+        python3 tools/linux_test_media.py
 
     - name: Configure CMake
       # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
@@ -70,6 +70,7 @@ jobs:
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
         -DGLYPH_REQUIRE_MEDIA=${{ runner.os == 'Linux' && 'ON' || 'OFF' }}
+        -DGLYPH_LINUX_TEST_MEDIA=${{ github.workspace }}/build/test-media
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
         -S ${{ github.workspace }}
 

@@ -509,6 +509,14 @@ if(NOT EMSCRIPTEN AND NOT GLYPH_TARGET_IOS AND NOT GLYPH_TARGET_ANDROID)
   add_test(NAME glyph_render_tests COMMAND glyph_render_tests)
   add_test(NAME glyph_game_tests COMMAND glyph_game_tests)
   add_test(NAME glyph_visual_snapshot_tests COMMAND glyph_visual_snapshot_tests)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND GLYPH_LINUX_TEST_MEDIA)
+    # Isolate reference libraries to these two tests. The player and the
+    # remaining integration tests exercise the system media stack.
+    set_tests_properties(glyph_platform_tests PROPERTIES
+      ENVIRONMENT "LD_LIBRARY_PATH=${GLYPH_LINUX_TEST_MEDIA}/adapter")
+    set_tests_properties(glyph_visual_snapshot_tests PROPERTIES
+      ENVIRONMENT "LD_LIBRARY_PATH=${GLYPH_LINUX_TEST_MEDIA}/snapshots")
+  endif()
   if(APPLE AND GLYPH_SNAPSHOT_SDL_DIR)
     if(NOT EXISTS "${GLYPH_SNAPSHOT_SDL_DIR}/libSDL2-2.0.0.dylib")
       message(FATAL_ERROR "Missing snapshot SDL. Run python3 tools/desktop.py test to build it.")

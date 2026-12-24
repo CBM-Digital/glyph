@@ -17,14 +17,14 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-def snapshot_renderer():
+def snapshot_renderer(*options):
     # SDL3's SDL2 compatibility layer rounds software rasterization differently.
     # Only the golden-image test loads this library. Real windows use the host SDL.
     from mobile_deps import prepare
     source = prepare(components={"SDL2"})["SDL2"]
     output = BUILD / "snapshot-runtime" / source.name
     run("cmake", "-S", source, "-B", output, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
-        "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DSDL_STATIC=OFF", "-DSDL_TEST=OFF", "-DSDL_TESTS=OFF")
+        "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DSDL_STATIC=OFF", "-DSDL_TEST=OFF", "-DSDL_TESTS=OFF", *options)
     run("cmake", "--build", output, "--target", "SDL2", "--parallel", JOBS)
     return output
 
