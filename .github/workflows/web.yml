@@ -22,7 +22,13 @@ jobs:
       - run: python -m pip install playwright==1.58.0 Pillow
       - run: python -m playwright install --with-deps chromium firefox webkit
       - run: command -v google-chrome || python -m playwright install chrome
-      - run: python tests/web/smoke.py build/web/player chromium firefox webkit chrome-mobile
+      - name: Exercise browser playback with a headless audio device
+        run: |
+          sudo apt-get install -y pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=glyph_ci
+          pactl set-default-sink glyph_ci
+          python tests/web/smoke.py build/web/player chromium firefox webkit chrome-mobile
       - run: python tests/web/lifecycle.py build/web/player
       - run: python tests/web/offline.py
       - run: python tests/web/canvas.py
